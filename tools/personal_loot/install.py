@@ -63,8 +63,7 @@ def build(folder, sources):
     return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*.class")}
 
 
-def install():
-    paths = [SRC / ACTOR, SRC / COMMAND]
+def install(paths=(SRC / ACTOR, SRC / COMMAND), transform=patch):
     original = JAR.read_bytes()
     with tempfile.TemporaryDirectory(dir=LIB, prefix="loot-") as work:
         stage = Path(work)
@@ -73,7 +72,7 @@ def install():
             for name, binary in before.items():
                 if archive.read(name) != binary:
                     raise RuntimeError("Different installed version of " + name)
-        patched = patch(*(path.read_text() for path in paths))
+        patched = transform(*(path.read_text() for path in paths))
         if all(text == path.read_text() for path, text in zip(paths, patched)):
             print("Already installed")
             return
