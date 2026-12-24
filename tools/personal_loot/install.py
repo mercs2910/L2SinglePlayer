@@ -63,27 +63,41 @@ def build(folder, sources):
     return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*.class")}
 
 
-def install(paths=(SRC / ACTOR, SRC / COMMAND), transform=patch):
+def install(paths=(SRC / ACTOR, SRC / COMMAND), transform=patch, *, additions=()):
+    """Compile and verify the original classes before replacing them.
+
+    additions lists (new Java path under SRC, managed source text). Only those
+    exact top-level classes may be added to a fresh installation.
+    """
+    paths = tuple(paths)
+    targets = paths + tuple(path for path, _ in additions)
+    existing = [path for path in targets if path.exists()]
+    new_classes = {(PKG / path.relative_to(SRC)).with_suffix(".class").as_posix()
+                   for path, _ in additions if not path.exists()}
     original = JAR.read_bytes()
     with tempfile.TemporaryDirectory(dir=LIB, prefix="loot-") as work:
         stage = Path(work)
-        before = build(stage / "original", paths)
+        before = build(stage / "original", existing)
         with zipfile.ZipFile(JAR) as archive:
+            if new_classes.intersection(archive.namelist()):
+                raise RuntimeError("Installed class without matching source")
             for name, binary in before.items():
                 if archive.read(name) != binary:
                     raise RuntimeError("Different installed version of " + name)
-        patched = transform(*(path.read_text() for path in paths))
-        if all(text == path.read_text() for path, text in zip(paths, patched)):
+        patched = tuple(transform(*(path.read_text() for path in paths))) + tuple(text for _, text in additions)
+        if len(patched) != len(targets):
+            raise RuntimeError("Patch did not return one source for every target")
+        if not new_classes and all(text == path.read_text() for path, text in zip(targets, patched)):
             print("Already installed")
             return
         sources = []
-        for path, text in zip(paths, patched):
+        for path, text in zip(targets, patched):
             src = stage / path.name
-            newline = "\r\n" if b"\r\n" in path.read_bytes() else "\n"
+            newline = "\r\n" if path.exists() and b"\r\n" in path.read_bytes() else "\n"
             src.write_bytes(text.replace("\n", newline).encode())
             sources.append(src)
         after = build(stage / "classes", sources)
-        if before.keys() != after.keys():
+        if before.keys() | new_classes != after.keys():
             raise RuntimeError("Unexpected generated classes")
         candidate = stage / JAR.name
         shutil.copy2(JAR, candidate)
@@ -95,8 +109,9 @@ def install(paths=(SRC / ACTOR, SRC / COMMAND), transform=patch):
             raise RuntimeError("Server changed during build")
         backup = Path(tempfile.mkdtemp(dir=LIB, prefix="backup_personal_loot_"))
         shutil.copy2(JAR, backup / JAR.name)
-        for path, src in zip(paths, sources):
-            shutil.copy2(path, backup / path.name)
+        for path, src in zip(targets, sources):
+            if path.exists():
+                shutil.copy2(path, backup / path.name)
             shutil.copyfile(src, path)
         os.replace(candidate, JAR)
         print("Installed. Backup:", backup)
