@@ -167,7 +167,7 @@ final class AiCrewRivals
 			AiNames.reserve(r.name(), r.female());
 			final AiBot bot = AiCompanionBody.ensure(r.name(), r.female(), r.base(), r.calling(), new Location(owner.getX(), owner.getY(), owner.getZ()));
 			final Player p = bot == null ? null : bot.getPlayer();
-			if ((p == null) || p.isDead() || bot.isEscaping() || AiCompanion.serving(bot) || (AiCompanion.busyWhy(bot, p) != null))
+			if ((p == null) || p.isDead() || bot.isEscaping() || AiCompanion.serving(bot) || (AiCompanionOrders.busyWhy(bot, p) != null))
 			{
 				continue;
 			}

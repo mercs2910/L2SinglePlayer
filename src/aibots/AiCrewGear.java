@@ -317,7 +317,7 @@ final class AiCrewGear
 			}
 		});
 		AiBrain.Profile profile = AiSocial.profile(p);
-		final List<Item> junk = new ArrayList<>(AiSocial.junk(p, profile));
+		final List<Item> junk = new ArrayList<>(AiSocial.junk(p, profile, Set.of()));
 		junk.addAll(AiSocial.marketGear(p, profile, Set.of()));
 		final Player smith = AiCrewSmith.near(owner);
 		for (Item i : junk)

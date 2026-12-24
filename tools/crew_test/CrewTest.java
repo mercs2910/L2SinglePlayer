@@ -26,6 +26,9 @@ public class CrewTest
 
 	public static void main(String[] args)
 	{
+		check("spoken name", true, AiNameMatch.mentions("Клере, лікуй", "Claire", false));
+		check("spoken name of another", false, AiNameMatch.mentions("Степане, лікуй", "Claire", false));
+
 		order("Степан, ти головний, за тобою асист, а я - AFK, але я включаюсь в режим боя, і мною бот керує", "AUTO_ON Stepan");
 		order("включи автобой", "AUTO_ON");
 		order("Вимкни автобій", "AUTO_OFF");
