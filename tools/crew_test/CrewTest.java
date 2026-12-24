@@ -26,6 +26,11 @@ public class CrewTest
 
 	public static void main(String[] args)
 	{
+		check("new game", null, AiNewGame.refusal(true, false, -5));
+		check("new game: starting", true, AiNewGame.refusal(false, false, 0) != null);
+		check("new game: playing", true, AiNewGame.refusal(true, true, 0) != null);
+		check("new game: settling", true, AiNewGame.refusal(true, false, 5) != null);
+		check("database", "l2_x", AiNewGame.database("jdbc:mysql://127.0.0.1:3306/l2_x?useUnicode=true"));
 		check("spoken name", true, AiNameMatch.mentions("Клере, лікуй", "Claire", false));
 		check("spoken name of another", false, AiNameMatch.mentions("Степане, лікуй", "Claire", false));
 

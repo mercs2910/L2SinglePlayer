@@ -203,6 +203,7 @@ public class AiBotManager
 		{
 			LOGGER.log(Level.WARNING, "AiBotManager: the companion " + AiCompanion.NAME + " could not be brought into the world", e);
 		}
+		AiNewGame._ready = true;
 		LOGGER.info("AiBotManager: initialized, restored " + restored + " bot(s).");
 		if (AiDebugLog.on())
 		{
@@ -778,7 +779,13 @@ public class AiBotManager
 		return name + " deleted (" + why + ")";
 	}
 
-	public synchronized List<String> wipe()
+	public List<String> wipe()
+	{
+		return wipe(false);
+	}
+
+	/** @param crewToo a new game (AiNewGame): the captain's crew goes too and is made anew when a hero chooses his pack; their memory files stay */
+	synchronized List<String> wipe(boolean crewToo)
 	{
 		final List<String> out = new ArrayList<>();
 		// 0. Core 16.11e: money the bots owe live players for buffs not given goes back now, from the bag (the player online); an offline
@@ -786,9 +793,14 @@ public class AiBotManager
 		final List<String> wiped = new ArrayList<>();
 		// Local: unlike upstream (ADR-0089) the wipe keeps the captain's crew.
 		boolean companionKept = false;
+		if (crewToo)
+		{
+			AiCompanion.onWipe();
+			AiCrew.forgetAll();
+		}
 		for (AiBot bot : getBots())
 		{
-			if (AiCompanion.crew(bot.getName()))
+			if (!crewToo && AiCompanion.crew(bot.getName()))
 			{
 				companionKept = true;
 				continue;
@@ -816,13 +828,13 @@ public class AiBotManager
 		int despawned = 0;
 		for (AiBot bot : getBots())
 		{
-			if (bot.isSpawned() && !AiCompanion.crew(bot.getName()))
+			if (bot.isSpawned() && (crewToo || !AiCompanion.crew(bot.getName())))
 			{
 				bot.despawn();
 				despawned++;
 			}
 		}
-		_bots.keySet().removeIf(n -> !AiCompanion.crew(n)); // Companion: she stays (and stays in active.txt).
+		_bots.keySet().removeIf(n -> crewToo || !AiCompanion.crew(n)); // Companion: she stays (and stays in active.txt).
 		saveActiveList();
 		// 2. Every bot character in the database, also ones no longer in active.txt.
 		final Map<Integer, String> chars = new java.util.LinkedHashMap<>();
@@ -835,7 +847,7 @@ public class AiBotManager
 			{
 				while (rs.next())
 				{
-					if (AiCompanion.crew(rs.getString("char_name")))
+					if (!crewToo && AiCompanion.crew(rs.getString("char_name")))
 					{
 						companionKept = true;
 						continue; // Companion: her character, items, lots, memory and name are not wiped.
@@ -885,7 +897,7 @@ public class AiBotManager
 		final List<AiLegacy.Ancestor> generation = new ArrayList<>();
 		for (String n : chars.values())
 		{
-			if (AiCompanion.is(n))
+			if (AiCompanion.crew(n))
 			{
 				continue; // ADR-0089: she comes back herself - not an ancestor.
 			}
@@ -938,7 +950,7 @@ public class AiBotManager
 			}
 			for (String n : chars.values())
 			{
-				if (!AiCompanion.is(n) && retired.add(n.toLowerCase())) // ADR-0089: her name is hers again in the new world.
+				if (!AiCompanion.crew(n) && retired.add(n.toLowerCase())) // ADR-0089: her name is hers again in the new world.
 				{
 					lines.add(n);
 				}
@@ -952,7 +964,7 @@ public class AiBotManager
 		}
 		final String summary = "Wipe: " + despawned + " bot(s) left the world, " + deleted + "/" + chars.size() + " character(s) deleted, " + lots + " market lot(s) removed, " + archived + " memory file(s) -> " + archive.getParent() + ", " + generation.size() + " became ancestors (" + AiLegacy.size() + " in legacy.json); kept: " + AiLearned.routeCount() + " learned route(s), " + AiLearned.traps().size() + " trap(s), " + AiLearned.problemCount() + " dead-end report(s), learned skills, chronicle, KB.";
 		LOGGER.info("AiBotManager: " + summary + " Names: " + chars.values());
-		AiChronicle.note("-", "Ушло старое поколение искателей приключений: " + String.join(", ", chars.values().stream().filter(n -> !AiCompanion.is(n)).toList()) + ". Их дороги и уроки остались миру, а в деревнях просыпаются новые герои.", 4);
+		AiChronicle.note("-", "Ушло старое поколение искателей приключений: " + String.join(", ", chars.values().stream().filter(n -> !AiCompanion.crew(n)).toList()) + ". Их дороги и уроки остались миру, а в деревнях просыпаются новые герои.", 4);
 		out.add(summary);
 		// ADR-0087 (owner quiz 19.12, round 5): the clans left without a single character go with their members - a clan of the world
 		// before is not a clan to join (19.12: seven of them took the join requests of the new bots).

@@ -248,6 +248,7 @@ final class AiMap
 				case "/api/traps/delete" -> AiDisputed.deleteTraps(body); // Core 07.12: a real trap deleted (the road graph is built again).
 				case "/api/gm/teleport" -> teleportGm(body);
 				case "/api/keepitems" -> post ? AiBag.saveKeep(body) : AiBag.keepJson(); // Core 03.12: the dear items (never to a merchant).
+				case "/api/newgame" -> AiNewGame.start(post); // Local 24.12: the button of the login screen.
 				default ->
 				{
 					final String api = AiMapApi.handle(path, post, q, body); // ADR-0059: quests, quest lab, hot spots, reports, junk routes.

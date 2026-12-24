@@ -199,6 +199,14 @@ final class AiCrewLife
 		_savedAt = now;
 	}
 
+	/** A new game: no captain has a pack or a score. */
+	static void forgetAll()
+	{
+		BOOKS.clear();
+		BETS.clear();
+		save();
+	}
+
 	static synchronized void save()
 	{
 		_dirty = false;

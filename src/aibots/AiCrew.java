@@ -192,6 +192,13 @@ final class AiCrew
 
 	// ---------------------------------------------------------------- who is who
 
+	/** A new game. */
+	static void forgetAll()
+	{
+		TEAMS.clear();
+		AiCrewLife.forgetAll();
+	}
+
 	static Team team(Player owner)
 	{
 		return TEAMS.computeIfAbsent(owner.getName().toLowerCase(Locale.ROOT), k -> new Team());
