@@ -48,6 +48,7 @@ import org.l2jmobius.gameserver.entity.zone.type.WaterZone;
 import org.l2jmobius.gameserver.handler.IItemHandler;
 import org.l2jmobius.gameserver.handler.ItemHandler;
 import org.l2jmobius.gameserver.managers.ZoneManager;
+import org.l2jmobius.gameserver.mechanics.script.Quest;
 import org.l2jmobius.gameserver.mechanics.skill.Skill;
 import org.l2jmobius.gameserver.mechanics.skill.holders.SkillLearn;
 import org.l2jmobius.gameserver.network.Disconnection;
@@ -519,6 +520,7 @@ public class AiBot
 		{
 			player.setOnlineStatus(true, false);
 			player.spawnMe(player.getX(), player.getY(), player.getZ());
+			Quest.playerEnter(player); // Without EnterWorld the core does not load the quests: after a restart they all began anew.
 			player.setOfflinePlay(true); // Makes AutoPlayTaskManager accept a player without a client.
 			player.setOnlineStatus(true, true);
 			player.restoreEffects();
@@ -878,6 +880,11 @@ public class AiBot
 					_goals.tick();
 				}
 				_wdSince = 0;
+				return;
+			}
+			if ((p != null) && AiCrewRivals.tick(this, p))
+			{
+				_wdSince = 0; // Local 24.12: the rival pack visits a live player.
 				return;
 			}
 			if ((p != null) && !p.isDead() && p.isInDuel() && _pvp.tick(p))
@@ -1699,7 +1706,7 @@ public class AiBot
 	 * {@code Appearing} packet to call {@code onTeleported()} (it does so itself only for a DETACHED client, not for a null one).
 	 * A bot has no client, so without this it would stay invisible ("offline") after every teleport.
 	 */
-	private static void teleport(Player player, Location location)
+	static void teleport(Player player, Location location)
 	{
 		player.teleToLocation(location);
 		finishTeleport(player);
@@ -1927,6 +1934,7 @@ public class AiBot
 		// Core 04.12b (user 04.12, quiz 04.12b): the monsters on the bot and its party mates before a new one of the leader - the leader's
 		// target when it is one of them, else its own choice (AiHunt.pressTarget).
 		final List<Monster> press = _hunt.pressing(player);
+		press.removeIf(AiCrewFight::slept); // Local 24.12: put to sleep by the captain's order.
 		if (!press.isEmpty())
 		{
 			final Monster m = _hunt.pressTarget(player, press, player.getTarget());
@@ -1935,11 +1943,16 @@ public class AiBot
 				return m;
 			}
 		}
+		final Creature pack = AiCompanion.packTarget(this, leader); // Owner request 24.12: his crew levels as a pack.
+		if (pack != null)
+		{
+			return pack;
+		}
 		if ((leader.getTarget() instanceof Creature target) && target.isMonster() && !target.isAlikeDead() && target.isAutoAttackable(player))
 		{
 			return target;
 		}
-		return World.getNearestVisibleObjectInRange(player, Monster.class, THREAT_RANGE, m -> onMe(m, leader) || onMe(m, player));
+		return World.getNearestVisibleObjectInRange(player, Monster.class, THREAT_RANGE, m -> (onMe(m, leader) || onMe(m, player)) && !AiCrewFight.slept(m));
 	}
 
 	/**
@@ -1957,13 +1970,11 @@ public class AiBot
 		{
 			return null;
 		}
-		final int max = player.getLevel() + 3;
-		final int min = player.getLevel() - 12;
-		return World.getNearestVisibleObjectInRange(player, Monster.class, THREAT_RANGE, m -> !m.isAlikeDead() && !m.isRaid() && (m.getLevel() <= max) && (m.getLevel() >= min) && (Math.abs(m.getZ() - player.getZ()) < 400) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && (m.calculateDistance3D(leader) <= leash) && freeFor(m, player));
+		return World.getNearestVisibleObjectInRange(player, Monster.class, THREAT_RANGE, m -> !m.isAlikeDead() && !m.isRaid() && (m.getLevel() <= (player.getLevel() + 3)) && (m.getLevel() >= (player.getLevel() - 12)) && (Math.abs(m.getZ() - player.getZ()) < 400) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && (m.calculateDistance3D(leader) <= leash) && freeFor(m, player));
 	}
 
 	/** Core 18.11: nobody fights the monster, or the bot / its party member does. */
-	private static boolean freeFor(Monster m, Player player)
+	static boolean freeFor(Monster m, Player player)
 	{
 		final Creature victim = victimOf(m);
 		return (victim == null) || (victim == player) || (player.isInParty() && (victim instanceof Player tp) && player.getParty().containsPlayer(tp));
@@ -2791,7 +2802,8 @@ public class AiBot
 		final String group = _group.promptLine();
 		final String buffs = _buffs.promptLine();
 		final String pvp = _pvp.promptLine();
-		return _memory.stateForPrompt() + hands + (dialog == null ? "" : "\n" + dialog.forPrompt()) + (busy.isEmpty() ? "" : "\nЗанят: " + busy + " (в город сейчас не пойдёшь).") + party + help + led + (group.isEmpty() ? "" : "\n" + group) + (buffs.isEmpty() ? "" : "\n" + buffs) + (pvp.isEmpty() ? "" : "\n" + pvp);
+		final String tactic = AiCrewTactics.promptLine(this);
+		return _memory.stateForPrompt() + hands + (dialog == null ? "" : "\n" + dialog.forPrompt()) + (busy.isEmpty() ? "" : "\nЗанят: " + busy + " (в город сейчас не пойдёшь).") + party + help + led + (group.isEmpty() ? "" : "\n" + group) + (buffs.isEmpty() ? "" : "\n" + buffs) + (pvp.isEmpty() ? "" : "\n" + pvp) + (tactic.isEmpty() ? "" : "\n" + tactic);
 	}
 	
 	/** R4-fix3: what the bot says instead of a false "иди за мной / я знаю дорогу" while it needs or gets a guide. */

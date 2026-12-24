@@ -836,7 +836,7 @@ public class CompanionTest
 		final String olympiad = String.format(AiCompanion.SAY_CANNOT_COME, AiCompanion.WHY_OLYMPIAD);
 		check(AiCompanionWords.failLine(true, olympiad, true).equals(olympiad + " " + AiCompanionWords.SAY_HOME_AGAIN), "failLine: cannot come, home - the reason and the way home (" + AiCompanionWords.failLine(true, olympiad, true) + ")");
 		check(AiCompanionWords.failLine(false, AiCompanion.SAY_NO_WAY, false).equals(AiCompanion.SAY_NO_WAY) && AiCompanionWords.failLine(false, olympiad, true).equals(olympiad), "failLine: without a home - the call's own line");
-		check(AiCompanionWords.SAY_FAILED_HOME.contains("площадь Гирана") && AiCompanionWords.SAY_FAILED_HOME.startsWith("Не дошла"), "failLine: the line names the square of Giran");
+		check(AiCompanionWords.SAY_FAILED_HOME.contains("деревню на Talking Island") && AiCompanionWords.SAY_FAILED_HOME.startsWith("Не дошла"), "failLine: the line names the square of Giran");
 
 		// 6. Wired: the call uses the flag only through noJumpWhy; the service runs the look, the failure and the loose place.
 		final String callText = Files.readString(src.resolve("AiCompanionCall.java"), StandardCharsets.UTF_8);

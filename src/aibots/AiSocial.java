@@ -1550,9 +1550,9 @@ public final class AiSocial
 		// a live player keeps the role's plans.
 		final AiBot bot = AiOutfit.hasPlan() ? AiBotManager.getInstance().getBot(player.getName()) : null;
 		final AiPersona persona = bot == null ? null : bot.getPersona();
-		if (persona == null)
+		if ((persona == null) || AiCrewPack.bowman(player, p))
 		{
-			return p;
+			return p; // Local 24.12: an archer of a pack who has grown up to a bow or found one holds it (the class table keeps him with a dagger).
 		}
 		// Core 08.12 (review): one choice per bot while nothing it holds, its level or its class changed, at most CHOICE_TTL_MS old.
 		long sig = (player.getLevel() * 1_000_003L) + chain.hashCode();

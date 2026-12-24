@@ -19,13 +19,13 @@ final class AiCompanionWords
 	static final String SAY_ANSWER_DOHAERIS = "Valar Morghulis.";
 	static final String SAY_RELEASED = "Мир и долгих лет.";
 	static final String SAY_RELEASED_PLAIN = "Хорошо. Позовёшь - приду.";
-	static final String SAY_TOO_MANY = "У тебя уже трое спутников.";
-	static final String SAY_WAIT_IN_GIRAN = "Жду в Гиране, на площади. Позови - приду.";
-	static final String SAY_BACK_ON_SQUARE = "Я в Гиране, на площади. Позови - приду.";
+	static final String SAY_TOO_MANY = "У тебя уже полный отряд спутников.";
+	static final String SAY_WAIT_IN_GIRAN = "Жду на Talking Island, в деревне. Позови - приду.";
+	static final String SAY_BACK_ON_SQUARE = "Я на Talking Island, в деревне. Позови - приду.";
 	static final String SAY_BACK_WAITING = "Я на месте, жду.";
 	/** ADR-0038: a call failed, she goes home ({@link #failLine}). */
-	static final String SAY_FAILED_HOME = "Не дошла. Возвращаюсь на площадь Гирана - позови ещё раз.";
-	static final String SAY_HOME_AGAIN = "Возвращаюсь на площадь Гирана - позови ещё раз.";
+	static final String SAY_FAILED_HOME = "Не дошла. Возвращаюсь в деревню на Talking Island - позови ещё раз.";
+	static final String SAY_HOME_AGAIN = "Возвращаюсь в деревню на Talking Island - позови ещё раз.";
 	static final String SAY_NO_BUFFER = "Баффера рядом нет.";
 	static final String SAY_BUFF_FAILED = "Не вышло набафаться.";
 	static final String SAY_GEAR_ASK = "Мне бы вещи %s-грейда. Дашь через трейд - надену.";
@@ -101,7 +101,7 @@ final class AiCompanionWords
 		}
 		final String plain = text.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("[^\\p{L}\\p{N}]+", " ");
 		final String bot = botName == null ? "" : botName.toLowerCase(Locale.ROOT);
-		return Arrays.stream(plain.split(" ")).filter(w -> !w.isEmpty() && !w.equals("claude") && !w.equals("клод") && !w.equals(bot)).collect(Collectors.joining(" "));
+		return Arrays.stream(plain.split(" ")).filter(w -> !w.isEmpty() && !w.equals("cler") && !w.equals("клер") && !w.equals(bot)).collect(Collectors.joining(" "));
 	}
 
 	/** @return the code phrase in a line that may name {@code botName}, or {@code null} */

@@ -43,6 +43,8 @@ final class AiCompanionBody
 	private static final String AUTO_BUFF = "Auto Buff";
 	/** One whole visit to the NPC buffer takes at most this long (ms). */
 	static final long BUFF_RUN_MS = 60_000L;
+	/** A newcomer this far behind the captain has lived his life elsewhere: he comes with the professions of his level (else {@link AiCrewProf}). */
+	private static final int NEWCOMER = 10;
 	/** At most this many professions are given in one {@link #levelTo} (base -> 1st -> 2nd -> 3rd). */
 	private static final int PROFESSION_ROUNDS = 3;
 
@@ -90,7 +92,7 @@ final class AiCompanionBody
 	// ---------------------------------------------------------------- the level
 
 	/**
-	 * Raises the bot to the level (never lowers), every due profession at once and free. Nothing while the bot is dead, in combat, on a
+	 * Raises the bot to the level (never lowers), the due professions only for a newcomer ({@link #NEWCOMER}). Nothing while the bot is dead, in combat, on a
 	 * subclass or in the Olympiad. No item and no adena is given.
 	 * @param me the bot's own player
 	 * @param target the level wanted (capped at the server's maximum player level)
@@ -110,14 +112,14 @@ final class AiCompanionBody
 		final int goal = Math.min(target, ExperienceData.getInstance().getMaxLevel() - 1);
 		final int levelBefore = me.getLevel();
 		final PlayerClass classBefore = me.getPlayerClass();
-		if ((goal <= levelBefore) && !professionDue(me))
+		if (goal <= levelBefore)
 		{
 			return false; // Nothing to do (the call of every round): no object, no log.
 		}
 		final AiReflex reflex = new AiReflex(bot); // Stateless for grantProfession: only the bot and its player.
 		try
 		{
-			for (int round = 0; round < PROFESSION_ROUNDS; round++)
+			for (int round = 0; (round < PROFESSION_ROUNDS) && ((goal - levelBefore) >= NEWCOMER); round++)
 			{
 				final PlayerClass current = me.getPlayerClass();
 				final int due = AiBrain.professionLevel(current.level());
@@ -156,13 +158,6 @@ final class AiCompanionBody
 			AiDebugLog.log(bot.getName(), "LEVEL", "companion level: Lv " + levelBefore + " " + classBefore + " -> Lv " + me.getLevel() + " " + me.getPlayerClass() + " (wanted " + target + ", cap " + goal + ")");
 		}
 		return true;
-	}
-
-	/** A profession is due: the level of the next one reached and there is a next class. */
-	private static boolean professionDue(Player me)
-	{
-		final PlayerClass current = me.getPlayerClass();
-		return !current.getNextClasses().isEmpty() && (me.getLevel() >= AiBrain.professionLevel(current.level()));
 	}
 
 	/** The exp of {@code level} added (never down). @return true if the level went up */

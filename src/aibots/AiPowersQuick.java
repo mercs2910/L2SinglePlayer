@@ -27,7 +27,7 @@ final class AiPowersQuick
 	}
 
 	/** Words of the address before the order. */
-	private static final Set<String> ADDRESS = Set.of("эй", "ну", "слушай", "пожалуйста", "плиз", "плз", "давай", "ка", "ey", "nu", "slushai", "slushay", "pozhaluysta", "pozhaluista", "pliz", "davai", "davay", "hey", "please", "pls", "claude", "клод");
+	private static final Set<String> ADDRESS = Set.of("эй", "ну", "слушай", "пожалуйста", "плиз", "плз", "давай", "ка", "ey", "nu", "slushai", "slushay", "pozhaluysta", "pozhaluista", "pliz", "davai", "davay", "hey", "please", "pls", "cler", "клер");
 	/** The owner himself: «мне», «меня». */
 	private static final Set<String> OWNER = Set.of("мне", "меня", "mne", "menya", "me");
 	/** The companion herself: «себе», «себя». */

@@ -103,7 +103,7 @@ final class AiQuestPlan
 
 	static Plan get(int id)
 	{
-		return _plans.get(id);
+		return id == AiCrewWolf.QUEST ? AiCrewWolf.plan() : _plans.get(id);
 	}
 
 	/** ADR-0059: the race names of the quest ({@code "ELF"}, {@code "HUMAN"} - as in the file); empty = any race or no such quest. */

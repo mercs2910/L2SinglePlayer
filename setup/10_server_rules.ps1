@@ -8,7 +8,7 @@
 #     teleporters\** with the fees of user 07.11 - kb\tools\teleport_fees.py)
 #     and kb\*.json to server\game\data\aibots\kb (crafting / gear / travel / supplies data for the NPC scripts and bots);
 #     originals that get overwritten are saved once to server\game\data_backup_l2bot\;
-#  4. rule C1: Spoil + Sweeper for every class (added to the 9 starting class skill trees, grows with level like the dwarf spoiler);
+#  4. Spoil + Sweeper only for dwarves, as in the stock game (user 24.12; rule C1 gave them to every class);
 #  5. events (TvT, CtF, Deathmatch): minimum level 76 -> 40;
 #  6. Scroll of Escape (skill 2013): 20 s -> 10 s of casting (user 06.11; bots read it 10 s too, /unstuck stays 20 s);
 #  7. buffs last 2 hours (user 06.11): Player.ini EnableModifySkillDuration + SkillDurationList = the 86 class buffs of 20 min
@@ -140,31 +140,11 @@ try {
   foreach ($f in $kbFiles) { $null = Install-L2File $f.FullName (Join-Path $kbDst $f.Name) ('game\data\aibots\kb\' + $f.Name) }
   Log "  copied $($kbFiles.Count) KB files to $kbDst"
 
-  # 4. Rule C1: Spoil (254) 1-11 + Sweeper (42) for everybody, levels as the dwarf spoiler (Scavenger/Bounty Hunter trees).
-  Log "`n== 4. Rule C1: Spoil + Sweeper for all classes =="
-  $c1 = "`t`t<!-- AIBOTS C1: Spoil + Sweeper for every class, same progression as the dwarf spoiler -->`r`n" +
-        "`t`t<skill skillName=`"Sweeper`" skillId=`"42`" skillLevel=`"1`" getLevel=`"1`" autoGet=`"true`" />`r`n"
-  $spoil = @(1,20,28,36,43,49,55,60,64,68,72)
-  for ($i = 0; $i -lt $spoil.Count; $i++) {
-    $c1 += "`t`t<skill skillName=`"Spoil`" skillId=`"254`" skillLevel=`"$($i+1)`" getLevel=`"$($spoil[$i])`" autoGet=`"true`" />`r`n"
-  }
-  $trees = Get-ChildItem (Join-Path $Data 'stats\players\skillTrees\StartingClass') -Filter *.xml
-  if ($trees.Count -ne 9) { throw "expected 9 starting class skill trees, found $($trees.Count)" }
-  # 02.12 (ADR-0011): each edit in place is a script block text -> new text; Protect-L2Edit applies it and decides (a file the user changed
-  # is not edited), the step writes the new text and Set-L2Mark remembers the file as it is left.
-  $editC1 = {
-    param($Text)
-    if ($Text -match 'AIBOTS C1') { return $Text }
-    # Dwarven Fighter already has Spoil 1 / Sweeper at level 10 - replaced by the common block (from level 1).
-    $out = [regex]::Replace($Text, '(?m)^[ \t]*<skill [^>]*skillId="(254|42)" skillLevel="1"[^>]*/>[ \t]*\r?\n', '')
-    $at = $out.IndexOf('</skillTree>')
-    if ($at -lt 0) { throw '</skillTree> not found' }
-    return ($out.Substring(0, $at).TrimEnd("`t") + $c1 + "`t" + $out.Substring($at))
-  }.GetNewClosure()
-  foreach ($t in $trees) {
-    $plan = Protect-L2Edit $t.FullName 'Spoil + Sweeper for every class' $editC1
-    if ($plan.State -eq 'same') { Log "  $($t.Name): already present" }
-    elseif ($plan.State -eq 'edit') { [IO.File]::WriteAllText($t.FullName, $plan.Text, $Utf8NoBom); Set-L2Mark $t.FullName; Log "  $($t.Name): added" }
+  # 4. Classic (user 24.12): only dwarves spoil. The trees rule C1 has changed get their stock text back.
+  Log "`n== 4. Spoil + Sweeper: dwarves only =="
+  $stock = Join-Path $Chron 'dist\game\data\stats\players\skillTrees\StartingClass'
+  foreach ($t in Get-ChildItem (Join-Path $Data 'stats\players\skillTrees\StartingClass') -Filter *.xml) {
+    if ([IO.File]::ReadAllText($t.FullName) -match 'AIBOTS C1') { Copy-Item -LiteralPath (Join-Path $stock $t.Name) -Destination $t.FullName -Force; Log "  $($t.Name): stock" }
   }
 
   # 5. Events: minimum level 76 -> 40 (schedules come from the overlay config.xml files)

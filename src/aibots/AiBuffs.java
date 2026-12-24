@@ -5969,7 +5969,8 @@ final class AiBuffs
 			final boolean clanMate = (me.getClanId() > 0) && (m.getClanId() == me.getClanId());
 			for (Skill s : sellable(me, m, true, consent, true))
 			{
-				if (blocked.contains(s.getId()) || me.isSkillDisabled(s) || ((me.getCurrentMp() - s.getMpConsume() - s.getMpInitialConsume()) < mpKeep))
+				// Local 24.12: a buff of the Queen / the Seraphim is cast by the summon itself (AiPetBuffs#startSelf), never by its master.
+				if (AiPetBuffs.isSummonBuff(s.getId()) || blocked.contains(s.getId()) || me.isSkillDisabled(s) || ((me.getCurrentMp() - s.getMpConsume() - s.getMpInitialConsume()) < mpKeep))
 				{
 					continue;
 				}

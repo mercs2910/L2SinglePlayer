@@ -432,14 +432,14 @@ final class AiCompanionCall
 	/** To the square of Giran and wait there for the owner ({@value AiCompanion#NAME} only), a jump of her own. @return {@code false} = could not jump now, try again */
 	static boolean home(AiBot bot, Player me, String owner, String why, Jumps jumps)
 	{
-		if ((Math.hypot(me.getX() - AiTrip.SQUARE_X, me.getY() - AiTrip.SQUARE_Y) > AiCompanion.HOME_NEAR) && !bot.jumpTo(new Location(AiTrip.SQUARE_X, AiTrip.SQUARE_Y, AiTrip.SQUARE_Z), "companion home: " + why))
+		if ((Math.hypot(me.getX() - AiCompanion.HOME_X, me.getY() - AiCompanion.HOME_Y) > AiCompanion.HOME_NEAR) && !bot.jumpTo(new Location(AiCompanion.HOME_X, AiCompanion.HOME_Y, AiCompanion.HOME_Z), "companion home: " + why))
 		{
 			return false;
 		}
 		jumps.moved();
 		jumps.kept();
 		bot.getGoals().setMode(AiGoals.Mode.STAY, owner);
-		AiCompanion.setWait(bot, true, AiTrip.SQUARE_X, AiTrip.SQUARE_Y, AiTrip.SQUARE_Z);
+		AiCompanion.setWait(bot, true, AiCompanion.HOME_X, AiCompanion.HOME_Y, AiCompanion.HOME_Z);
 		AiCompanion.dbg(bot, "home on the square of Giran (" + why + ")");
 		return true;
 	}

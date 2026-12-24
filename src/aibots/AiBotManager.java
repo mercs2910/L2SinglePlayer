@@ -170,6 +170,7 @@ public class AiBotManager
 			}
 		}, 30_000, 5_000);
 		AdminCommandHandler.getInstance().registerHandler(new AdminAiBot());
+		AiCrew.init(); // Local 24.12: the captain's window, hot keys, trips, rivals.
 
 		final Consumer<OnCreatureDeath> onDeath = this::onCreatureDeath;
 		Containers.Global().addListener(new ConsumerEventListener(Containers.Global(), EventType.ON_CREATURE_DEATH, onDeath, this));
@@ -215,7 +216,28 @@ public class AiBotManager
 	 */
 	private static AiBot ensureCompanion()
 	{
-		return AiCompanionBody.ensure(AiCompanion.NAME, true, org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass.ELVEN_FIGHTER.getId(), org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass.TEMPLE_KNIGHT.getId(), new Location(AiTrip.SQUARE_X, AiTrip.SQUARE_Y, AiTrip.SQUARE_Z));
+		// name, female, base class, 2nd profession (the 3rd follows from it)
+		ensureCrew("Annie");
+		ensureCrew("Auriel");
+		ensureCrew("Stepan");
+		return ensureCrew(AiCompanion.NAME);
+	}
+
+	/** One of the usual four in the world: the running one or spawned now. */
+	static AiBot ensureCrew(String name)
+	{
+		return switch (name)
+		{
+			case "Annie" -> member(name, true, 18, 21); // Swordsinger (an elf inside, shown as a human - CharInfo)
+			case "Auriel" -> member(name, true, 10, 17); // Prophet (a human inside, shown as an elf - CharInfo)
+			case "Stepan" -> member(name, false, 10, 16); // Bishop
+			default -> member(AiCompanion.NAME, true, 31, 34); // Bladedancer
+		};
+	}
+
+	private static AiBot member(String name, boolean female, int baseClassId, int callingClassId)
+	{
+		return AiCompanionBody.ensure(name, female, baseClassId, callingClassId, new Location(AiCompanion.HOME_X, AiCompanion.HOME_Y, AiCompanion.HOME_Z));
 	}
 
 	/** The LLM client (AiLife sends the background jobs through it). */
@@ -245,6 +267,11 @@ public class AiBotManager
 	private void onCreatureDeath(OnCreatureDeath event)
 	{
 		final Creature target = event.getTarget();
+		if (AiCrewRivals.onDeath(target))
+		{
+			return; // Local 24.12: the friendly fight of the packs - everybody is raised after it.
+		}
+		AiCrewLife.onDeath(target, event.getAttacker());
 		// R4: a player killed by a player - the bots involved remember it, the chronicle gets it.
 		if ((target != null) && target.isPlayer() && (event.getAttacker() != null) && event.getAttacker().isPlayable())
 		{
@@ -676,7 +703,7 @@ public class AiBotManager
 	 */
 	public synchronized String deleteBot(String name, String why)
 	{
-		if (AiCompanion.is(name))
+		if (AiCompanion.crew(name))
 		{
 			return name + ": the companion - kept"; // Companion (09.12, owner quiz): never deleted.
 		}
@@ -745,7 +772,7 @@ public class AiBotManager
 		boolean companionKept = false;
 		for (AiBot bot : getBots())
 		{
-			if (AiCompanion.is(bot.getName()))
+			if (AiCompanion.crew(bot.getName()))
 			{
 				companionKept = true;
 				continue;
@@ -772,13 +799,13 @@ public class AiBotManager
 		int despawned = 0;
 		for (AiBot bot : getBots())
 		{
-			if (bot.isSpawned() && !AiCompanion.is(bot.getName()))
+			if (bot.isSpawned() && !AiCompanion.crew(bot.getName()))
 			{
 				bot.despawn();
 				despawned++;
 			}
 		}
-		_bots.keySet().removeIf(n -> !AiCompanion.is(n)); // Companion: she stays (and stays in active.txt).
+		_bots.keySet().removeIf(n -> !AiCompanion.crew(n)); // Companion: she stays (and stays in active.txt).
 		saveActiveList();
 		// 2. Every bot character in the database, also ones no longer in active.txt.
 		final Map<Integer, String> chars = new java.util.LinkedHashMap<>();
@@ -791,7 +818,7 @@ public class AiBotManager
 			{
 				while (rs.next())
 				{
-					if (AiCompanion.is(rs.getString("char_name")))
+					if (AiCompanion.crew(rs.getString("char_name")))
 					{
 						companionKept = true;
 						continue; // Companion: her character, items, lots, memory and name are not wiped.
@@ -873,7 +900,7 @@ public class AiBotManager
 				Files.createDirectories(archive);
 				try (java.util.stream.Stream<Path> files = Files.list(AiPersona.DIR))
 				{
-					for (Path f : files.filter(f -> f.toString().endsWith(".json") && !f.getFileName().toString().equalsIgnoreCase(AiCompanion.NAME + ".json")).toList())
+					for (Path f : files.filter(f -> f.toString().endsWith(".json") && !AiCompanion.crew(f.getFileName().toString().replace(".json", ""))).toList())
 					{
 						Files.move(f, archive.resolve(f.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 						archived++;
@@ -1105,6 +1132,10 @@ public class AiBotManager
 		final AiBot bot = (player == null) ? null : getInstance().getBot(player.getName());
 		if ((bot == null) || (bot.getPlayer() != player))
 		{
+			if ((player != null) && AiCrewFight.driven(player))
+			{
+				return AiCrewFight.target(player); // Local 24.12: the autobattle of the captain.
+			}
 			return picked;
 		}
 		try
@@ -1266,6 +1297,33 @@ public class AiBotManager
 		}
 		final String outcome = "ты вступил в группу к " + requestor.getName() + ". У тебя незаконченное дело: " + request + ". Спроси его в чате группы, поможет ли он тебе с этим заданием (скажи, что надо сделать)";
 		_llm.requestReport(bot, AiLlm.persona(bot, requestor.getName()), bot.stateForPrompt(), requestor.getName(), "чат группы", room.lines(), outcome, say -> deliver(bot, say, ChatType.PARTY, room, null, requestor, 0));
+	}
+
+	/** Owner request 24.12: one of his crew tells him something in the party chat, in its own words. */
+	void crewSays(AiBot bot, Player owner, String outcome)
+	{
+		tells(bot, owner, outcome, null);
+	}
+
+	/** The bot tells the player something in its own words, in the party they share, else aloud; {@code plain} - what it says without the model. */
+	void tells(AiBot bot, Player to, String outcome, String plain)
+	{
+		final Player bp = bot.getPlayer();
+		if (bp == null)
+		{
+			return;
+		}
+		final boolean party = bp.isInParty() && (bp.getParty() == to.getParty());
+		final Conversation room = room(party ? "party:" + bp.getParty().getLeaderObjectId() : "near:" + to.getName());
+		room.join(bp.getName());
+		// Without the model requestReport gives the outcome itself back - a stage direction, not a line.
+		_llm.requestReport(bot, AiLlm.persona(bot, to.getName()), bot.stateForPrompt(), to.getName(), party ? "чат группы" : "общий чат", room.lines(), outcome, say -> deliver(bot, outcome.equals(say) ? plain : say, party ? ChatType.PARTY : ChatType.GENERAL, room, null, to, 0));
+	}
+
+	/** The captain's order goes into the talk of his party: they remember what he said. */
+	void crewHeard(Player owner, String text)
+	{
+		room(owner.isInParty() ? "party:" + owner.getParty().getLeaderObjectId() : "near:" + owner.getName()).add(owner.getName(), text);
 	}
 
 	/** R4-fix2: is a real (non-bot) player online - the bots ask for help only when someone can hear it. */
@@ -1520,6 +1578,10 @@ public class AiBotManager
 		{
 			return; // Companion (09.12, owner quiz): "Valar Morghulis" takes her into service, "Live long and prosper" sets her free.
 		}
+		if (AiCrew.onChat(sender, type, target, text))
+		{
+			return; // Local 24.12: an order of the captain to his crew (pull, retreat, autobattle, where to...).
+		}
 		if (((type != ChatType.WHISPER) || ((target != null) && AiCompanion.companionsOf(sender.getName()).stream().anyMatch(target.getName()::equalsIgnoreCase))) && AiBanter.request(sender, text))
 		{
 			return; // ADR-0038: "поговорите между собой" - after the code phrases and the puppets' lines; a whisper only to his own companion.
@@ -1653,6 +1715,11 @@ public class AiBotManager
 						ask(bot, sender.getName(), true, type, party ? "чат группы" : "общий чат", room, text, true, 0, sender);
 					}
 				}
+				else if ((AiCompanion.pack(text) != null) && listeners.stream().anyMatch(b -> sender.getName().equalsIgnoreCase(AiCompanion.owner(b))))
+				{
+					// Owner request 24.12: "по ассисту Клер" names one but is for the whole crew.
+					crewLine(listeners.stream().filter(b -> sender.getName().equalsIgnoreCase(AiCompanion.owner(b))).toList(), sender, type, party ? "чат группы" : "общий чат", room, text);
+				}
 				else if (!named.isEmpty())
 				{
 					room.focus(named.stream().map(AiBot::getName).toList());
@@ -1664,6 +1731,14 @@ public class AiBotManager
 				}
 				else
 				{
+					// Owner request 23.12: a line without a name is for his crew, unless he is talking with another bot by name.
+					final List<String> crew = AiCompanion.companionsOf(sender.getName());
+					final List<AiBot> own = listeners.stream().filter(b -> crew.stream().anyMatch(b.getName()::equalsIgnoreCase)).toList();
+					if (!own.isEmpty() && listeners.stream().noneMatch(b -> !own.contains(b) && room.namedLately(b.getName())))
+					{
+						crewLine(own, sender, type, party ? "чат группы" : "общий чат", room, text);
+						break;
+					}
 					// A line without a name goes to the bots the player spoke to last (if recently), not to everyone in the talk.
 					boolean answered = false;
 					for (AiBot bot : listeners)
@@ -1763,6 +1838,58 @@ public class AiBotManager
 			AiDebugLog.log(bot.getName(), "COMPANION", "not obeyed: " + what + " from " + speaker + " (owner " + AiCompanion.owner(bot) + ")");
 		}
 		return false;
+	}
+
+	/** Besides {@link #INSTANT_LIKE}: what the whole crew does when one of them is told so. */
+	private static final java.util.Set<AiGoals.Action> CREW_ORDERS = java.util.EnumSet.of(AiGoals.Action.ATTACK, AiGoals.Action.GO_TO, AiGoals.Action.GO_TOWN, AiGoals.Action.TELEPORT);
+
+	/** A line to the whole crew waiting for the model's plan of the one who answers. */
+	private record CrewLine(String text, AiBot speaker, List<AiBot> crew)
+	{
+	}
+
+	/** The rest of the crew does the common orders (follow, wait, come, help...) of the plan silently. */
+	private static void shareOrders(CrewLine line, AiBot speaker, String text, String owner, List<AiGoals.Step> plan)
+	{
+		if ((line == null) || (line.speaker() != speaker) || !line.text().equals(text))
+		{
+			return;
+		}
+		final List<AiGoals.Step> orders = plan.stream().filter(s -> INSTANT_LIKE.contains(s.action()) || CREW_ORDERS.contains(s.action())).map(s -> s.withReporter(null)).toList();
+		for (AiBot bot : line.crew())
+		{
+			if (!orders.isEmpty() && (bot != speaker) && bot.isSpawned() && obeyed(bot, owner, "crew plan " + orders))
+			{
+				bot.getGoals().heard(owner);
+				bot.getGoals().setPlan(orders);
+			}
+		}
+	}
+
+	/** The owner's line to his whole crew: everyone runs a short command at once, one answers - the one he named lately, else a random one. */
+	private void crewLine(List<AiBot> crew, Player owner, ChatType type, String channelName, Conversation room, String text)
+	{
+		final String pack = AiCompanion.pack(text, owner.getName());
+		final List<AiBot> named = crew.stream().filter(b -> (pack != null) && !pack.isEmpty() ? pack.equalsIgnoreCase(b.getName()) : room.namedLately(b.getName())).toList();
+		final List<AiBot> pool = named.isEmpty() ? crew : named;
+		final AiBot speaker = pool.get(Rnd.get(pool.size()));
+		final AiGoals.Action order = pack != null ? AiGoals.Action.ASSIST : AiGoals.instant(text, speaker.getName());
+		if ((order == AiGoals.Action.FOLLOW) || (order == AiGoals.Action.COME) || (order == AiGoals.Action.STAY) || (order == AiGoals.Action.SIT))
+		{
+			AiCompanion.setPack(owner.getName(), ""); // Called off: no hunting of their own until he says so again.
+		}
+		for (AiBot bot : crew)
+		{
+			if ((order != null) && (bot != speaker) && obeyed(bot, owner.getName(), "instant " + order))
+			{
+				bot.getGoals().heard(owner.getName());
+				bot.getGoals().command(List.of(new AiGoals.Step(order, owner.getName())));
+			}
+		}
+		// No short command: the orders of the speaker's plan are shared when the model has understood the line (shareOrders).
+		room._crewLine = order != null ? null : new CrewLine(text, speaker, crew);
+		room.join(speaker.getName());
+		ask(speaker, owner.getName(), true, type, channelName, room, text, true, 0, owner);
 	}
 
 	/**
@@ -1912,6 +2039,16 @@ public class AiBotManager
 			// answered "иди за мной" and stood) - it follows him now and learns the way; the model only answers.
 			command = AiGoals.Action.LEAD;
 		}
+		final String pack = speakerIsPlayer && !followUp && speaker.equalsIgnoreCase(AiCompanion.owner(bot)) ? AiCompanion.pack(text, speaker) : null;
+		if (pack != null)
+		{
+			command = AiGoals.Action.ASSIST;
+			AiCompanion.setPack(speaker, pack);
+		}
+		if ((command == AiGoals.Action.ASSIST) && !AiCompanion.serving(bot))
+		{
+			command = null; // An ordinary bot decides by its character whether to help.
+		}
 		final AiGoals.Action instant = command;
 		String state = bot.stateForPrompt();
 		if ((instant != null) && obeyed(bot, speaker, "instant " + instant))
@@ -1919,6 +2056,10 @@ public class AiBotManager
 			final AiGoals.Step step = new AiGoals.Step(instant, speaker).withReporter(instant == AiGoals.Action.FOUND ? outcome -> report(bot, speaker, channel, channelName, room, privateTo, outcome) : null);
 			bot.getGoals().command(List.of(step));
 			state += "\nКоманда уже выполняется: " + instant.getDescription() + " (по просьбе " + speaker + ").";
+			if (pack != null)
+			{
+				state += pack.isEmpty() ? " Бьём только цель " + speaker + "." : " Качаемся группой: бьём ближайших мобов вокруг " + speaker + ", цели выбирает " + pack + ", остальные бьют её цель.";
+			}
 			if (AiDebugLog.on(bp.getName()))
 			{
 				AiDebugLog.log(bp.getName(), "PLAN", "INSTANT command from " + speaker + ": \"" + text + "\" -> " + instant + " (no model), " + bot.getGoals().describe());
@@ -1978,6 +2119,7 @@ public class AiBotManager
 			}
 			if (!decision.plan().isEmpty())
 			{
+				shareOrders(room._crewLine, bot, text, speaker, decision.plan());
 				// Each step reports its true outcome back to the player who asked (the model phrases it).
 				final List<AiGoals.Step> steps = new ArrayList<>();
 				for (AiGoals.Step step : decision.plan())
@@ -2208,7 +2350,13 @@ public class AiBotManager
 	}
 
 	/** Name match on word boundaries, so "Alex" does not match inside "Alexander". */
+	/** The name, or what the owner calls a companion in Russian / Ukrainian. */
 	private static boolean mentions(String lowerText, String name)
+	{
+		return hasWord(lowerText, name) || AiCompanion.SPOKEN.entrySet().stream().anyMatch(e -> e.getValue().equalsIgnoreCase(name) && hasWord(lowerText, e.getKey()));
+	}
+
+	private static boolean hasWord(String lowerText, String name)
 	{
 		final String n = name.toLowerCase();
 		int i = lowerText.indexOf(n);
@@ -2243,6 +2391,7 @@ public class AiBotManager
 		private volatile int _ambientTurns;
 		private final java.util.Set<String> _focus = new java.util.HashSet<>();
 		private long _focusAt;
+		private volatile CrewLine _crewLine;
 		private volatile long _lastActivity = System.currentTimeMillis();
 
 		synchronized void add(String who, String text)
@@ -2291,6 +2440,12 @@ public class AiBotManager
 			return _focus.isEmpty() || ((System.currentTimeMillis() - _focusAt) > FOCUS_MS) || _focus.contains(bot.toLowerCase());
 		}
 		
+		/** @return {@code true} if the player named this bot within {@value #FOCUS_MS} ms */
+		synchronized boolean namedLately(String bot)
+		{
+			return ((System.currentTimeMillis() - _focusAt) <= FOCUS_MS) && _focus.contains(bot.toLowerCase());
+		}
+
 		boolean isParticipant(String bot)
 		{
 			final Long since = _participants.get(bot.toLowerCase());

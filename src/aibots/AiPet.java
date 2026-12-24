@@ -526,7 +526,8 @@ final class AiPet
 		final boolean field = !me.isInsideZone(ZoneId.PEACE) && !_bot.getGoals().isOnTrip();
 		if (!field)
 		{
-			return false;
+			// Local 24.12: the captain's crew takes the Queen's buff in the calm of the town, a fight breaks the call in the field.
+			return AiCompanion.serving(_bot) && !_bot.getGoals().isOnTrip() && _buffs.startSelf(me, now);
 		}
 		if (cubics(me) || _buffs.startSelf(me, now))
 		{

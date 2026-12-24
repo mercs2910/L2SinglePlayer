@@ -207,7 +207,7 @@ final class AiCompanionService
 	static void free(AiBot bot)
 	{
 		AiCompanionState.release(bot.getName());
-		final boolean claude = AiCompanion.is(bot.getName());
+		final boolean claude = AiCompanion.crew(bot.getName());
 		final Run run = claude ? run(bot) : RUNS.remove(key(bot.getName()));
 		if (run != null)
 		{
@@ -504,7 +504,7 @@ final class AiCompanionService
 			return false;
 		}
 		final Run run = run(bot);
-		final boolean claude = AiCompanion.is(bot.getName());
+		final boolean claude = AiCompanion.crew(bot.getName());
 		final long now = System.currentTimeMillis();
 		final AiGoals goals = bot.getGoals();
 		final String owner = AiCompanion.owner(bot);
@@ -533,7 +533,7 @@ final class AiCompanionService
 		}
 		if (absence == AiCompanionCall.Absence.Act.GREET)
 		{
-			AiSocial.whisper(me, boss, Math.hypot(me.getX() - AiTrip.SQUARE_X, me.getY() - AiTrip.SQUARE_Y) <= AiCompanion.HOME_NEAR ? AiCompanionWords.SAY_BACK_ON_SQUARE : AiCompanionWords.SAY_BACK_WAITING);
+			AiSocial.whisper(me, boss, Math.hypot(me.getX() - AiCompanion.HOME_X, me.getY() - AiCompanion.HOME_Y) <= AiCompanion.HOME_NEAR ? AiCompanionWords.SAY_BACK_ON_SQUARE : AiCompanionWords.SAY_BACK_WAITING);
 		}
 		// c. Every round: the owner's level (hers only - AiCompanionBody.levelTo checks it), the gear she lacks; whether to see the buffer.
 		boolean buffRound = false;
@@ -543,11 +543,12 @@ final class AiCompanionService
 			buffRound = true;
 			if (boss != null)
 			{
-				// Never down, every due profession at once and free; refused (a fight) - the next round tries again.
+				// Never down; refused (a fight) - the next round tries again.
 				AiCompanionBody.levelTo(bot, me, Math.max(boss.getLevel(), me.getLevel()));
 				// i. Ask the owner for the gear of the grade (never given: he trades it or not).
 				final boolean near = me.calculateDistance3D(boss) <= AiCompanion.GEAR_OWNER_NEAR;
-				final int lag = (run.call == null) && (run.buffRun == null) && near ? AiHunt.gearLag(me) : 0;
+				// The crew earns its gear itself (AiCrewGear), only an ordinary companion asks.
+				final int lag = !claude && (run.call == null) && (run.buffRun == null) && near ? AiHunt.gearLag(me) : 0;
 				if (AiCompanionState.gearAskDue(now, run.lastGearAsk, lag, near, me.isInCombat()))
 				{
 					run.lastGearAsk = now;
@@ -678,7 +679,7 @@ final class AiCompanionService
 				AiCompanion.dbg(bot, "the leader is gone, the owner " + owner + " is in the game -> " + rest);
 				return true;
 			}
-			if (!AiCompanion.is(bot.getName()))
+			if (!AiCompanion.crew(bot.getName()))
 			{
 				AiCompanion.dbg(bot, "RELEASED: the leader is gone, the owner " + owner + " is not in the game - an ordinary bot now");
 				free(bot);
@@ -750,7 +751,7 @@ final class AiCompanionService
 		else
 		{
 			final boolean spot = (s != null) && s.waiting();
-			startCall(bot, null, spot ? s.waitX() : AiTrip.SQUARE_X, spot ? s.waitY() : AiTrip.SQUARE_Y, spot ? s.waitZ() : AiTrip.SQUARE_Z, true);
+			startCall(bot, null, spot ? s.waitX() : AiCompanion.HOME_X, spot ? s.waitY() : AiCompanion.HOME_Y, spot ? s.waitZ() : AiCompanion.HOME_Z, true);
 		}
 		return true;
 	}

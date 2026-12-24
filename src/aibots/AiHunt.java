@@ -428,6 +428,19 @@ final class AiHunt
 	void avoidPlace(int zoneId, long until, String reason)
 	{
 		final AiData.Zone quest = _questZone;
+		if ((quest != null) && (quest.id() == zoneId) && AiCrewWolf.errand(_bot))
+		{
+			// The captain waits for him with the wolf: no hour of other hunting, another spot of the same beasts.
+			final int index = _spot == null ? -1 : spotIndex(quest, _spot);
+			_failedSpots.clear();
+			if ((index >= 0) && (quest.spots().length > 1))
+			{
+				_failedSpots.add(index);
+			}
+			_spot = null;
+			_inZone = false;
+			return;
+		}
 		if ((quest != null) && (quest.id() == zoneId))
 		{
 			_questDeadly = true;
@@ -1665,7 +1678,7 @@ final class AiHunt
 	/** Core 07.12b: may the bot hit monsters by hand now (AiMana.hand; read by AiBot.attack). */
 	boolean handAllowed(Player player)
 	{
-		return _bot.getMana().hand(player, AiMana.armed(player));
+		return AiCrewWolf.errand(_bot) || _bot.getMana().hand(player, AiMana.armed(player));
 	}
 
 	/** An aggressive monster of about its level (within 10) within 500 - nobody sits in its face (the field rest). */

@@ -55,6 +55,8 @@ final class AiPetBuffs
 	static final int LEFT_MIN_S = 10 * 60;
 	/** Own visit: not more often than this per bot. */
 	static final long VISIT_GAP_MS = 30 * 60_000L;
+	/** Local 24.12: an own visit broken by a fight is tried again after this. */
+	static final long RETRY_MS = 2 * 60_000L;
 	/** Own visit: the receivers are looked at this often (not every tick of the pet). */
 	static final long LOOK_GAP_MS = 15_000;
 	/** Casts of the buff at most (then the buffer goes away). */
@@ -718,7 +720,9 @@ final class AiPetBuffs
 		{
 			profiles.add(AiBuffs.profileOf(m));
 		}
-		final int id = choose(buffer.getId(), profiles, AiSiege.busy(_bot) || AiRaid.busy(_bot));
+		final int best = choose(buffer.getId(), profiles, AiSiege.busy(_bot) || AiRaid.busy(_bot));
+		// The captain's crew takes its summoner for the critical hits (the pair is exclusive, one buff at a time).
+		final int id = (best == GIFT_OF_QUEEN) && AiCompanion.serving(_bot) ? BLESSING_OF_QUEEN : best;
 		final Skill k = id == 0 ? null : templateBuff(buffer, id);
 		if (k == null)
 		{
@@ -838,7 +842,8 @@ final class AiPetBuffs
 		// Review 07.12b: the same danger the gate looks at on the start, plus a flight; the gate again before the buffer is called.
 		final boolean danger = fighting || me.isInCombat() || (out && pet.isInCombat()) || _bot.isUnderAttack() || _bot.getHunt().isFleeing() || _bot.getCombat().isFleeing();
 		final boolean gateOk = (_phase != Phase.CALL) || out || (gateFor(me, _deal) == null);
-		final long sinceStep = _lastStep == 0 ? 0 : now - _lastStep;
+		// Local 24.12: nobody steps the swap while the summoner casts the call (up to 15 s, AiPet#tick returns early) - the age of the phase guards it.
+		final long sinceStep = (_lastStep == 0) || (_phase == Phase.APPEAR) ? 0 : now - _lastStep;
 		_lastStep = now;
 		final Move m = next(_phase, new Facts(out, isBuffer, out && mayDismiss(pet), out && pet.isCastingNow(), _landed, _tries, now - _at, danger, me.isDead(), gateOk, sinceStep));
 		boolean acted = false;
@@ -904,6 +909,10 @@ final class AiPetBuffs
 			_dealResultAt = System.currentTimeMillis();
 			_dealFor = _receiver;
 			_dealSkill = _buff == null ? 0 : _buff.getId();
+		}
+		else if (!landed)
+		{
+			_lastVisit = (System.currentTimeMillis() - VISIT_GAP_MS) + RETRY_MS;
 		}
 		if (dbg())
 		{

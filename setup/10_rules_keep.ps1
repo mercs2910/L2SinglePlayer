@@ -227,7 +227,7 @@ function Test-L2SameFile {
 function Get-L2Rel {
   param([string]$Path)
   $full = [IO.Path]::GetFullPath($Path)
-  $prefix = $script:L2Keep.Server + '\'
+  $prefix = $script:L2Keep.Server + [IO.Path]::DirectorySeparatorChar # macOS port: '\' on Windows, '/' on macOS
   if ($full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { return $full.Substring($prefix.Length) }
   return ('outside\' + [IO.Path]::GetFileName($full))
 }

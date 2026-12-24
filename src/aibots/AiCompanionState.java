@@ -75,7 +75,7 @@ final class AiCompanionState
 	/** {@value AiCompanion#NAME} by default: serving, no owner, waiting on the square of Giran. */
 	static Entry claudeDefault()
 	{
-		return new Entry(AiCompanion.NAME, true, "", true, AiTrip.SQUARE_X, AiTrip.SQUARE_Y, AiTrip.SQUARE_Z, 0);
+		return new Entry(AiCompanion.NAME, true, "", true, AiCompanion.HOME_X, AiCompanion.HOME_Y, AiCompanion.HOME_Z, 0);
 	}
 
 	static Data defaults()

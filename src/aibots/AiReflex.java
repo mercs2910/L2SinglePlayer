@@ -874,33 +874,38 @@ final class AiReflex
 		}
 		final PlayerClass current = player.getPlayerClass();
 		final int tier = current.level();
-		if (AiCompanion.gifted(_bot))
+		if (AiCompanion.gifted(_bot) || AiCrewProf.errand(_bot))
 		{
-			if (!current.getNextClasses().isEmpty() && (player.getLevel() >= AiBrain.professionLevel(tier)))
-			{
-				grantProfession(); // Companion (09.12, owner quiz): on service the due profession is free, never bought (Claude only, ADR-0037).
-			}
-			return;
+			return; // Local 24.12: the crew pays together in a town (AiCrewProf) or earns it by the class quests.
 		}
 		final int fee = AiBrain.professionFee(tier);
 		if ((fee < 0) || (player.getLevel() < AiBrain.professionLevel(tier)) || (player.getAdena() < fee) || _bot.getQuest().prefersQuest())
 		{
 			return;
 		}
+		buyProfession(fee);
+	}
+
+	/** The next profession for {@code fee} of his adena, with its skills. @return {@code true} if the class changed */
+	boolean buyProfession(int fee)
+	{
+		final Player player = _bot.getPlayer();
 		try
 		{
-			if (buyProfession(player, current, player.getLevel(), fee))
+			if (buyProfession(player, player.getPlayerClass(), player.getLevel(), fee))
 			{
 				player.giveAvailableSkills(false, true, true);
 				refreshAutoSkills(player);
 				refreshAutoBuffs(player);
 				_bot.equipBestNow();
+				return true;
 			}
 		}
 		catch (Exception e)
 		{
 			LOGGER.log(Level.WARNING, "AiBot: profession purchase failed for " + _bot.getName(), e);
 		}
+		return false;
 	}
 
 	/** Pays the Class Manager fee and changes the class (server rule C3). @return {@code true} if the class changed */
@@ -1031,9 +1036,9 @@ final class AiReflex
 				}
 				dbg("LEVEL", "level check: Lv " + level + " " + current + " (tier " + tier + "), next profession " + (fee < 0 ? "none by NPC" : "at Lv " + AiBrain.professionLevel(tier) + " for " + fee + " adena") + ", due " + due + ", adena " + player.getAdena());
 			}
-			if (AiCompanion.gifted(_bot) && !player.isSubClassActive() && !current.getNextClasses().isEmpty() && (level >= AiBrain.professionLevel(tier)))
+			if (AiCompanion.gifted(_bot))
 			{
-				grantProfession(); // Companion (09.12, owner quiz): on service every due profession at once and free, never bought.
+				// Local 24.12: AiCrewProf pays it in a town.
 			}
 			else if (due && _bot.getQuest().prefersQuest())
 			{

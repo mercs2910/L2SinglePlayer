@@ -34,7 +34,7 @@ final class AiCompanionOrders
 	/** «бей его», «бей цель»: the owner's target. */
 	private static final Set<String> HIS_TARGET = Set.of("его", "ее", "её", "их", "цель", "цели", "ego", "ee", "ih", "tsel", "cel", "him", "her", "them", "target");
 	/** Words before the order: the address. */
-	private static final Set<String> ADDRESS = Set.of("эй", "ну", "давай", "ka", "ка", "nu", "davai", "davay", "hey", "claude", "клод");
+	private static final Set<String> ADDRESS = Set.of("эй", "ну", "давай", "ka", "ка", "nu", "davai", "davay", "hey", "cler", "клер");
 	/** The longest «бей ...» line that is still an order, words. */
 	private static final int ATTACK_WORDS = 5;
 	private static final Set<String> NOBODY = Set.of("никого", "никто", "nikogo", "nikto", "nobody", "none", "neither");

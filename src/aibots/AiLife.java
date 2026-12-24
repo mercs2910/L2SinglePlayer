@@ -70,13 +70,13 @@ final class AiLife
 		"# Core 07.11b (user 07.11): Class Manager fees for the 1st (Lv 20), 2nd (Lv 40) and 3rd (Lv 76) profession. ProfessionFee* - players", //
 		"# at NPC 50101, BotProfessionFee* - the bots. Changes work after //aibot reload (no rebuild).", //
 		"# Core 07.12b (user quiz 07.12): the 2nd and the 3rd profession half the price for everybody (players and bots).", //
-		"ProfessionFee1 = 50000", //
-		"ProfessionFee2 = 250000", //
-		"ProfessionFee3 = 500000000", //
-		"BotProfessionFee1 = 50000", //
+		"ProfessionFee1 = 100000", //
+		"ProfessionFee2 = 1000000", //
+		"ProfessionFee3 = 100000000", //
+		"BotProfessionFee1 = 100000", //
 		"# Core 05.12 (user quiz 05.12: no discounts for the bots): the 1st and 2nd as for the players; the 3rd - 25 000 000 while the bots", //
 		"# cannot do the Saga quests (the players' 500 000 000 would keep them on the 2nd profession for ever).", //
-		"BotProfessionFee2 = 250000", //
+		"BotProfessionFee2 = 1000000", //
 		"BotProfessionFee3 = 25000000", //
 		"# Core 14.11: the bots pay this share (%) of the Giran crafters' fee. Core 05.12 (user quiz 05.12): 100 - the same fee as players.", //
 		"BotCraftFeePercent = 100", //

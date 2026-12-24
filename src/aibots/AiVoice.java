@@ -66,7 +66,7 @@ final class AiVoice
 	/** "To whom" of a line to the speaker's animated NPC (it goes to the general chat, where the NPC hears it). */
 	static final String TO_PUPPET = "NPC";
 	/** The fixed words of the hint: the code phrases, the names of the world, the towns. */
-	static final String HINT_WORDS = "Клод, Валар Моргулис, Каин, Эйнхазад, Живи долго и процветай, Гиран, Аден, Дион, Глудио, Глудин, Орен, Годдард, Руна, Шутгарт, Хейн, Охотничья деревня";
+	static final String HINT_WORDS = "Клер, Валар Моргулис, Каин, Эйнхазад, Живи долго и процветай, Гиран, Аден, Дион, Глудио, Глудин, Орен, Годдард, Руна, Шутгарт, Хейн, Охотничья деревня";
 	private static final String QUOTES = "\"'`«»„“”‘’‚";
 	private static final String CYR = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя";
 	private static final String[] LAT = "a b v g d e yo zh z i y k l m n o p r s t u f h ts ch sh sch - y - e yu ya".split(" ");
@@ -314,6 +314,10 @@ final class AiVoice
 	/** The word names the bot: both have at least {@value #MIN_CONSONANTS} consonants and the same ones. */
 	static boolean names(String word, String botName)
 	{
+		if (botName.equals(AiCompanion.SPOKEN.get(word.toLowerCase(Locale.ROOT))))
+		{
+			return true;
+		}
 		final String a = skeleton(word);
 		return (a.length() >= MIN_CONSONANTS) && a.equals(skeleton(botName));
 	}

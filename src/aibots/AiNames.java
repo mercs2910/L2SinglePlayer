@@ -142,7 +142,7 @@ final class AiNames
 		final String[] ends = female ? t.women() : t.men();
 		sb.append(ends[rnd.nextInt(ends.length)]);
 		final String low = sb.toString().toLowerCase(Locale.ROOT);
-		if ((low.length() < 3) || (low.length() > 16) || UGLY.matcher(low).find())
+		if ((low.length() < 3) || (low.length() > 16) || UGLY.matcher(low).find() || AiCompanion.crew(low))
 		{
 			return null;
 		}

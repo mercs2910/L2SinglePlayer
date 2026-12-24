@@ -272,6 +272,11 @@ final class AiQuest
 		{
 			return false;
 		}
+		if (AiCrewProf.errand(_bot))
+		{
+			final AiQuestPlan.Change c = targetChange(player);
+			return (c != null) && c.complete(); // The captain has sent him to the quests: never bought.
+		}
 		final int tier = player.getPlayerClass().level();
 		// Core 03.12 (user quiz 03.12): no "the fee is in the bag - buy it" any more (Core 07.11) - the class quests first up to the
 		// profession level +PROF_QUEST_GRACE whatever the bag holds, then the fee (saved for, the warehouse too: AiBrain.professionFund).
@@ -606,7 +611,7 @@ final class AiQuest
 		}
 		_started = true;
 		final long now = System.currentTimeMillis();
-		final int cond = qs.getCond();
+		final int cond = AiCrewWolf.cond(plan, player, qs);
 		if (cond != _cond)
 		{
 			if (dbg())
@@ -803,7 +808,7 @@ final class AiQuest
 	}
 
 	/** Spots {x, y, z, count} of the monsters by their spawns, the nearest to {@code anchor} first, every kind covered. */
-	private static int[][] spotsOf(Set<Integer> mobs, int[] anchor)
+	static int[][] spotsOf(Set<Integer> mobs, int[] anchor)
 	{
 		final List<int[][]> byMob = new ArrayList<>();
 		for (int id : mobs)
@@ -1267,14 +1272,15 @@ final class AiQuest
 			res = quest.onTalk(npc, player);
 		}
 		player.setLastQuestNpcObject(npc.getObjectId());
-		for (int i = 0; i < MAX_CLICKS; i++)
+		for (int i = 0; i < (plan.id() == AiCrewWolf.QUEST ? 2 * MAX_CLICKS : MAX_CLICKS); i++) // The exam alone is ten questions.
 		{
 			final String html = html(quest, player, res);
 			if (html == null)
 			{
 				break;
 			}
-			final String event = craftLink(player, html, plan, seen); // Core 14.11: resource quests choose their reward.
+			final String answer = AiCrewWolf.answer(plan, html);
+			final String event = answer != null ? answer : craftLink(player, html, plan, seen); // Core 14.11: resource quests choose their reward.
 			if (event == null)
 			{
 				break;
@@ -1567,6 +1573,11 @@ final class AiQuest
 			// closed for everybody any more, so only the bot's own give-ups count.
 			if (!proofs.isEmpty() && proofs.stream().allMatch(p -> _banned.containsKey(p.id())) && (level >= change.level()))
 			{
+				if (AiCrewProf.errand(_bot))
+				{
+					AiCrewProf.failed(_bot);
+					return null;
+				}
 				_profByQuest = false; // Every proof quest failed: buy it now (AiReflex).
 				if (dbg())
 				{
@@ -1588,6 +1599,10 @@ final class AiQuest
 					return p;
 				}
 			}
+		}
+		if (AiCrewProf.errand(_bot))
+		{
+			return null; // No other quest on the way: he hunts up to the level.
 		}
 		// 2. Best other quest near: value per minute (travel counted), monsters not too strong.
 		// Core 06.11: profitable quests and the newbie milestones are for everybody (15 of 35 bots had route GRIND and took no
@@ -2201,7 +2216,7 @@ final class AiQuest
 	/** The plan is the strict forced quest (the quest lab): no pause, no "deadly level", the profession does not put it aside. */
 	private boolean strictOn(AiQuestPlan.Plan plan)
 	{
-		return (plan != null) && _forcedStrict && (_forced == plan.id());
+		return (plan != null) && ((_forcedStrict && (_forced == plan.id())) || ((plan.kinds().contains("prof1") || plan.kinds().contains("prof2")) && AiCrewProf.errand(_bot)));
 	}
 
 	/** The forced quest to take now, or {@code null} (none, a strict one is over; gone from the plan - a GM's "take" is forgotten). */
@@ -2307,6 +2322,12 @@ final class AiQuest
 		return _forced;
 	}
 
+	/** A strict forced quest was done / dropped / refused. */
+	boolean forcedOver()
+	{
+		return _forcedOver;
+	}
+
 	/** The quest is no longer forced: the quest at hand goes on as a usual one, the bot chooses its quests again. */
 	void unforce()
 	{
@@ -2338,6 +2359,31 @@ final class AiQuest
 		_offers.clear();
 		_pausedUntil = 0;
 		_nextChoose = 0;
+	}
+
+	/** The next profession by his calling and its quests, {@code null} - the plan does not know them. */
+	AiQuestPlan.Change nextChange()
+	{
+		return targetChange(_bot.getPlayer());
+	}
+
+	/** About how long its quests take. */
+	double professionMinutes()
+	{
+		return proofQuests(_bot.getPlayer(), nextChange()).stream().mapToDouble(AiQuestPlan.Plan::minutes).sum();
+	}
+
+	/** The captain sends him to the class quests or calls him back: the quest at hand is left (its journal stays), nothing is given up. */
+	void errandReset()
+	{
+		unforce();
+		_gmDrop = null;
+		resetBans();
+		if (_active != null)
+		{
+			_bot.getRescue().questEnded(_active.id());
+			end();
+		}
 	}
 
 	/** {@code //aibot quest <bot> status}: the quest at hand, the step, the minutes, the forced quest, the pauses with the minutes left. */
@@ -2484,6 +2530,7 @@ final class AiQuest
 		else
 		{
 			_profByQuest = false; // The master refused: buy it (AiReflex) next level check.
+			AiCrewProf.failed(_bot);
 			_bot.event("profession", "мастер " + npc.getName() + " не сменил профессию");
 		}
 	}

@@ -595,7 +595,7 @@ public final class AiGoals
 			return;
 		}
 
-		if ((_bot.getQuest().forced() > 0) && !AiCompanion.serving(_bot))
+		if (((_bot.getQuest().forced() > 0) || AiCrewProf.errand(_bot)) && !AiCompanion.serving(_bot))
 		{
 			// ADR-0059: a forced quest (GM "take", the quest lab) does not wait for HUNT mode, a town trip or a Seven Signs job.
 			if (!_bot.getQuest().tick())
@@ -819,6 +819,10 @@ public final class AiGoals
 	private void leaderTick(Player me)
 	{
 		final Player leader = _bot.findPlayer(_modePlayer);
+		if ((leader != null) && !me.isDead() && AiCrew.leaderTick(_bot, me, leader))
+		{
+			return; // Local 24.12: the captain's orders - the fight of the packs, a trip, a boss, a pull.
+		}
 		if (AiCompanion.leaderTick(_bot, me, leader))
 		{
 			return; // Companion (09.12, owner quiz): on service the owner gone / far away is her own business (home, a call).
@@ -878,6 +882,7 @@ public final class AiGoals
 				}
 				_bot.setHunting(true); // Autoplay fights the target with skills.
 				_bot.attack(threat);
+				AiCompanionLevels.look(_bot, leader, threat);
 				return;
 			}
 			if (idleHunt(me, leader, false))
@@ -1010,7 +1015,7 @@ public final class AiGoals
 		}
 		// Core 07.12b (user quiz 07.12): a mystic out of mana free to sit (AiMana.Step.SIT) sits right after its fight (the combat stance);
 		// nobody sits while a monster it must fight is there (AiMana.mustFight).
-		if (!AiHunt.partyTired(me) || (me.isInCombat() && (_bot.getHunt().manaStep(me) != AiMana.Step.SIT)) || _bot.isUnderAttack() || _bot.getHunt().mustFight(me) || (leaderDistance > ASSIST_LEASH))
+		if (!AiCrew.tired(me, AiCompanion.owner(_bot)) || (me.isInCombat() && (_bot.getHunt().manaStep(me) != AiMana.Step.SIT)) || _bot.isUnderAttack() || _bot.getHunt().mustFight(me) || (leaderDistance > ASSIST_LEASH))
 		{
 			return false;
 		}
@@ -1124,7 +1129,8 @@ public final class AiGoals
 			}
 			case FOLLOW:
 			{
-				setMode(Mode.FOLLOW, step.player());
+				// Owner request 23.12: his crew on the way with him fights what he fights, FOLLOW alone never hits.
+				setMode(AiCompanion.serving(_bot) && step.player().equalsIgnoreCase(AiCompanion.owner(_bot)) ? Mode.ASSIST : Mode.FOLLOW, step.player());
 				break;
 			}
 			case HUNT_HERE:
@@ -1603,11 +1609,12 @@ public final class AiGoals
 		// "show me the way" first: "иди за мной, покажу" is LEAD, not FOLLOW.
 		{"LEAD", "иди за мной покажу", "за мной покажу", "пошли покажу", "пойдем покажу", "пойдём покажу", "покажу дорогу", "покажу где", "щас покажу", "сейчас покажу", "покажу", "провожу", "проведу", "отведу", "доведу", "пошли провожу", "пошли отведу", "пошли доведу", "idi za mnoi pokazhu", "za mnoi pokazhu", "poshli pokazhu", "poidem pokazhu", "poydem pokazhu", "pokazhu", "provozhu", "provedu", "otvedu", "dovedu", "poshli provozhu", "poshli otvedu", "follow me i will show", "i will show you", "ill show you", "i will lead you"},
 		{"FOUND", "вот он", "вот она", "это он", "это она", "вот тут", "вот здесь", "пришли", "мы пришли", "вот это место", "vot on", "vot ona", "eto on", "prishli", "here it is", "this is it", "we are here"},
-		{"STAY", "стой", "стоп", "стоять", "замри", "жди", "подожди", "жди тут", "жди здесь", "stoi", "stoy", "stop", "zhdi", "podozhdi", "wait", "stay"},
-		{"FOLLOW", "иди за мной", "за мной", "пошли со мной", "пойдем со мной", "пойдём со мной", "idi za mnoi", "idi za mnoy", "za mnoi", "za mnoy", "follow me", "follow"},
-		{"COME", "иди сюда", "иди ко мне", "ко мне", "сюда", "подойди", "ko mne", "idi suda", "idi syuda", "suda", "syuda", "come here", "come"},
-		{"SIT", "сядь", "садись", "сиди", "присядь", "отдохни", "sad", "syad", "sit", "sit down"},
-		{"STAND", "встань", "вставай", "подъем", "подъём", "vstan", "stand up", "stand"},
+		{"ASSIST", "ассист", "асист", "в ассист", "в асист", "все в ассист", "всі в асист", "атакуйте в ассист", "атакуйте в асист", "помогай", "помогайте", "помоги мне", "помогите мне", "бей", "бейте", "бей его", "бейте его", "бейте ее", "бей со мной", "бейте со мной", "бей мою цель", "бейте мою цель", "атакуй", "атакуйте", "атакуй его", "атакуйте его", "атакуйте мою цель", "атакуйте вместе", "атакуем", "в атаку", "бий", "бийте", "бий його", "бийте його", "бийте мою ціль", "атакуйте його", "атакуйте мою ціль", "атакуйте разом", "атакуємо", "допоможи", "допоможіть", "допомагай", "допомагайте"},
+		{"STAY", "стойте", "ждите", "ждите тут", "ждите здесь", "подождите", "стій", "стійте", "чекай", "чекайте", "чекай тут", "чекайте тут", "зачекайте", "стой", "стоп", "стоять", "замри", "жди", "подожди", "жди тут", "жди здесь", "stoi", "stoy", "stop", "zhdi", "podozhdi", "wait", "stay"},
+		{"FOLLOW", "идите за мной", "идем за мной", "пошли за мной", "все за мной", "бегите за мной", "за мною", "йди за мною", "йдіть за мною", "ідіть за мною", "ідемо за мною", "йдемо за мною", "пішли за мною", "всі за мною", "ходіть за мною", "иди за мной", "за мной", "пошли со мной", "пойдем со мной", "пойдём со мной", "idi za mnoi", "idi za mnoy", "za mnoi", "za mnoy", "follow me", "follow"},
+		{"COME", "идите сюда", "идите ко мне", "все ко мне", "все сюда", "подойдите", "йди сюди", "йдіть сюди", "ідіть сюди", "до мене", "всі до мене", "йди до мене", "йдіть до мене", "ідіть до мене", "сюди", "всі сюди", "підійди", "підійдіть", "иди сюда", "иди ко мне", "ко мне", "сюда", "подойди", "ko mne", "idi suda", "idi syuda", "suda", "syuda", "come here", "come"},
+		{"SIT", "сядьте", "присядьте", "отдохните", "сідай", "сідайте", "сядь", "відпочинь", "відпочиньте", "садись", "сиди", "присядь", "отдохни", "sad", "syad", "sit", "sit down"},
+		{"STAND", "встаньте", "вставайте", "вставай", "підйом", "встань", "подъем", "подъём", "vstan", "stand up", "stand"},
 		{"UNSTUCK", "тп в город", "тпнись в город", "тпшнись в город", "тпхнись в город", "телепорт в город", "тп домой", "тпшнись домой", "соешся", "соеш", "сое", "соешку", "анстак", "unstuck", "tp v gorod", "tpnis v gorod", "tpshnis v gorod", "tphnis v gorod", "teleport v gorod", "tp domoi", "tp domoy", "soe", "soesh", "soeshsya", "tp to town", "go to town by soe"},
 		{"GO_HOME", "иди качайся", "качайся", "иди кач", "иди охоться", "иди фарми", "свободен", "занимайся своими делами", "иди по своим делам", "kachaisya", "kachaysya", "idi kachaisya", "idi kachaysya", "go hunt", "go farm", "dismissed"},
 		{"RESUME", "иди дальше", "иди куда шел", "иди куда шла", "иди по делам", "можешь идти", "можешь идти дальше", "продолжай", "свободна", "ступай", "иди", "idi dalshe", "idi kuda shel", "idi kuda shla", "mozhesh idti", "prodolzhai", "prodolzhay", "svobodna", "idi", "go on", "carry on", "continue", "go"}
@@ -1645,7 +1652,7 @@ public final class AiGoals
 			for (int i = 1; i < group.length; i++)
 			{
 				final String phrase = group[i].replace('ё', 'е');
-				final int tail = LONG_TAIL.contains(group[0]) ? 5 : 3;
+				final int tail = LONG_TAIL.contains(group[0]) ? 5 : "ASSIST".equals(group[0]) ? 0 : 3; // "бей волка" names the target: the model.
 				if (t.equals(phrase) || (t.startsWith(phrase + " ") && (t.split(" ").length <= (phrase.split(" ").length + tail))))
 				{
 					return Action.valueOf(group[0]);

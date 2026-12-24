@@ -7,7 +7,9 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
 
+import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.network.enums.ChatType;
 
 /**
@@ -28,9 +30,13 @@ public final class AiCompanion
 {
 	private static final Logger LOGGER = Logger.getLogger(AiCompanion.class.getName());
 
-	static final String NAME = "Claude";
+	static final String NAME = "Claire";
+	/** The owner's own brigade: always in the world, free levels with the owner, never released by his absence, never wiped. */
+	private static final java.util.Set<String> CREW = java.util.stream.Stream.concat(java.util.stream.Stream.of("claire", "annie", "auriel", "stepan"), AiCrewPack.bench().stream().map(m -> m.name().toLowerCase(java.util.Locale.ROOT))).collect(java.util.stream.Collectors.toUnmodifiableSet());
+	/** Where the brigade waits for its captain: the square of the Talking Island village. */
+	static final int HOME_X = -84318, HOME_Y = 244579, HOME_Z = -3730;
 	/** Ordinary companions besides {@value #NAME} (all owners together: the limit of the state file). */
-	static final int MAX_OTHERS = 3;
+	static final int MAX_OTHERS = 32; // Local 24.12: a full pack for the hero in the game while the usual ones still serve his other hero.
 
 	// ---------------------------------------------------------------- what they say: the lines the files outside the facade use (the rest - AiCompanionWords)
 
@@ -84,6 +90,172 @@ public final class AiCompanion
 
 	// ---------------------------------------------------------------- who serves whom
 
+	/** How the captain says their names (RU / UK): Annie has one consonant, the voice match by consonants never finds her. */
+	static final java.util.Map<String, String> SPOKEN = spokenNames(java.util.Map.ofEntries(java.util.Map.entry("клер", "Claire"), java.util.Map.entry("клэр", "Claire"), java.util.Map.entry("клере", "Claire"),
+		java.util.Map.entry("энни", "Annie"), java.util.Map.entry("енні", "Annie"), java.util.Map.entry("энн", "Annie"),
+		java.util.Map.entry("ауриэль", "Auriel"), java.util.Map.entry("ауріель", "Auriel"), java.util.Map.entry("аурієль", "Auriel"),
+		java.util.Map.entry("степан", "Stepan"), java.util.Map.entry("степане", "Stepan"), java.util.Map.entry("степану", "Stepan"), java.util.Map.entry("степана", "Stepan")));
+
+	private static java.util.Map<String, String> spokenNames(java.util.Map<String, String> usual)
+	{
+		final java.util.Map<String, String> all = AiCrewPack.spoken();
+		all.putAll(usual);
+		return java.util.Map.copyOf(all);
+	}
+
+	/** @return the companion the word names, or {@code null} */
+	static String spoken(String word)
+	{
+		return crew(word) ? Character.toUpperCase(word.charAt(0)) + word.substring(1) : SPOKEN.get(word);
+	}
+
+	static boolean crew(String name)
+	{
+		return (name != null) && CREW.contains(name.toLowerCase(java.util.Locale.ROOT));
+	}
+
+	// ---------------------------------------------------------------- the crew levels as a pack (owner request 24.12)
+
+	private static final int PACK_LEASH = 900;
+	/** Owner -> who picks the monsters. shortcut: forgotten at a restart, keep it in AiCompanionState if he misses it. */
+	private static final java.util.Map<String, String> PACKS = new java.util.concurrent.ConcurrentHashMap<>();
+	private static final java.util.regex.Pattern PACK_HUNT = java.util.regex.Pattern.compile("(?<!\\p{L})(?:(?:по)?кача(?:емся|ться|ем|ємося|ємось|ємо|ймося|тися|тись)|(?:по)?фарм(?:им|ить|імо|имо|ити)|(?:мочи|мочите|мочим|мочіть|бей|бейте|бьем|бий|бийте|бємо|убивайте|вбивайте|валите|валіть|чистите|чистим|атакуйте|атакуем|атакуємо) (?:всех|всіх|все|мобов|мобів|ближайших|найближчих))(?!\\p{L})");
+	private static final java.util.regex.Pattern PACK_STOP = java.util.regex.Pattern.compile("(?<!\\p{L})(?:не|хватит|перестан\\p{L}*|прекра\\p{L}*|стоп|досить|годі|припин\\p{L}*)(?!\\p{L})");
+	private static final java.util.regex.Pattern PACK_ASSIST = java.util.regex.Pattern.compile("(?<!\\p{L})асс?ист(?:у|е|і|ом|а|уйте|ить|им)?(?!\\p{L})");
+	private static final java.util.regex.Pattern PACK_PICKS = java.util.regex.Pattern.compile("(?<!\\p{L})(?:выбира|вибира|обира)\\p{L}* (?:\\p{L}+ )?(?:цел|ціл|моб)");
+
+	/**
+	 * The owner's line about how his crew levels: "качаемся", "бейте всех", "атакуем по ассисту Клер" / "по моему ассисту", "хватит качаться".
+	 * @return who picks the monsters, {@code ""} - only the owner's own target, {@code null} - not about it
+	 */
+	static String pack(String text)
+	{
+		if ((text == null) || text.contains("?"))
+		{
+			return null;
+		}
+		final String t = text.toLowerCase(java.util.Locale.ROOT).replace('ё', 'е').replaceAll("['’ʼ]", "").replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
+		final List<String> words = List.of(t.split(" "));
+		if (words.size() > 14)
+		{
+			return null;
+		}
+		final String named = words.stream().map(AiCompanion::spoken).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+		final boolean hunt = PACK_HUNT.matcher(t).find();
+		if (PACK_STOP.matcher(t).find())
+		{
+			return hunt ? "" : null;
+		}
+		if (hunt || PACK_PICKS.matcher(t).find())
+		{
+			return named != null ? named : hunt ? NAME : null;
+		}
+		final java.util.regex.Matcher assist = PACK_ASSIST.matcher(t);
+		if (!assist.find())
+		{
+			return null;
+		}
+		// "по ассисту Клер" - hers; "Клер, в ассист" - an order to her alone.
+		final String next = t.substring(assist.end()).trim().split(" ")[0];
+		final String picker = crew(next) ? named : SPOKEN.get(next);
+		return picker != null ? picker : named == null ? "" : null;
+	}
+
+	/** {@link #pack(String)} of that owner: "let us hunt" without a name - the front man of his pack. */
+	static String pack(String text, String owner)
+	{
+		final String picker = pack(text);
+		return NAME.equals(picker) && java.util.Arrays.stream(AiCrewWords.normalize(text).split(" ")).noneMatch(w -> NAME.equals(spoken(w))) ? AiCrewPack.lead(owner) : picker;
+	}
+
+	/** Who picks the monsters of the owner's pack, {@code null} - nobody (his own target only). */
+	static String picker(String owner)
+	{
+		return PACKS.get(owner.toLowerCase(java.util.Locale.ROOT));
+	}
+
+	/** The name on the buttons of the captain's window. */
+	static String title(String name)
+	{
+		return switch (name)
+		{
+			case "Claire" -> "Клер";
+			case "Annie" -> "Енні";
+			case "Auriel" -> "Ауріель";
+			case "Stepan" -> "Степан";
+			default -> AiCrewPack.member(name) != null ? AiCrewPack.member(name).title() : name;
+		};
+	}
+
+	static void setPack(String owner, String picker)
+	{
+		AiCrewFight.stopPull(owner); // "Pull" ends with any new order about the hunt.
+		if (picker.isEmpty())
+		{
+			PACKS.remove(owner.toLowerCase(java.util.Locale.ROOT));
+		}
+		else
+		{
+			PACKS.put(owner.toLowerCase(java.util.Locale.ROOT), picker);
+		}
+	}
+
+	/**
+	 * The pack hits one monster: the target of the picker (the first able one if she is dead, waits or rests), who takes the nearest free
+	 * one around the owner. No new monster while somebody of the crew rests or is tired.
+	 */
+	static Creature packTarget(AiBot bot, Player owner)
+	{
+		final String picker = PACKS.get(owner.getName().toLowerCase(java.util.Locale.ROOT));
+		if ((picker == null) || !serving(bot) || !owner.getName().equalsIgnoreCase(owner(bot)) || AiCrew.tired(bot.getPlayer(), owner.getName()) || AiCrewFight.holds(owner))
+		{
+			return null;
+		}
+		final List<AiBot> pack = new ArrayList<>();
+		for (String name : companionsOf(owner.getName()))
+		{
+			final AiBot b = AiBotManager.getInstance().getBot(name);
+			final Player p = b == null ? null : b.getPlayer();
+			if ((p != null) && !p.isDead() && (b.getGoals().getMode() == AiGoals.Mode.ASSIST) && (p.calculateDistance3D(owner) <= AiCrewFight.FAR_TARGET))
+			{
+				pack.add(picker.equalsIgnoreCase(name) ? 0 : pack.size(), b);
+			}
+		}
+		if (pack.isEmpty())
+		{
+			return null;
+		}
+		final AiBot first = pack.get(0);
+		if ((first.getPlayer().getTarget() instanceof Monster m) && !m.isAlikeDead() && m.isAutoAttackable(bot.getPlayer()) && !AiCrewFight.slept(m) && (m.calculateDistance3D(owner) <= AiCrewFight.FAR_TARGET))
+		{
+			if (!AiCrewFight.stuck(owner, first.getPlayer(), m))
+			{
+				return (first != bot) && AiCrewPack.waits(bot, owner, first, m) ? null : m;
+			}
+			first.clearTarget(); // Out of reach: another one.
+		}
+		if ((first != bot) || pack.stream().anyMatch(b -> b.getGoals().isAssistResting() || AiCrew.tired(b.getPlayer(), owner.getName())))
+		{
+			return null;
+		}
+		final AiCrew.Team team = AiCrew.team(owner);
+		Monster next = AiCrewPack.petPrey(team);
+		if (next == null)
+		{
+			next = AiCrewFight.prey(bot, owner); // The autobattle roams wider.
+		}
+		// The ones worth the time first, the weak ones only when there is nothing else.
+		if (next == null)
+		{
+			next = AiCrewFight.around(bot, owner, PACK_LEASH, (AiCrewTactics.level(owner) - AiCompanionLevels.WEAK) + 1);
+		}
+		if (next == null)
+		{
+			next = AiCrewFight.around(bot, owner, PACK_LEASH, owner.getLevel() - 12);
+		}
+		return (next == null) || AiCrewPack.petsFirst(owner, team, next) || AiCrewFight.stuck(owner, bot.getPlayer(), next) ? null : next;
+	}
+
 	static boolean is(String name)
 	{
 		return NAME.equalsIgnoreCase(name);
@@ -106,7 +278,7 @@ public final class AiCompanion
 	/** {@value #NAME} on service: the only companion with the free level and professions (ADR-0037, 11.2). */
 	static boolean gifted(AiBot bot)
 	{
-		return (bot != null) && is(bot.getName()) && serving(bot);
+		return (bot != null) && crew(bot.getName()) && serving(bot);
 	}
 
 	/** @return the owner's name of the bot, or {@code null} without one */
@@ -286,7 +458,7 @@ public final class AiCompanion
 	/** AiLlm.persona: the temper block of a serving bot other than {@value #NAME} (chosen on the first call), else "". */
 	static String temper(AiBot bot)
 	{
-		return (bot == null) || is(bot.getName()) || !serving(bot) ? "" : AiTemper.block(AiTemper.pick(bot.getName(), owner(bot), "bot"));
+		return (bot == null) || crew(bot.getName()) || !serving(bot) ? "" : AiTemper.block(AiTemper.pick(bot.getName(), owner(bot), "bot"));
 	}
 
 	/** The world facts of a power for the check of the plan (the owner = {@code speaker} in the game, or none). */
@@ -357,7 +529,7 @@ public final class AiCompanion
 		final AiBotManager manager = AiBotManager.getInstance();
 		for (String w : text.toLowerCase(Locale.ROOT).replace('ё', 'е').split("[^\\p{L}\\p{N}]+"))
 		{
-			final AiBot bot = w.isEmpty() ? null : manager.getBot(w.equals("клод") ? NAME : w);
+			final AiBot bot = w.isEmpty() ? null : manager.getBot(SPOKEN.getOrDefault(w, w));
 			if ((bot != null) && bot.isSpawned() && (bot.getPlayer() != null))
 			{
 				return bot;
@@ -409,6 +581,50 @@ public final class AiCompanion
 				return false; // BUFF: an order to a bot, AiBotManager.ask -> onOrder.
 			}
 		}
+	}
+
+	/** The captain's window: the one he has targeted joins him. Free people only, with their own level and gear. */
+	static void recruit(Player owner)
+	{
+		final AiBot bot = owner.getTarget() instanceof Player p ? AiBotManager.getInstance().getBot(p.getName()) : null;
+		if (bot == null)
+		{
+			AiCrew.note(owner, "Візьми в ціль когось із мешканців світу і натисни ще раз.");
+			return;
+		}
+		if ((owner.getParty() != null) && (owner.getParty().getMemberCount() >= 9) && !owner.getName().equalsIgnoreCase(owner(bot)))
+		{
+			AiCrew.note(owner, "Вас уже дев'ятеро. Візьми міні-пак або відпусти когось.");
+			return;
+		}
+		if (serve(owner, ChatType.GENERAL, null, bot, "") && owner.getName().equalsIgnoreCase(owner(bot)))
+		{
+			AiCrew.gather(owner);
+			AiCrew.note(owner, title(bot.getName()) + " тепер у твоєму паку.");
+		}
+		else
+		{
+			AiCrew.note(owner, bot.getName() + " зараз не може піти з тобою.");
+		}
+	}
+
+	/** The captain's window: the targeted one of his people is free again. The permanent people go by the choice of the pack. */
+	static void dismiss(Player owner)
+	{
+		final AiBot bot = owner.getTarget() instanceof Player p ? AiBotManager.getInstance().getBot(p.getName()) : null;
+		if ((bot == null) || !owner.getName().equalsIgnoreCase(owner(bot)))
+		{
+			AiCrew.note(owner, "Візьми в ціль когось зі свого пака і натисни ще раз.");
+			return;
+		}
+		if (crew(bot.getName()))
+		{
+			AiCrew.note(owner, title(bot.getName()) + " з постійної бригади: зміни розмір або тип пака.");
+			return;
+		}
+		bot.leaveParty();
+		release(bot, bot.getPlayer(), owner, ChatType.GENERAL, AiCompanionWords.SAY_RELEASED_PLAIN);
+		AiCrew.note(owner, bot.getName() + " іде своєю дорогою.");
 	}
 
 	private static boolean serve(Player sender, ChatType type, Player whisperTarget, AiBot bot, String text)
@@ -581,7 +797,7 @@ public final class AiCompanion
 	/** ADR-0038: the ready line of the temper of a serving bot other than {@value #NAME} - after its taking or at its release; "" - none. */
 	private static String temperLine(AiBot bot, boolean serve)
 	{
-		final AiTemper.Temper t = (bot == null) || is(bot.getName()) || !serving(bot) ? null : AiTemper.pick(bot.getName(), owner(bot), "bot");
+		final AiTemper.Temper t = (bot == null) || crew(bot.getName()) || !serving(bot) ? null : AiTemper.pick(bot.getName(), owner(bot), "bot");
 		return (t == null) ? "" : AiTemper.line(serve ? t.serve() : t.bye(), ThreadLocalRandom.current().nextInt());
 	}
 

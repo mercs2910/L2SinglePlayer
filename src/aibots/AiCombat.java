@@ -1146,11 +1146,21 @@ final class AiCombat
 					}
 					case GIVE_UP ->
 					{
+						if (AiCrewRivals.sparring(me, enemy))
+						{
+							me.getAI().setIntentionAttack(enemy); // Local 24.12: the friendly fight of the packs goes to the end.
+							return;
+						}
 						endFight(step.why(), false);
 						return;
 					}
 					case RETREAT ->
 					{
+						if (AiCrewRivals.sparring(me, enemy))
+						{
+							me.getAI().setIntentionAttack(enemy);
+							return;
+						}
 						retreat(me, enemy, step.why());
 						return;
 					}

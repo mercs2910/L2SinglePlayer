@@ -1964,6 +1964,13 @@ public final class AiLlm
 			return null;
 		}
 		String result = text.replaceAll("(?s)<think>.*?</think>", "").trim();
+		// Local: the cloud model sometimes puts the whole answer into the field once more, also cut off at its end.
+		final java.util.regex.Matcher wrapped = java.util.regex.Pattern.compile("(?s)\\{\\s*\"say\"\\s*:\\s*\"(.*?)(?:\"\\s*\\}?)?").matcher(result);
+		if (wrapped.matches())
+		{
+			result = wrapped.group(1).replace("\\\"", "\"").replace("\\n", " ");
+		}
+		result = result.replaceFirst("(?s)\"\\s*,\\s*\"[a-z_]*(?:\"\\s*:.*)?$", "").trim(); // The next field of the same answer, also cut off.
 		result = result.replaceAll("^[A-Za-zА-Яа-я0-9_]{2,16}:\\s+", "");
 		if ((result.length() > 1) && result.startsWith("\"") && result.endsWith("\""))
 		{
