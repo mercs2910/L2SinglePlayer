@@ -1,5 +1,7 @@
 package org.l2jmobius.gameserver.aibots;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -24,12 +26,33 @@ public class CrewTest
 		}
 	}
 
-	public static void main(String[] args)
+	private static void rebirth() throws Exception
 	{
-		check("new game", null, AiNewGame.refusal(true, false, -5));
-		check("new game: starting", true, AiNewGame.refusal(false, false, 0) != null);
-		check("new game: playing", true, AiNewGame.refusal(true, true, 0) != null);
-		check("new game: settling", true, AiNewGame.refusal(true, false, 5) != null);
+		final Path file = AiPersona.DIR.resolve("claire.json");
+		final Path archive = Files.createTempDirectory("crew");
+		Files.createDirectories(AiPersona.DIR);
+		if (Files.exists(file))
+		{
+			throw new IllegalStateException("run it in an empty folder: " + file.toAbsolutePath());
+		}
+		final String old = "{\"name\":\"Claire\",\"female\":true,\"bio\":\"b\",\"memories\":[{\"text\":\"m\"}],\"relations\":[]}";
+		Files.writeString(file, old);
+		AiPersona.rebirth(List.of("claire", "annie"), archive);
+		final Object now = AiData.parseJson(Files.readString(file));
+		check("rebirth: the character", "b", AiData.get(now, "bio"));
+		check("rebirth: the memories", null, AiData.get(now, "memories"));
+		check("rebirth: the archive", old, Files.readString(archive.resolve("claire.json")));
+		Files.delete(file);
+	}
+
+	public static void main(String[] args) throws Exception
+	{
+		check("new game", null, AiNewGame.refusal(true, false));
+		check("new game: starting", true, AiNewGame.refusal(false, false) != null);
+		check("new game: playing", true, AiNewGame.refusal(true, true) != null);
+		final AiDynamic plan = AiDynamic.fromJson(AiDynamic.even(25, 10, 5, 1000).toJson());
+		check("new game: settling", "10@1000 10@301000 5@601000", String.join(" ", plan.batches.stream().map(b -> b.size + "@" + b.due).toList()));
+		rebirth();
 		check("database", "l2_x", AiNewGame.database("jdbc:mysql://127.0.0.1:3306/l2_x?useUnicode=true"));
 		check("spoken name", true, AiNameMatch.mentions("Клере, лікуй", "Claire", false));
 		check("spoken name of another", false, AiNameMatch.mentions("Степане, лікуй", "Claire", false));

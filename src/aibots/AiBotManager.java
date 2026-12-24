@@ -498,6 +498,25 @@ public class AiBotManager
 		LOGGER.info("AiBotManager: dynamic plan goes on - " + plan.summary());
 	}
 
+	/** Local 24.12 (a new game): the plan instead of the running one, {@code null} - none. */
+	void dynamicPlan(AiDynamic plan)
+	{
+		synchronized (_dynamicLock)
+		{
+			_dynamic = plan;
+			_dynamicBusy = false;
+			if (plan == null)
+			{
+				AiDynamic.remove(AiDynamic.FILE);
+			}
+			else
+			{
+				plan.save(AiDynamic.FILE);
+				LOGGER.info("AiBotManager: dynamic plan of the new game - " + plan.summary());
+			}
+		}
+	}
+
 	/** Owner quiz 14.12 evening: every {@value #DYNAMIC_TICK_MS} ms - starts the chain of bot creations if a batch is due. */
 	private void dynamicTick()
 	{
@@ -784,8 +803,11 @@ public class AiBotManager
 		return wipe(false);
 	}
 
-	/** @param crewToo a new game (AiNewGame): the captain's crew goes too and is made anew when a hero chooses his pack; their memory files stay */
-	synchronized List<String> wipe(boolean crewToo)
+	/**
+	 * @param all a new game (AiNewGame): the heroes of the live players and the captain's crew go too; the crew is made anew when a hero chooses his
+	 *            pack - with the same characters, without memories
+	 */
+	synchronized List<String> wipe(boolean all)
 	{
 		final List<String> out = new ArrayList<>();
 		// 0. Core 16.11e: money the bots owe live players for buffs not given goes back now, from the bag (the player online); an offline
@@ -793,14 +815,14 @@ public class AiBotManager
 		final List<String> wiped = new ArrayList<>();
 		// Local: unlike upstream (ADR-0089) the wipe keeps the captain's crew.
 		boolean companionKept = false;
-		if (crewToo)
+		if (all)
 		{
 			AiCompanion.onWipe();
 			AiCrew.forgetAll();
 		}
 		for (AiBot bot : getBots())
 		{
-			if (!crewToo && AiCompanion.crew(bot.getName()))
+			if (!all && AiCompanion.crew(bot.getName()))
 			{
 				companionKept = true;
 				continue;
@@ -828,13 +850,13 @@ public class AiBotManager
 		int despawned = 0;
 		for (AiBot bot : getBots())
 		{
-			if (bot.isSpawned() && (crewToo || !AiCompanion.crew(bot.getName())))
+			if (bot.isSpawned() && (all || !AiCompanion.crew(bot.getName())))
 			{
 				bot.despawn();
 				despawned++;
 			}
 		}
-		_bots.keySet().removeIf(n -> crewToo || !AiCompanion.crew(n)); // Companion: she stays (and stays in active.txt).
+		_bots.keySet().removeIf(n -> all || !AiCompanion.crew(n)); // Companion: she stays (and stays in active.txt).
 		saveActiveList();
 		// 2. Every bot character in the database, also ones no longer in active.txt.
 		final Map<Integer, String> chars = new java.util.LinkedHashMap<>();
@@ -842,12 +864,12 @@ public class AiBotManager
 		try (java.sql.Connection con = org.l2jmobius.commons.database.DatabaseFactory.getConnection();
 			java.sql.PreparedStatement ps = con.prepareStatement("SELECT charId, char_name, classid, level FROM characters WHERE account_name LIKE ?"))
 		{
-			ps.setString(1, AiBot.ACCOUNT_PREFIX.replace("_", "\\_") + "%");
+			ps.setString(1, all ? "%" : AiBot.ACCOUNT_PREFIX.replace("_", "\\_") + "%");
 			try (java.sql.ResultSet rs = ps.executeQuery())
 			{
 				while (rs.next())
 				{
-					if (!crewToo && AiCompanion.crew(rs.getString("char_name")))
+					if (!all && AiCompanion.crew(rs.getString("char_name")))
 					{
 						companionKept = true;
 						continue; // Companion: her character, items, lots, memory and name are not wiped.
@@ -940,6 +962,10 @@ public class AiBotManager
 						Files.move(f, archive.resolve(f.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 						archived++;
 					}
+				}
+				if (all)
+				{
+					AiPersona.rebirth(AiCompanion.CREW, archive);
 				}
 			}
 			final java.util.Set<String> retired = retiredNames();

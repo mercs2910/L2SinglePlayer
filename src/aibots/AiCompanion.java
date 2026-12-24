@@ -33,7 +33,7 @@ public final class AiCompanion
 
 	static final String NAME = "Claire";
 	/** The owner's own brigade: always in the world, free levels with the owner, never released by his absence, never wiped. */
-	private static final java.util.Set<String> CREW = java.util.stream.Stream.concat(java.util.stream.Stream.of("claire", "annie", "auriel", "stepan"), AiCrewPack.bench().stream().map(m -> m.name().toLowerCase(java.util.Locale.ROOT))).collect(java.util.stream.Collectors.toUnmodifiableSet());
+	static final java.util.Set<String> CREW = java.util.stream.Stream.concat(java.util.stream.Stream.of("claire", "annie", "auriel", "stepan"), AiCrewPack.bench().stream().map(m -> m.name().toLowerCase(java.util.Locale.ROOT))).collect(java.util.stream.Collectors.toUnmodifiableSet());
 	/** Where the brigade waits for its captain: the square of the Talking Island village. */
 	static final int HOME_X = -84318, HOME_Y = 244579, HOME_Z = -3730;
 	/** Ordinary companions besides {@value #NAME} (all owners together: the limit of the state file). */

@@ -5687,7 +5687,7 @@ final class AiBuffs
 					continue;
 				}
 				changed = true;
-				if (d.botOwes())
+				if (d.botOwes() && bots.stream().noneMatch(d.player()::equalsIgnoreCase)) // Local 24.12: a new game wipes the player too.
 				{
 					DEBTS.put(e.getKey(), new Debt(d.bot(), d.player(), d.amount(), true, d.since(), d.why(), true));
 				}

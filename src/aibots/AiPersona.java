@@ -184,6 +184,28 @@ final class AiPersona
 		return p;
 	}
 
+	/** Local 24.12 (a new game): who they are stays (character, bio, speech), what they lived through goes to {@code archive}. */
+	static void rebirth(java.util.Collection<String> names, Path archive) throws java.io.IOException
+	{
+		for (String name : names)
+		{
+			final Path file = DIR.resolve(name.toLowerCase(Locale.ROOT) + ".json");
+			if (Files.exists(file) && (AiData.parseJson(Files.readString(file, StandardCharsets.UTF_8)) instanceof Map<?, ?> old))
+			{
+				Files.copy(file, archive.resolve(file.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				final Map<String, Object> self = new java.util.LinkedHashMap<>();
+				for (String key : List.of("name", "race", "female", "traits", "origin", "bio", "motto", "speech"))
+				{
+					if (old.get(key) != null)
+					{
+						self.put(key, old.get(key));
+					}
+				}
+				Files.writeString(file, AiLlm.toJsonText(self), StandardCharsets.UTF_8);
+			}
+		}
+	}
+
 	/**
 	 * Sets race and sex (they never change) and rolls traits the first time.
 	 * @param raceKey Mobius Race name (HUMAN, ELF, DARK_ELF, ORC, DWARF)

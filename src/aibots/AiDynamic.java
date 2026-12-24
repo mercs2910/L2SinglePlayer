@@ -188,6 +188,17 @@ final class AiDynamic
 		return new Build(plan, null, 0);
 	}
 
+	/** Local 24.12 (a new game): {@code total} bots in full batches exactly {@code stepMin} minutes apart, the first one at {@code firstMs}. */
+	static AiDynamic even(int total, int batch, int stepMin, long firstMs)
+	{
+		final AiDynamic plan = new AiDynamic(total, batch, minHours(total, batch, stepMin), stepMin, 0, firstMs);
+		for (int left = total, i = 0; left > 0; left -= batch, i++)
+		{
+			plan.batches.add(new Batch(firstMs + (i * plan.stepMs()), Math.min(batch, left), false));
+		}
+		return plan;
+	}
+
 	/** @return random batch sizes 1..maxBatch summing to {@code total} (the last one is what is left) */
 	static List<Integer> sizes(int total, int maxBatch, Random random)
 	{

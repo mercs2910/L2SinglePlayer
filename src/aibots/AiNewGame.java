@@ -1,5 +1,5 @@
 /*
- * Local 24.12 (owner: "start a new game" from the login screen): a copy of the world, the wipe with the captain's crew, the same number of new bots.
+ * Local 24.12 (owner: "start a new game" from the login screen): a copy of the world, then everything goes - heroes, crew, bots - and new bots come little by little.
  */
 package org.l2jmobius.gameserver.aibots;
 
@@ -16,18 +16,19 @@ import java.util.regex.Pattern;
 import org.l2jmobius.commons.config.DatabaseConfig;
 import org.l2jmobius.gameserver.entity.World;
 
-/** POST /api/newgame (AiMap has checked that it comes from this computer). The heroes of live players are not touched. */
+/** POST /api/newgame (AiMap has checked that it comes from this computer). */
 final class AiNewGame
 {
 	private static final Logger LOGGER = Logger.getLogger(AiNewGame.class.getName());
 	private static final String DUMP = "/opt/homebrew/bin/mariadb-dump";
+	/** The owner's settling of 23.12: 100 bots, ten every 5 minutes, the first ten in 2 minutes. */
 	private static final int BOTS = 100;
-	/** AiBotManager.roster: one bot in 2 s. */
-	private static final long BOT_MS = 2000;
+	private static final int BATCH = 10;
+	private static final int STEP_MIN = 5;
+	private static final long FIRST_MS = 2 * 60_000L;
 
 	/** The bots of the last start are in the world. */
 	static volatile boolean _ready;
-	private static long _settledAt;
 
 	private AiNewGame()
 	{
@@ -41,7 +42,7 @@ final class AiNewGame
 			return null;
 		}
 		final AiBotManager manager = AiBotManager.getInstance();
-		final String no = refusal(_ready, World.getPlayers().stream().anyMatch(p -> !manager.isBot(p)), _settledAt - System.currentTimeMillis());
+		final String no = refusal(_ready, World.getPlayers().stream().anyMatch(p -> !manager.isBot(p)));
 		if (no != null)
 		{
 			return say(false, no);
@@ -55,31 +56,25 @@ final class AiNewGame
 			LOGGER.log(Level.WARNING, "AiNewGame: no copy of the old world - nothing is wiped", e);
 			return say(false, "Не вдалося зберегти копію старого світу, тому нічого не змінено.");
 		}
-		final int before = (int) manager.getBots().stream().filter(b -> !AiCompanion.crew(b.getName())).count();
-		final int bots = before > 0 ? before : BOTS;
+		manager.dynamicPlan(null); // the settling of the old world, if it still goes on
 		final List<String> out = manager.wipe(true);
 		out.forEach(line -> LOGGER.info("AiNewGame: " + line));
 		if (out.stream().anyMatch(line -> line.startsWith("Wipe stopped")))
 		{
 			return say(false, "Світ не вдалося очистити. Подробиці в журналі сервера.");
 		}
-		_settledAt = System.currentTimeMillis() + (bots * BOT_MS);
-		manager.roster(bots, null);
-		return say(true, "Новий світ готовий! Увійди, створи героя й вибери загін.");
+		manager.dynamicPlan(AiDynamic.even(BOTS, BATCH, STEP_MIN, System.currentTimeMillis() + FIRST_MS));
+		return say(true, "Новий світ готовий! Увійди й створи героя.");
 	}
 
 	/** Pure (test): why not now, {@code null} - go. */
-	static String refusal(boolean ready, boolean playing, long settlingMs)
+	static String refusal(boolean ready, boolean playing)
 	{
 		if (!ready)
 		{
 			return "Світ ще прокидається. Спробуй за хвилину.";
 		}
-		if (playing)
-		{
-			return "Спершу вийди з гри всіма героями.";
-		}
-		return settlingMs > 0 ? "Новий світ ще заселяється. Уже можна входити." : null;
+		return playing ? "Спершу вийди з гри всіма героями." : null;
 	}
 
 	/** Pure (test): the name of the database in the address. */
