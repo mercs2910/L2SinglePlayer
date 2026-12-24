@@ -8,7 +8,8 @@ CONFIG = LIB.parent / "game/config/Custom/AdenElites.ini"
 ELITE = SRC / "entity/actor/AdenElite.java"
 PATHS = (SRC / ACTOR, SRC / "entity/spawns/Spawn.java", SRC / "data/xml/SpawnData.java",
          SRC / "entity/actor/stat/NpcStat.java", SRC / "entity/actor/status/AttackableStatus.java",
-         SRC / "network/serverpackets/AbstractNpcInfo.java", SRC / COMMAND)
+         SRC / "network/serverpackets/AbstractNpcInfo.java", SRC / COMMAND,
+         SRC / "entity/actor/templates/NpcTemplate.java")
 
 LIFE = """
     private volatile AdenElite _adenElite = AdenElite.NONE;
@@ -132,7 +133,7 @@ PREPARE = """
 """
 
 
-def patch(actor, spawn, data, stat, status, packet, cmd):
+def patch(actor, spawn, data, stat, status, packet, cmd, template):
     def after(source, marker, code):
         return change(source, marker, marker + code)
 
@@ -174,7 +175,18 @@ import org.l2jmobius.gameserver.mechanics.skill.Skill;""")
     packet = change(packet, title, title.replace("(_title)", "(org.l2jmobius.gameserver.entity.actor.AdenElite.of(_npc).title(_title))"))
     marker = "\t\tfor (String possibleNonHtmlCommand : _possibleNonHtmlCommands)"
     cmd = change(cmd, marker, QUERY + marker)
-    return actor, spawn, data, stat, status, packet, cmd
+    # Keep group membership, native caps, level penalties, player modifiers and
+    # stack sizes intact. Boost before the special 1x group handling so a group
+    # with a base rate of 1 uses the same independent rolls as other custom rates.
+    template = after(template, "import org.l2jmobius.gameserver.entity.actor.Creature;", "\n" + elite)
+    group = "// only use total chance on x1, custom rates break this logic because total chance is more than 100%"
+    template = change(template, group,
+                      "rateChance *= AdenElite.chanceMultiplier(victim, itemId);\n\t\t\t\t\t" + group)
+    for action in ("drop", "be rewarded"):
+        roll = f"// calculate if item will {action}\n\t\t\t\tif ((Rnd.nextDouble() * 100) < (dropItem.getChance() * rateChance))"
+        template = change(template, roll,
+                          "rateChance *= AdenElite.chanceMultiplier(victim, dropItem.getItemId());\n\t\t\t\t" + roll)
+    return actor, spawn, data, stat, status, packet, cmd, template
 
 
 if __name__ == "__main__":

@@ -1,4 +1,6 @@
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -7,6 +9,9 @@ import org.l2jmobius.commons.network.pool.ResourcePool;
 import org.l2jmobius.gameserver.config.PlayerConfig;
 import org.l2jmobius.gameserver.config.RatesConfig;
 import org.l2jmobius.gameserver.entity.actor.*;
+import org.l2jmobius.gameserver.entity.actor.enums.npc.DropType;
+import org.l2jmobius.gameserver.entity.actor.holders.npc.DropGroupHolder;
+import org.l2jmobius.gameserver.entity.actor.holders.npc.DropHolder;
 import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.actor.status.AttackableStatus;
 import org.l2jmobius.gameserver.entity.actor.templates.NpcTemplate;
@@ -26,6 +31,8 @@ class CheckElites
         s.set("type", "Monster");
         s.set("exp", 120);
         s.set("baseHpMax", 500);
+        s.set("collisionRadius", 30);
+        s.set("collisionHeight", 100);
         for (String key : new String[]{"basePAtk","baseMAtk","basePDef","baseMDef"})
             s.set(key, 60);
         return s;
@@ -102,6 +109,65 @@ class CheckElites
     static void close(double a, double b)
     {
         if (Math.abs(a-b) > 0.0001 || !Double.isFinite(a)) throw new AssertionError(a+" != "+b);
+    }
+
+    static void odds(Mob mob, DropType type, int id, double expected)
+    {
+        int hits = 0;
+        final int trials = 100000;
+        for (int i = 0; i < trials; i++)
+        {
+            var items = mob.getTemplate().calculateDrops(type, mob, mob);
+            if ((items != null) && !items.isEmpty())
+            {
+                check(items.size() == 1 && items.get(0).getId() == id && items.get(0).getCount() == 1);
+                hits++;
+            }
+        }
+        double percent = hits * 100.0 / trials;
+        System.out.printf("%s %s %d: %.3f%% (expected %.4f%%)%n", mob.adenElite(), type, id, percent, expected);
+        check(expected == 0 || expected == 100 ? percent == expected : Math.abs(percent - expected) < 1.2);
+    }
+
+    static void checkLoot()
+    {
+        RatesConfig.RATE_DEATH_DROP_CHANCE_MULTIPLIER = RatesConfig.RATE_SPOIL_DROP_CHANCE_MULTIPLIER = 3;
+        RatesConfig.RATE_DEATH_DROP_AMOUNT_MULTIPLIER = RatesConfig.RATE_SPOIL_DROP_AMOUNT_MULTIPLIER = 1;
+        RatesConfig.RATE_DROP_AMOUNT_BY_ID = Map.of(57, 1f);
+        RatesConfig.RATE_DROP_CHANCE_BY_ID = Map.of(57, 1f);
+        RatesConfig.DROP_MAX_OCCURRENCES_NORMAL = 2;
+        RatesConfig.DROP_ADENA_MIN_LEVEL_DIFFERENCE = RatesConfig.DROP_ITEM_MIN_LEVEL_DIFFERENCE = 5;
+        RatesConfig.DROP_ADENA_MAX_LEVEL_DIFFERENCE = RatesConfig.DROP_ITEM_MAX_LEVEL_DIFFERENCE = 10;
+        var mob = new Mob(template(57));
+        var npc = mob.getTemplate();
+        var group = new DropGroupHolder(15.4889);
+        group.addDrop(new DropHolder(DropType.DROP, 1864, 1, 1, 53.8017));
+        npc.setDropGroups(List.of(group));
+        npc.addSpoil(new DropHolder(DropType.SPOIL, 2961, 1, 1, 8.6853));
+        for (var kind : new AdenElite[]{NONE, GUARDIAN, BERSERKER, PHOENIX, ASH, NONE})
+        {
+            if (kind == NONE) mob.life(false);
+            else if (kind == ASH) mob.spendAdenRebirth();
+            else mob.start(kind);
+            double bonus = kind == NONE ? 1 : 2.5;
+            close(AdenElite.chanceMultiplier(mob, 1864), bonus);
+            close(AdenElite.chanceMultiplier(mob, 57), 1);
+            odds(mob, DropType.DROP, 1864, 15.4889 * 53.8017 / 100 * 3 * bonus);
+            odds(mob, DropType.SPOIL, 2961, 8.6853 * 3 * bonus);
+        }
+        npc.removeDropGroups();
+        mob.start(PHOENIX);
+        npc.addDrop(new DropHolder(DropType.DROP, 57, 1, 1, 70));
+        odds(mob, DropType.DROP, 57, 70);
+        npc.removeDrops();
+        npc.addDrop(new DropHolder(DropType.DROP, 1864, 1, 1, 10));
+        odds(mob, DropType.DROP, 1864, 75);
+        RatesConfig.RATE_DROP_CHANCE_BY_ID = Map.of(1864, 2f);
+        odds(mob, DropType.DROP, 1864, 50);
+        RatesConfig.RATE_DROP_CHANCE_BY_ID = Map.of(1864, 0f);
+        odds(mob, DropType.DROP, 1864, 0);
+        RatesConfig.RATE_DROP_CHANCE_BY_ID = Map.of(1864, 5f);
+        odds(mob, DropType.DROP, 1864, 100);
     }
 
     public static void main(String[] args) throws Exception
@@ -182,6 +248,7 @@ class CheckElites
         check(ASH.loot(adena).getCount() == 630 && adena.getCount() == 210);
         check(GUARDIAN.loot(new ItemHolder(57,1000000000)).getCount() == Integer.MAX_VALUE);
         check(PHOENIX.maxHp(Integer.MAX_VALUE) == Integer.MAX_VALUE);
+        checkLoot();
         System.out.println("Installed elite combat, rewards, exclusions, respawn & champion isolation OK");
     }
 }

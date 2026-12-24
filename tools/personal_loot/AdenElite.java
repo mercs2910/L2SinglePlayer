@@ -91,6 +91,13 @@ public enum AdenElite
         return this == NONE ? 1 : 3;
     }
 
+    /** Apply once to the server's chance rate, before the normal percentage roll.
+     * Adena already has a separate stack bonus. Never change a shared DropHolder. */
+    public static double chanceMultiplier(Creature victim, int itemId)
+    {
+        return (itemId != 57) && (victim instanceof Attackable mob) && (of(mob) != NONE) ? 2.5 : 1;
+    }
+
     public ItemHolder loot(ItemHolder item)
     {
         // Apply after the server has rolled and rated this particular stack.

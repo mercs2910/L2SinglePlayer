@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import argparse
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 
 from elites import ELITE, HERE, PATHS, PREPARE, QUERY, patch
 from install import JDK, LIB
@@ -15,7 +16,8 @@ options = parser.parse_args()
 sources = tuple(path.read_text() for path in PATHS)
 assert patch(*sources) == sources, "Run elites.py first"
 assert ELITE.read_text() == (HERE / ELITE.name).read_text()
-actor, spawn, data, stat, status, packet, cmd = sources
+actor, spawn, data, stat, status, packet, cmd, template = sources
+assert template.count("AdenElite.chanceMultiplier(") == 3
 assert spawn.index("setChampion(true)") < spawn.index(PREPARE) < spawn.index("npc.setCurrentHpMp(") < spawn.index("npc.spawnMe(")
 assert data.index("markAdenWorldSpawn()") < data.index("return spawnDat;")
 assert actor.index("super.doDie(killer)") < actor.index("_adenElite.credit(player)")
@@ -92,6 +94,18 @@ with TemporaryDirectory() as temp:
     stats.parent.mkdir(parents=True)
     stats.write_text("<list>" + "".join(f'<{name}><stat value="0" bonus="1"/></{name}>'
                      for name in ("STR", "INT", "CON", "MEN", "DEX", "WIT")) + "</list>")
+    # Verify the sample odds against Interlude and load just the tested items.
+    tables = LIB.parent / "game/data/stats"
+    drake = ET.parse(tables / "npcs/20100-20199.xml").find("./npc[@id='20137']/dropLists")
+    assert drake.find("./drop/group[@chance='15.4889']/item[@id='1864']").get("chance") == "53.8017"
+    assert drake.find("./spoil/item[@id='2961']").get("chance") == "8.6853"
+    items = ET.Element("list")
+    for item_id in (57, 1864, 2961):
+        low = item_id // 100 * 100
+        source = ET.parse(tables / "items" / f"{low:05}-{low + 99:05}.xml")
+        items.append(source.find(f"./item[@id='{item_id}']"))
+    (stats.parent / "items").mkdir()
+    ET.ElementTree(items).write(stats.parent / "items/elite.xml", encoding="utf-8")
     stub = work / "IdManager.java"
     stub.write_text(allocator)
     config = work / "config/Custom/AdenElites.ini"
