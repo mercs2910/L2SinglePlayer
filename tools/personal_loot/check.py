@@ -20,7 +20,10 @@ class Check {
             if (!key.equals("LineageVAutoLoot")) throw new AssertionError();
             return enabled;
         }
-        void doAutoLoot(Check source, int drop) {source.received++;}
+        static final java.util.Map<Item,String> ADEN_DROPS = new java.util.HashMap<>();
+        Object adenBefore(int id){return this;}
+        static void adenAfter(String fight,int id,Object before){}
+        void doAutoLoot(Check source, Item drop) {source.received++;}
     }
     static class PlayerConfig {
         static final java.util.Set<Integer> AUTO_LOOT_ITEM_IDS = java.util.Set.of();
@@ -28,10 +31,11 @@ class Check {
     }
     int received, ground;
     boolean isFlying() { return false; }
-    void dropItem(Player player, int drop) {ground++;}
+    Item dropItem(Player player, Item drop) {ground++;return drop;}
     void check(Player player, boolean _isRaid, boolean herb, boolean expected) {
         received = ground = 0;
-        int drop = 57;
+        String adenFight = _isRaid ? "test" : null;
+        Item drop = new Item(herb);
         Item item = new Item(herb);
 """ + prelude + decision + """
         if (received + ground != 1 || (received == 1) != expected) throw new AssertionError(player);
