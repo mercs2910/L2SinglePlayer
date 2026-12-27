@@ -19,6 +19,9 @@ import {
   hasShield,
   validSpellTarget,
   type Build,
+  attackName,
+  casts,
+  servitorOf,
 } from './engine.ts'
 import { gradeName } from './equipment.ts'
 import { s } from './styles.ts'
@@ -193,6 +196,7 @@ export function Sidebar({
   const spells = ids(ranks)
     .filter((i) => magic[i])
     .sort((i, j) => magic[i].reuse[ranks[i] - 1] - magic[j].reuse[ranks[j] - 1])
+  const servitors = ids(ranks).filter((i) => db.servitors[i])
   const target = monsters[b.target] ?? b.custom
   const actual = actualClass(b)
   function toggleJewelry(id: number) {
@@ -308,9 +312,20 @@ export function Sidebar({
                   {i === 49 && ' · лише проти нежиті'}
                 </option>
               ))}
+              {servitors.map((i) => (
+                <option value={i} key={i}>
+                  Слуга · {attackName({ ...b, spell: i })} · рів. {ranks[i]}
+                </option>
+              ))}
             </select>
           </label>
-          {b.spell ? (
+          {servitorOf(b) && (
+            <Text size="sm" type="supporting">
+              Рахується шкода слуги рівня {servitorOf(b)!.level}. Бафи нижче лежать на ньому.
+              Спорядження, тату й пасивні вміння господаря йому не додають.
+            </Text>
+          )}
+          {casts(b) ? (
             <SegmentedControl
               label="Заряди духу"
               size="sm"
@@ -325,7 +340,7 @@ export function Sidebar({
           ) : (
             <Switch
               size="sm"
-              label="Soulshot · заряд душі"
+              label={b.spell ? 'Beast Soulshot · заряд слуги' : 'Soulshot · заряд душі'}
               value={b.shots}
               onChange={(shots) => patch({ shots })}
             />
@@ -453,7 +468,7 @@ export function Sidebar({
                   effective.rEvas}
             </Text>
           )}
-          {!b.spell && (
+          {!casts(b) && (
             <SegmentedControl
               label="Позиція"
               layout="fill"
@@ -480,7 +495,7 @@ export function Sidebar({
               ))}
             </select>
           </label>
-          {!b.spell && (
+          {!casts(b) && (
             <Switch label="Ніч" value={b.night} onChange={(night) => patch({ night })} size="sm" />
           )}
           <Switch

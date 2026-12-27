@@ -1,4 +1,4 @@
-import { db, slots, type Build, type Supporter } from './engine.ts'
+import { attackName, servitorOf, db, slots, type Build, type Supporter } from './engine.ts'
 import { equipmentText } from './equipment.ts'
 import { fmt, signed, memberText, currentProfession, removeInstruction, description } from './format.ts'
 import { rosterText } from './sets.ts'
@@ -43,8 +43,9 @@ export function slotText(b: Build) {
 }
 export function battleText(b: Build) {
   return [
-    equipmentText(b),
-    db.magic[b.spell]?.name ?? 'Автоатака',
+    // The gear of the owner gives a servitor nothing.
+    ...(servitorOf(b) ? [] : [equipmentText(b)]),
+    attackName(b),
     ...(b.spell === 11296 ? [b.targetLowHp ? 'HP цілі ≤30%' : 'HP цілі >30%'] : []),
     db.monsters[b.target]?.name ?? 'Власна ціль',
   ].join(' · ')

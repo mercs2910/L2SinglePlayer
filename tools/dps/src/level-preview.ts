@@ -10,6 +10,7 @@ import {
   tankCycle,
   type Build,
   type Supporter,
+  attackName,
 } from './engine.ts'
 import { matches, roleFor, type Request } from './advisor.ts'
 import { equipmentAtLevel } from './equipment.ts'
@@ -154,6 +155,6 @@ export function levelChanges(before: Build, after: Build) {
     changes.push(!next ? '− ' + name : !old ? '+ ' + name + ' ' + next : name + ' ' + old + ' → ' + next)
   }
   if (before.spell !== after.spell)
-    changes.push(after.spell ? '+ ' + db.magic[after.spell].name : 'Перехід на автоатаку')
+    changes.push(after.spell ? '+ ' + attackName(after) : 'Перехід на автоатаку')
   return { changes, delta: average(after) - average(before) }
 }

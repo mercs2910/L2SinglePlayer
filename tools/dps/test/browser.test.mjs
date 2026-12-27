@@ -1139,7 +1139,7 @@ test('pasting a nine-member build recovers a missing link and levels all four ar
   await field.fill(link)
   await field.press('Enter')
   await page.getByText(/Пачка з чату · 9 · 8\s408,6 DPS бійців/).waitFor({ timeout: 12000 })
-  await page.getByText('Усього дій 65 · На всіх 30 · Окремо 35 · Зняття 0').waitFor()
+  await page.getByText('Усього дій 65 · На всіх 31 · Окремо 34 · Зняття 0').waitFor()
   assert.equal(await dps(), 2383.4)
   assert.ok(page.url().startsWith('file:'))
   const savedCode = decodeURIComponent(new URL(page.url()).hash.slice('#build='.length))

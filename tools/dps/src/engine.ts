@@ -34,6 +34,7 @@ export type Effect = {
   durations?: number[]
   reuse?: number[]
   party?: boolean
+  servitor?: boolean
   removable?: boolean
   clan?: boolean
   mp?: number[]
@@ -67,6 +68,7 @@ type Weapon = Equipment & {
   speed: number
   rand: number
 }
+type Servitor = Weapon & { level: number; keep: number; base: Base }
 type Armor = Equipment & { kind: string; base: Partial<Base> }
 type SkillTree = [level: number, skill: number, rank: number][]
 type Job = {
@@ -97,6 +99,7 @@ type Catalog = {
   jewels: Record<number, Equipment>
   effects: Record<number, Effect>
   magic: Record<number, Spell>
+  servitors: Record<number, Servitor[]>
   monsters: Record<number, Monster>
   limits: typeof snapshot.limits
   bonus: Record<Attr, Ranks>
@@ -110,7 +113,7 @@ function readTables(): Catalog {
   return { ...JSON.parse(strFromU8(gunzipSync(bytes))), limits: snapshot.limits, icons: snapshot.icons }
 }
 export const db = readTables()
-const { classes, weapons, sets, jewels, effects, magic, limits, bonus } = db
+const { classes, weapons, sets, jewels, effects, magic, servitors, limits, bonus } = db
 export type Side = 'player' | 'target'
 export type Debuff = { id: number; rank: number; side: Side }
 export type Build = {
@@ -381,6 +384,35 @@ export function actualClass(b: Supporter) {
   return path[Math.min(path.length - 1, b.level >= 76 ? 3 : b.level >= 40 ? 2 : b.level >= 20 ? 1 : 0)]
 }
 
+// A chosen summon skill replaces the hero with the servitor: the weapon,
+// armour, passives and own buffs of the owner give it nothing.
+export function servitorOf(b: Build) {
+  return servitors[b.spell]?.[(learned(b)[b.spell] ?? 0) - 1]
+}
+export const casts = (b: Build) => !!magic[b.spell]
+export const attackName = (b: Build) => magic[b.spell]?.name ?? servitorOf(b)?.name ?? 'Автоатака'
+
+// The share of the experience left to the owner counts as in AiPet.score.
+export function bestServitor(b: Build) {
+  const known = learned(b)
+  const damage = (spell: number) =>
+    calculate({ ...b, spell }).dps * (0.25 + 0.75 * servitorOf({ ...b, spell })!.keep)
+  return Object.keys(servitors)
+    .map(Number)
+    .filter((id) => known[id])
+    .reduce((best, id) => (!best || damage(id) > damage(best) ? id : best), 0)
+}
+
+// The Queen, the Seraphim and the fighting servitor of one summoner are never
+// out together, so his own servitor misses their buffs.
+const ownQueen = (b: Build, id: number) =>
+  !!servitors[b.spell] && [4699, 4700, 4702, 4703].includes(id) && !!learned(b, 'gives')[id]
+
+export function usable(b: Build, id: number) {
+  const e = effects[id]
+  return (e.category !== 'self' || !!e.servitor === !!servitors[b.spell]) && meets(b, e.requires)
+}
+
 export function canEquipShield(b: Build) {
   const weapon = weapons[b.weapon]
   return !weapon.two && ['SWORD', 'BLUNT', 'DAGGER'].includes(weapon.kind)
@@ -389,11 +421,15 @@ export function canEquipShield(b: Build) {
 export const hasShield = (b: Build) => canEquipShield(b) && (b.shield ?? true)
 
 export function meets(b: Build, c: Condition, side: Side = 'player') {
-  const w = weapons[b.weapon]
+  if (!Object.keys(c).length) return true
+  const pet = servitorOf(b),
+    w = pet ?? weapons[b.weapon]
   const matches = (kind: string) =>
     kind
       .split(',')
-      .some((k) => k === w.kind || k === sets[b.armor]?.kind || (k === 'SHIELD' && hasShield(b)))
+      .some(
+        (k) => k === w.kind || (!pet && (k === sets[b.armor]?.kind || (k === 'SHIELD' && hasShield(b)))),
+      )
   const ok =
     (!c.kind || matches(c.kind)) &&
     (!c.also || c.also.every(matches)) &&
@@ -512,14 +548,19 @@ export function normalize(b: Build) {
   const ranks = learned(b)
   let clean: Build = {
     ...b,
-    spell: magic[b.spell] && ranks[b.spell] && validSpellTarget(b, b.spell) ? b.spell : 0,
+    spell:
+      (magic[b.spell] || servitors[b.spell]) && ranks[b.spell] && validSpellTarget(b, b.spell)
+        ? b.spell
+        : servitors[b.spell]
+          ? bestServitor(b)
+          : 0,
     buffs: {},
     buffOrder: [],
     debuffs: [],
   }
   for (const id of orderedBuffs(b)) {
     const effect = effects[id]
-    if (!meets(b, effect.requires)) continue
+    if (!usable(clean, id)) continue
     const max = db.support.includes(id) ? effect.max : effect.category === 'self' && ranks[id]
     if (max && b.buffs[id] > 0) clean = withBuff(clean, id, Math.min(max, b.buffs[id]))
   }
@@ -552,6 +593,7 @@ export function operations(
   field: 'mods' | 'defence' | 'details' | 'counter' = 'mods',
   side: Side = 'player',
 ) {
+  if (ownQueen(b, id)) return []
   return (effects[id][field] ?? [])
     .filter((m) => meets(b, m[3], side))
     .map(([stat, op, vals]) => ({ stat, op, value: at(vals, rank) }))
@@ -591,15 +633,17 @@ export function targetStats(b: Build) {
 
 export function stats(b: Build) {
   const ranks = learned(b),
-    w = weapons[b.weapon],
-    armor = sets[b.armor]
-  const equipment: Equipment[] = [w, ...b.jewelry.map((i) => jewels[i])]
+    pet = servitorOf(b),
+    w = pet ?? weapons[b.weapon],
+    armor = pet ? undefined : sets[b.armor],
+    lvl = pet?.level ?? b.level
+  const equipment: Equipment[] = [w, ...(pet ? [] : b.jewelry.map((i) => jewels[i]))]
   if (armor) equipment.push(armor)
   const penalty =
     limits.ExpertisePenalty && equipment.some((item) => grades.indexOf(item.grade) > (ranks[239] ?? 0))
   const active = { ...b.buffs }
   for (const d of b.debuffs) if (d.side === 'player') active[d.id] = d.rank
-  if (b.passives)
+  if (b.passives && !pet)
     for (const id of Object.keys(ranks).map(Number)) {
       if (effects[id]?.category === 'passive') active[id] = ranks[id]
     }
@@ -608,12 +652,12 @@ export function stats(b: Build) {
     for (const [id, rank, minimum] of item.skills) {
       if (b.enchant >= minimum) active[id] = rank
     }
-  const base = { ...classes[actualClass(b)].base }
-  for (const k of attrs) base[k] = clamp(base[k] + b.tattoos[k] + (armor?.base[k] ?? 0), 1, 99)
+  const base = { ...(pet ?? classes[actualClass(b)]).base }
+  if (!pet) for (const k of attrs) base[k] = clamp(base[k] + b.tattoos[k] + (armor?.base[k] ?? 0), 1, 99)
   const dex = bonus.DEX[base.DEX],
     wit = bonus.WIT[base.WIT],
-    level = (89 + b.level) / 100
-  const plus = enchant(w, b.enchant)
+    level = (89 + lvl) / 100
+  const plus = enchant(w, pet ? 0 : b.enchant)
   // DocumentItem sets weapon values at order 0, base functions run at 1,
   // StatFunction applies multipliers at 20 and flat bonuses at 30.
   const a: Record<string, number> = {
@@ -621,12 +665,7 @@ export function stats(b: Build) {
     pAtkSpd: w.speed * dex,
     mAtk: (w.ma + plus.m) * bonus.INT[base.INT] ** 2 * level ** 2,
     mAtkSpd: 333 * wit,
-    accCombat:
-      w.acc +
-      Math.sqrt(base.DEX) * 6 +
-      b.level +
-      (b.level > 77 ? b.level - 76 : 0) +
-      Math.max(0, b.level - 69),
+    accCombat: w.acc + Math.sqrt(base.DEX) * 6 + lvl + (lvl > 77 ? lvl - 76 : 0) + Math.max(0, lvl - 69),
     critRate: w.crit * dex * 10,
     critRatePos: 1,
     critDmg: 1,
@@ -649,7 +688,8 @@ export function stats(b: Build) {
   a.accCombat = Math.round(a.accCombat)
   a.pAtk = Math.min(limits.MaxPAtk, a.pAtk)
   a.mAtk = Math.min(limits.MaxMAtk, a.mAtk)
-  a.pAtkSpd = Math.min(limits.MaxPAtkSpeed, Math.round(a.pAtkSpd))
+  // PlayerStat caps the attack speed, SummonStat does not.
+  a.pAtkSpd = Math.min(pet ? Infinity : limits.MaxPAtkSpeed, Math.round(a.pAtkSpd))
   a.mAtkSpd = Math.min(limits.MaxMAtkSpeed, Math.trunc(a.mAtkSpd))
   a.critRate = Math.round(Math.min(limits.MaxPCritRate, a.critRate))
   // CreatureStat H30 preserves tenths, e.g. +1.5 is +15 per thousand.
@@ -695,7 +735,7 @@ function attribute(diff: number) {
 export function calculate(b: Build) {
   const st = stats(b),
     { a, ranks } = st
-  const w = weapons[b.weapon],
+  const w = servitorOf(b) ?? weapons[b.weapon],
     t = targetStats(b)
   const spell = magic[b.spell]
   const weaponElement = a.darkPower > a.holyPower ? 'dark' : a.holyPower ? 'holy' : ''
@@ -854,7 +894,7 @@ export function suggest(b: Build, count: number, pool: SupportPool | null = null
     (i) =>
       available[i] && !effects[i].situational && (!effects[i].massOf || !available[effects[i].massOf!]),
   )
-  if (!pool) ids.push(...own.filter((i) => meets(b, effects[i].requires)))
+  if (!pool) ids.push(...own.filter((i) => usable(b, i)))
   const groups = new Set(orderedBuffs(b).flatMap(effectTypes))
   for (const d of b.debuffs) if (d.side === 'player') groups.add(effects[d.id].group)
   let best = b,

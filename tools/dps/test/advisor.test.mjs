@@ -172,6 +172,17 @@ test('magic, healer and support goals use appropriate equipment and cast bonuses
   }
   assert.equal(roleFor(106), 'tank')
 })
+test('a summoner is ranked by the damage of the servitor', () => {
+  const v = solve('Сумонер 78, ПП, варк, БД').variants[0]
+  assert.equal(v.build.job, 96)
+  assert.equal(v.build.spell, 1276)
+  // His own Final Servitor is there without "селфи" and beats the prophecies.
+  assert.ok(v.build.buffs[1349])
+  assert.ok(!v.build.buffs[1355])
+  assert.ok(v.dps > v.baseAverage * 5)
+  assert.equal(prepareHero(initial, { job: 96, level: 78, role: 'support' }).spell, 0)
+  verify(v)
+})
 test('keeps ordered active buffs, respects open slots, toggles and both debuff actors', () => {
   const b = withDebuff(withDebuff(withBuff(initial, 1356, 1), 1358, 1, 'player'), 122, 10, 'target')
   const copy = structuredClone(b)

@@ -1,4 +1,4 @@
-import { db, grades, initial, learned, hasShield, type Build, type Supporter } from './engine.ts'
+import { casts, db, grades, initial, learned, hasShield, type Build, type Supporter } from './engine.ts'
 
 // Columns match the server's Expertise skill (239), from NG through S.
 // Pick ordinary player items explicitly. Ranking all item IDs by attack also
@@ -66,10 +66,10 @@ function weaponFamily(b: Build): keyof typeof weapons {
     case 'DUAL':
       return 'dual'
     case 'BLUNT':
-      if (b.spell || preferred === 'magic') return 'magic'
+      if (casts(b) || preferred === 'magic') return 'magic'
       return w.two ? 'hammer' : 'blunt'
     case 'SWORD':
-      if (b.spell || preferred === 'magic') return 'magic'
+      if (casts(b) || preferred === 'magic') return 'magic'
       return w.two ? 'greatsword' : 'sword'
     default:
       return preferred

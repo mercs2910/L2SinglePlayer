@@ -383,3 +383,32 @@ test('automatic and preset choices honour available ranks and use matching chant
     }
   }
 })
+test('a servitor hits with its own stats, the buffs on it and nothing of its owner', () => {
+  const owner = normalize({ ...initial, job: 96, weapon: 6608, armor: 58, spell: 1276 })
+  const { a, crit, cycle, penalty } = calculate(owner)
+  // Kai the Cat of 76: STR 40, DEX 30, no items.
+  close(a.pAtk, 896 * 1.2 * 1.65)
+  assert.equal(a.pAtkSpd, 278)
+  assert.equal(a.critRate, 44)
+  assert.equal(a.accCombat, 116)
+  assert.equal(cycle, 1798)
+  assert.equal(penalty, false)
+  assert.ok(crit > 0)
+  for (const change of [
+    { weapon: 6579, enchant: 16 },
+    { armor: 40 },
+    { passives: false },
+    { jewelry: [6658] },
+  ])
+    close(calculate(normalize({ ...owner, ...change })).dps, calculate(owner).dps)
+  // Final Servitor is only for it, a stance of the owner only for him, a bow buff for neither.
+  assert.equal(normalize({ ...owner, buffs: { 1349: 1 } }).buffs[1349], 1)
+  assert.deepEqual(normalize({ ...owner, spell: 0, buffs: { 1349: 1 } }).buffs, {})
+  // The Queen of the same summoner is never out together with Kai.
+  const queen = calculate(withBuff(owner, 4699, 1)).dps
+  close(queen, calculate(owner).dps)
+  assert.ok(calculate(withBuff({ ...owner, job: 111, spell: 1278 }, 4699, 1)).dps > queen)
+  // Below the first summon of this kind the best known one takes its place.
+  assert.equal(normalize({ ...owner, level: 30 }).spell, 1111)
+  assert.equal(normalize({ ...owner, level: 10 }).spell, 0)
+})

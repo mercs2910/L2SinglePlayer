@@ -11,7 +11,6 @@ import {
   slots,
   orderedBuffs,
   supportPool,
-  meets,
   buffBlocker,
   takesNoSlot,
   uptimeFor,
@@ -19,6 +18,9 @@ import {
   type Build,
   type Supporter,
   type SupportPool,
+  bestServitor,
+  casts,
+  usable,
 } from './engine.ts'
 import { casterName, signed, description } from './format.ts'
 import { equipmentAtLevel, exampleEquipment, sameEquipment } from './equipment.ts'
@@ -91,26 +93,30 @@ export const roleFor = (id: number): Role =>
     ? 'tank'
     : healers.includes(id)
       ? 'healer'
-      : [...buffers, ...bards, 96, 104, 111].includes(id)
+      : [...buffers, ...bards].includes(id)
         ? 'support'
         : 'damage'
 export function prepareHero(b: Build, request: Request, example = false) {
   const { job = b.job, level = b.level } = request
   if (!example && job === b.job) return normalize({ ...b, level, ...equipmentAtLevel(b, level) })
   const equipment = exampleEquipment({ job, level })
+  const hero = { ...initial, job, level }
   const spell = (
     { 94: 1230, 95: 1148, 103: 1235, 110: 1239, 97: 11220, 98: 11290, 105: 11220, 112: 11220 } as Record<
       number,
       number
     >
   )[job]
+  // A summoner deals damage with the servitor. Any other role is about himself.
+  const servitor =
+    [96, 104, 111].includes(job) && (request.role ?? roleFor(job)) === 'damage' ? bestServitor(hero) : 0
   return normalize({
     ...initial,
     job,
     level,
     ...equipment,
     enchant: db.weapons[equipment.weapon].grade === 'NONE' ? 0 : initial.enchant,
-    spell: spell ?? 0,
+    spell: spell ?? servitor,
     target: b.target,
     targetLowHp: !!b.targetLowHp,
     custom: b.custom,
@@ -252,7 +258,7 @@ function utilityOf(b: Build, id: number, rank: number, role: Role, focus: Focus[
   const weights = preferences[role]
   const caster = role === 'healer' || role === 'support'
   const gains = new Map<Focus, number>()
-  const melee = !b.spell && db.weapons[b.weapon].kind !== 'BOW'
+  const melee = !casts(b) && db.weapons[b.weapon].kind !== 'BOW'
   const shield = hasShield(b)
   function add(key: Focus, amount: number) {
     const n = focus.indexOf(key)
@@ -300,10 +306,10 @@ function utilityOf(b: Build, id: number, rank: number, role: Role, focus: Focus[
         add('mp', n * 0.3)
         break
       case 'magicalMpConsumeRate':
-        if (b.spell || caster || role === 'tank') add('mp', -n * 0.7)
+        if (casts(b) || caster || role === 'tank') add('mp', -n * 0.7)
         break
       case 'physicalMpConsumeRate':
-        if (!b.spell) add('mp', -n * 0.28)
+        if (!casts(b)) add('mp', -n * 0.28)
         break
       case 'danceMpConsumeRate':
         if (bards.includes(b.job)) add('mp', -n * 0.9)
@@ -347,7 +353,7 @@ function utilityOf(b: Build, id: number, rank: number, role: Role, focus: Focus[
         add('reuse', -n)
         break
       case 'cancel':
-        if (caster || b.spell) add('resist', -n * 0.35)
+        if (caster || casts(b)) add('resist', -n * 0.35)
         break
       default:
         if (stat.endsWith('Res') && stat.slice(0, -3) in focusNames) {
@@ -408,11 +414,11 @@ export function makeAdvisor(hero: Build, r: Request) {
   const choices = new Map<number, Picked | null>()
   const signatures = new Map<string, string>()
   const ranks = learned(hero)
-  const selfIds = r.self
-    ? Object.keys(ranks)
-        .map(Number)
-        .filter((id) => effects[id]?.category === 'self' && meets(hero, effects[id].requires))
-    : []
+  const selfIds = Object.keys(ranks)
+    .map(Number)
+    .filter(
+      (id) => effects[id]?.category === 'self' && (r.self || effects[id].servitor) && usable(hero, id),
+    )
   if (r.exclude?.some((no) => locked.some((id) => matches(id, no))))
     throw new Error('Заборонений ефект уже активний. Зніми його або збери білд заново.')
   function choice(id: number, rank: number) {
@@ -424,7 +430,7 @@ export function makeAdvisor(hero: Build, r: Request) {
       (e.situational && !r.require?.some((wanted) => matches(id, wanted))) ||
       original.debuffs.some((d) => d.side === 'player' && overlaps(d.id, id)) ||
       r.exclude?.some((no) => matches(id, no)) ||
-      !meets(hero, e.requires) ||
+      !usable(hero, id) ||
       buffBlocker(original, id, rank)
     ) {
       choices.set(key, null)
@@ -433,7 +439,7 @@ export function makeAdvisor(hero: Build, r: Request) {
     const uptime = uptimeFor(id, rank)
     // Give equivalent attack modifiers a short shared key across all rosters.
     const mods = operations(hero, id, rank).filter((m) =>
-      hero.spell
+      casts(hero)
         ? [
             'mAtk',
             'mAtkSpd',

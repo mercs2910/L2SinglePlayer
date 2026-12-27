@@ -14,6 +14,8 @@ import {
   type Build,
   type Supporter,
   type SupportPool,
+  attackName,
+  casts,
 } from './engine.ts'
 import {
   description,
@@ -216,7 +218,7 @@ function exampleText(item: SavedSet, index: number) {
   const space = slots(b)
   const target = monsters[b.target]
   const defence = target ?? b.custom
-  const mode = b.spell
+  const mode = casts(b)
     ? details(
         `${magic[b.spell].name} рів. ${result.ranks[b.spell]}`,
         b.spell === 11296 ? (b.targetLowHp ? 'HP цілі ≤30%' : 'HP цілі >30%') : '',
@@ -224,7 +226,7 @@ function exampleText(item: SavedSet, index: number) {
         ['без зарядів', 'SpS', 'BSpS'][b.spellshot],
       )
     : details(
-        'Автоатака',
+        attackName(b),
         b.shots ? 'Soulshot' : 'без зарядів',
         { front: 'у лоб', side: 'збоку', back: 'зі спини' }[b.position],
         b.night ? 'ніч' : 'день',

@@ -59,12 +59,16 @@ import {
   type Supporter,
   type Side,
   type Build,
+  attackName,
+  casts,
+  servitorOf,
+  usable,
 } from '../engine.ts'
 import { Sidebar, ids } from '../controls.tsx'
 import { fmt, signed, description, effectNote, memberText, skillLabel } from '../format.ts'
 import { s } from '../styles.ts'
 
-const { effects, magic, weapons, monsters, limits } = db
+const { effects, weapons, monsters, limits } = db
 const examples: Record<string, Partial<Build>> = {
   Лучник: {},
   Дагер: { job: 108, weapon: 6590, position: 'back' },
@@ -77,6 +81,7 @@ const examples: Record<string, Partial<Build>> = {
   'Маг води': { job: 103, weapon: 6608, armor: 58, spell: 1235 },
   'Маг вітру': { job: 110, weapon: 6608, armor: 58, spell: 1239 },
   Некромант: { job: 95, weapon: 6608, armor: 58, spell: 1148 },
+  Сумонер: { job: 96, weapon: 6608, armor: 58, spell: 1276 },
 }
 const physical = [11004, 11033, 11003, 11034, 11001, 11031, 1363, 1062, 1240, 1388, 1043, 11036, 4699]
 const magical = [11002, 1085, 1303, 1062, 11031, 11034, 11043, 11041, 1355, 4703]
@@ -89,12 +94,12 @@ function Summary({ b, r, pin }: { b: Build; r: Result; pin: Build | null }) {
   const base = pin ? calculate(pin) : unbuffed
   const delta = r.dps - base.dps
   const metrics = [
-    ['Шанс кріта', fmt(r.crit * 100, 1) + '%', b.spell ? 'Магічний' : 'Рейтинг ' + r.a.critRate],
+    ['Шанс кріта', fmt(r.crit * 100, 1) + '%', casts(b) ? 'Магічний' : 'Рейтинг ' + r.a.critRate],
     ['Сила кріта', '×' + fmt(r.critical / Math.max(1, r.regular), 2), 'Кріт ' + fmt(r.critical)],
     [
-      b.spell ? 'Успіх магії' : 'Влучність',
+      casts(b) ? 'Успіх магії' : 'Влучність',
       fmt(r.hit * 100, 1) + '%',
-      b.spell ? 'Повна шкода' : 'Точність ' + r.a.accCombat,
+      casts(b) ? 'Повна шкода' : 'Точність ' + r.a.accCombat,
     ],
     ['Час атаки', fmt(r.cycle / 1000, 3) + ' с', fmt(1000 / r.cycle, 2) + ' атак/с'],
   ]
@@ -123,8 +128,8 @@ function Summary({ b, r, pin }: { b: Build; r: Result; pin: Build | null }) {
       </section>
       <section {...stylex.props(s.strip)}>
         {[
-          [b.spell ? 'M.Atk' : 'P.Atk', fmt(b.spell ? r.a.mAtk : r.a.pAtk)],
-          [b.spell ? 'Casting Spd.' : 'Atk. Spd.', b.spell ? r.a.mAtkSpd : r.a.pAtkSpd],
+          [casts(b) ? 'M.Atk' : 'P.Atk', fmt(casts(b) ? r.a.mAtk : r.a.pAtk)],
+          [casts(b) ? 'Casting Spd.' : 'Atk. Spd.', casts(b) ? r.a.mAtkSpd : r.a.pAtkSpd],
           ['Без кріта', fmt(r.regular)],
           ['Середня шкода', fmt(r.average)],
           ['Без ефектів', fmt(unbuffed.dps, 1) + ' DPS'],
@@ -189,7 +194,7 @@ function BuffList({ b, r, apply, roster, setRoster }: BuffListProps) {
     return !selected.some((other) => effects[other].massOf === id && (!pool || pool[other]))
   }
   const availableCount = (pool ? ids(pool) : db.support).filter(listed).length
-  const template = b.spell ? magical : physical
+  const template = casts(b) ? magical : physical
   const filteredKit = pool && preset(b, [...template, ...tankSkills], pool)
   const changes = supportChanges(b, pool)
   function changeRoster(next: Supporter[]) {
@@ -247,17 +252,21 @@ function BuffList({ b, r, apply, roster, setRoster }: BuffListProps) {
       const replaces = on ? [] : groupDebuff ? [groupDebuff.id] : groupBuffs
       const blocker = !who && !on && buffBlocker(b, id, rank)
       const full = who ? !groupDebuff && space.debuffs >= limits.MaxDebuffAmount : !space.canAdd(e)
-      const blocked = !!blocker || full || !meets(b, e.requires)
+      const blocked = !!blocker || full || !usable(b, id)
       const effect = description(b, id, rank, who)
       const reason = blocker
         ? 'Спочатку зніми ' + effects[blocker].name
         : full
           ? 'Немає вільних місць'
-          : e.requires.hp
-            ? 'Потрібно ≤ ' + e.requires.hp + '% HP'
-            : e.requires.kind === 'SHIELD'
-              ? 'Потрібен щит у лівій руці'
-              : 'Потрібно ' + e.requires.kind?.split(',')[0]
+          : e.category === 'self' && !!e.servitor !== !!servitorOf(b)
+            ? e.servitor
+              ? 'Лише для слуги'
+              : 'Не діє на слугу'
+            : e.requires.hp
+              ? 'Потрібно ≤ ' + e.requires.hp + '% HP'
+              : e.requires.kind === 'SHIELD'
+                ? 'Потрібен щит у лівій руці'
+                : 'Потрібно ' + e.requires.kind?.split(',')[0]
       const info = blocked ? reason : effect || 'Не діє за цих умов'
       const note = effectNote(id, rank)
       if (query.trim()) {
@@ -415,7 +424,7 @@ function BuffList({ b, r, apply, roster, setRoster }: BuffListProps) {
         </HStack>
         <HStack gap={2} wrap="wrap">
           <Button
-            label={b.spell ? 'Набір мага' : 'Набір бійця'}
+            label={casts(b) ? 'Набір мага' : 'Набір бійця'}
             size="sm"
             isDisabled={filteredKit?.buffOrder.length === 0}
             onClick={() => {
@@ -553,7 +562,7 @@ function BuffList({ b, r, apply, roster, setRoster }: BuffListProps) {
                 ? 'Під назвою видно, хто дає баф і якого рівня. Праворуч показано зміну середнього DPS.'
                 : 'Праворуч показано зміну середнього DPS після додавання ефекту. Для активних ефектів видно їхній внесок.'}
       </Text>
-      {tab !== 'debuff' && !b.spell && r.a.critRate >= limits.MaxPCritRate && (
+      {tab !== 'debuff' && !casts(b) && r.a.critRate >= limits.MaxPCritRate && (
         <Text size="sm" xstyle={s.gold}>
           Досягнуто межі рейтингу кріта ({limits.MaxPCritRate}). Бафи з нульовим внеском можна
           перевірити, знімаючи їх по одному.
@@ -635,7 +644,7 @@ function Breakdown({ b, r }: { b: Build; r: Result }) {
           Звичайна атака {fmt(r.regular, 1)} · Критична {fmt(r.critical, 1)} · Середня{' '}
           {fmt(r.average, 1)}
         </Text>
-        {!b.spell && (
+        {!casts(b) && (
           <Text>
             Множник кріта ×{fmt(2 * r.a.critDmg * r.a.critDmgPos, 3)} · Додаткова сила кріта{' '}
             {fmt(r.a.critDmgAdd, 1)} до перерахунку за захистом.
@@ -648,7 +657,7 @@ function Breakdown({ b, r }: { b: Build; r: Result }) {
           {fmt(r.average, 2)} ÷ {fmt(r.cycle / 1000, 3)} с = {fmt(r.dps, 1)} DPS
         </Text>
         <Text type="supporting">
-          {b.spell
+          {casts(b)
             ? 'Повтор одного заклинання. Враховано шанс часткової та повної невдачі. Відкат і підготовка відбуваються паралельно.'
             : 'Середня шкода враховує промахи, критичні удари та розкид зброї.'}{' '}
           {r.dual ? 'Для парної зброї показано суму двох ударів.' : ''}
@@ -985,8 +994,8 @@ function Content() {
                       База · {memberText(pin)} · {fmt(ref.dps, 1)} DPS · {signed(r.dps - ref.dps)} DPS
                     </Text>
                     <Text type="supporting">
-                      {weapons[pin.weapon].name} +{pin.enchant} · {magic[pin.spell]?.name ?? 'Автоатака'}{' '}
-                      · {ids(pin.buffs).length} бафів · {pin.debuffs.length} дебафів ·{' '}
+                      {weapons[pin.weapon].name} +{pin.enchant} · {attackName(pin)} ·{' '}
+                      {ids(pin.buffs).length} бафів · {pin.debuffs.length} дебафів ·{' '}
                       {monsters[pin.target]?.name ?? 'Власна ціль'}
                     </Text>
                     <Text type="supporting">

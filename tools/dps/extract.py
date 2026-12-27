@@ -626,9 +626,11 @@ def register(i):
         }
         return True
     passive = s.findtext("operateType") == "P"
+    on_servitor = s.findtext("targetType") == "SERVITOR"
     if (
         not passive
         and i not in support
+        and not on_servitor
         and (s.findtext("targetType") != "SELF" or s.findtext("isDebuff") == "true")
     ):
         return False
@@ -643,6 +645,8 @@ def register(i):
     else:
         return False
     effects[i] = effect(i, category, changes)
+    if on_servitor:
+        effects[i]["servitor"] = True
     if passive and (details := support_details(s)):
         effects[i]["details"] = details
     if not passive:
@@ -791,6 +795,19 @@ for root in rows("players/templates/*/*.xml", "list"):
     }
 class_skills = set()
 summons = {}
+# Summon skill -> NPC of every rank. The buffers, the siege machines and the
+# skills of unfinished summons (AiPet) deal no damage of their own.
+servitor_npcs = {}
+not_fighters = {13, 299, 301, 448, 1331, 1332, 1333}
+
+
+def summoned(i):
+    npc = skills[i].findtext("effects/effect[@name='Summon']/npcId")
+    if npc is None or i in not_fighters:
+        return None
+    return [int(x) for x in values(skills[i], npc)]
+
+
 class_trees = list(rows("players/skillTrees/*/*.xml", "skillTree"))
 for tree in class_trees:
     c = classes[int(tree.get("classId"))]
@@ -843,6 +860,9 @@ for tree in class_trees:
         elif i in (1331, 1332):  # Summon Feline Queen / Unicorn Seraphim
             npc = skills[i].findtext("effects/effect[@name='Summon']/npcId")
             summons[int(values(skills[i], npc)[rank - 1])] = (c, level)
+        elif npcs := summoned(i):
+            servitor_npcs[i] = npcs
+            c["learn"].append([level, i, rank])
         elif i == 239 or register(i):
             c["learn"].append([level, i, rank])
 for c in classes.values():
@@ -1140,9 +1160,49 @@ def monster(npc):
     )
 
 
+# Shaped as a weapon with its own level and base stats: a servitor hits by the
+# same formulas as its owner (Formulas.addFuncsToNewCharacter), without items.
+# The server does not read the accuracy and the random spread of the template.
+def servitor(npc, keep):
+    st = npc.find("stats")
+    hits = st.find("attack")
+    level = int(npc.get("level"))
+    kind = hits.get("type")
+    assert kind in kinds and kind != "BOW", npc.attrib
+    return {
+        "id": int(npc.get("id")),
+        "name": npc.get("name"),
+        "level": level,
+        "keep": keep,
+        "base": {s: int(st.get(s.lower())) for s in ("STR", "DEX", "INT", "WIT")},
+        "kind": kind,
+        "grade": "NONE",
+        "two": False,
+        "reuse": 0,
+        # CreatureTemplate loads these through StatSet.getInt.
+        "pa": int(float(hits.get("physical"))),
+        "ma": int(float(hits.get("magical"))),
+        "speed": int(hits.get("attackSpeed")),
+        "acc": 0,
+        "crit": int(hits.get("critical")),
+        "rand": 5 + int(level**0.5),
+        "skills": [
+            [i, int(t.get("level")), 0]
+            for t in npc.findall("skillList/skill")
+            if (i := int(t.get("id"))) in skills
+            and skills[i].findtext("operateType") == "P"
+            and register(i)
+        ],
+    }
+
+
+wanted = {i for npcs in servitor_npcs.values() for i in npcs}
+servitor_xml = {}
 monsters = {}
 for n in datapack("npcs", "npc", "CustomNpcData"):
     npc_id = int(n.get("id"))
+    if npc_id in wanted:
+        servitor_xml[npc_id] = n
     if npc_id in summons:
         # The summon rank and the ranks of its two party buffs are different.
         caster, level = summons[npc_id]
@@ -1169,6 +1229,18 @@ data = {
     "jewels": jewels,
     "effects": effects,
     "magic": magic,
+    "servitors": {
+        i: [
+            servitor(
+                servitor_xml[npc],
+                float(
+                    skills[i].findtext("effects/effect[@name='Summon']/expMultiplier", "1")
+                ),
+            )
+            for npc in npcs
+        ]
+        for i, npcs in servitor_npcs.items()
+    },
     "monsters": monsters,
     "limits": limits,
     "bonus": bonus,

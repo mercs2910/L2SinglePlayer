@@ -74,6 +74,9 @@ const generic: Record<string, number[]> = {
   дагер: [108, 93, 101],
   дагера: [108, 93, 101],
   dagger: [108, 93, 101],
+  сумонер: [96, 104, 111],
+  сумонера: [96, 104, 111],
+  summoner: [96, 104, 111],
 }
 const jobPattern = new RegExp(
   '(?<![\\p{L}\\d])(' +
