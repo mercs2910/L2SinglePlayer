@@ -23,6 +23,7 @@ import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.Summon;
+import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
 import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
 import org.l2jmobius.gameserver.entity.item.type.WeaponType;
@@ -306,42 +307,47 @@ final class AiCrewPack
 	/** The packs, from two to nine with the captain. {@code lead} picks the monsters if he stands, {@code ranged} - the shooters wait for the front man. */
 	enum Pack
 	{
-		DUO_BUFF(Kind.BUFF, "Ти і бафер", "швидкий і сильний увесь час, бафи не закінчуються", "лікує слабо, ризикувати не варто", "Auriel", "Auriel"),
-		DUO_HEAL(Kind.HEAL, "Ти і хіл", "живучо, можна брати міцніших мобів", "б'єш лише ти, мобів валиш довше", "Stepan", "Stepan"),
-		DUO_MANA(Kind.MANA, "Маг і мана", "Еленія повертає тобі ману, майже без привалів", "сенс є лише для мага", "Elenia", "Elenia"),
-		WOLF(Kind.WOLF, "Варк, вовк і хіл", "Торак бафає весь гурт, а після першої профи здобуде собі вовка", "удару небагато, вовка треба заробити квестом", "Torak", "Torak", "Lilith"),
-		SUMMON(Kind.SUMMON, "Кіт, мана і ти", "кіт Феліції б'ється з 20 рівня, Еленія тримає ману", "до 20 рівня повільно, на котів ідуть кристали", "Felicia", "Felicia", "Elenia"),
-		NONE(Kind.OWN, "Своя четвірка", "танці, пісні, бафи й лікування одразу", "удару мало", "Claire", "Claire", "Annie", "Auriel", "Stepan"),
-		SONGS(Kind.SONGS, "Мілі на піснях", "танці, пісні, а Ліліт і бафає, і лікує", "лікарка одна на всіх", "Urgash", "Urgash", "Claire", "Annie", "Lilith"),
-		MAGES5(Kind.MAGES, "Маги на мані", "двоє чаклунок, Ліліт дає ману, Клер танцює для магів", "тонка броня, танка немає", "Claire", "Claire", "Vivian", "Morgana", "Lilith"),
-		BOWS5(Kind.ARCHERS, "Луки і кіт", "двоє лучників стріляють, кіт зустрічає моба", "до 20 рівня луків ще немає", "Felicia", "Felicia", "Robin", "Selena", "Elenia"),
-		SPOIL5(Kind.SPOIL, "Спойл-пак", "Тільда добуває матеріали, варк, хіл і танці допомагають", "б'є повільніше за бойові паки", "Tilda", "Tilda", "Torak", "Elenia", "Claire"),
-		CRAFT5(Kind.CRAFT, "Пак із ковалем", "Тільда добуває, Дурін кує соски і стріли на всіх", "двоє гномів замість бійців", "Urgash", "Urgash", "Tilda", "Durin", "Lilith"),
-		ARCHERS7(Kind.ARCHERS, "Лучники", "б'ють здалеку в одну ціль, танк зустрічає моба", "потрібні стріли, тонка броня", "Magnus", "Magnus", "Robin", "Selena", "Kael", "Auriel", "Stepan"),
-		MAGES7(Kind.MAGES, "Маги", "залпом валять одну ціль, Еленія ділиться маною", "часто сидять на мані, танка немає", "Vivian", "Vivian", "Theron", "Morgana", "Elenia", "Auriel", "Stepan"),
-		MELEE7(Kind.MELEE, "Мілі зі спойлом", "танк тримає, троє рубають, Тільда спойлить", "більше бігають і більше отримують", "Magnus", "Magnus", "Akane", "Urgash", "Tilda", "Auriel", "Stepan"),
-		AOE7(Kind.AOE, "AoE-фарм", "Магнус збирає натовп, усі б'ють разом", "найнебезпечніший: лікар ледве встигає", "Magnus", "Magnus", "Leon", "Urgash", "Tilda", "Auriel", "Stepan"),
-		ARCHERS(Kind.ARCHERS, "Лучники", "три луки, танк, танці й пісні", "потрібні стріли, тонка броня", "Magnus", "Magnus", "Robin", "Selena", "Kael", "Claire", "Annie", "Auriel", "Stepan"),
-		MAGES(Kind.MAGES, "Маги", "троє чаклунок під танцями, Еленія ділиться маною", "часто сидять на мані, танка немає", "Claire", "Vivian", "Theron", "Morgana", "Elenia", "Claire", "Annie", "Auriel", "Stepan"),
-		MELEE(Kind.MELEE, "Мілі", "танк тримає, решта рубає під піснями й танцями", "більше бігають і більше отримують", "Magnus", "Magnus", "Akane", "Urgash", "Zarga", "Claire", "Annie", "Auriel", "Stepan"),
-		QUEEN(Kind.QUEEN, "Королева котів: мілі", "пісні, танці й варк, а з 56 рівня Феліція кличе Королеву котів із бафом на крити", "лікаря немає, до 56 рівня без Королеви", "Urgash", "Urgash", "Akane", "Zarga", "Leon", "Felicia", "Claire", "Annie", "Torak"),
-		QUEEN_BOWS(Kind.QUEEN, "Королева котів: луки", "три луки й кинджал: їм крити Королеви найкорисніші", "лікаря немає, потрібні стріли", "Torak", "Torak", "Robin", "Selena", "Kael", "Nika", "Felicia", "Claire", "Annie"),
-		AOE(Kind.AOE, "AoE-фарм", "Магнус збирає натовп, усі б'ють разом, Тільда спойлить", "найнебезпечніший: лікар ледве встигає", "Magnus", "Magnus", "Leon", "Urgash", "Tilda", "Claire", "Annie", "Auriel", "Stepan");
+		// One bard: Claire knows every rhythm. The tanks by battles of whole packs on a test server, levels 61 and 78 (27.12): Dorian where the
+		// blows do the damage, Ilmar for a crowd (fewest deaths) and the mages (less to heal, so more mana for them), Magnus with the archers.
+		DUO_BUFF(Kind.BUFF, "Ти і бафер", "швидкий і сильний увесь час, бафи не закінчуються", "лікує слабо, ризикувати не варто", "Auriel", null, "Auriel"),
+		DUO_HEAL(Kind.HEAL, "Ти і хіл", "живучо, можна брати міцніших мобів", "б'єш лише ти, мобів валиш довше", "Stepan", null, "Stepan"),
+		DUO_MANA(Kind.MANA, "Маг і мана", "Еленія повертає тобі ману, майже без привалів", "сенс є лише для мага", "Elenia", null, "Elenia"),
+		WOLF(Kind.WOLF, "Варк, вовк і хіл", "Торак бафає весь гурт, а після першої профи здобуде собі вовка", "удару небагато, вовка треба заробити квестом", "Torak", null, "Torak", "Lilith"),
+		SUMMON(Kind.SUMMON, "Кіт, мана і ти", "кіт Феліції б'ється з 20 рівня, Еленія тримає ману", "до 20 рівня повільно, на котів ідуть кристали", "Felicia", null, "Felicia", "Elenia"),
+		NONE(Kind.OWN, "Своя четвірка", "танці, бафи й лікування одразу, Акане рубає поруч", "танка немає, удару небагато", "Claire", "Urgash", "Claire", "Akane", "Auriel", "Stepan"),
+		SONGS(Kind.SONGS, "Мілі на танцях", "четверо рубають під танцями, Ліліт і бафає, і лікує", "танка немає, лікарка одна на всіх", "Urgash", "Akane", "Urgash", "Zarga", "Claire", "Lilith"),
+		MAGES5(Kind.MAGES, "Маги на мані", "Ільмар тримає моба, двоє чаклунок б'ють, Ліліт дає ману, Клер танцює", "лікує і дає ману одна Ліліт", "Ilmar", "Morgana", "Ilmar", "Vivian", "Claire", "Lilith"),
+		BOWS5(Kind.ARCHERS, "Луки й танці", "троє лучників під танцями, Ліліт і бафає, і лікує", "танка немає, до 20 рівня луків ще немає, танці з 40", "Claire", "Kael", "Claire", "Robin", "Selena", "Lilith"),
+		SPOIL5(Kind.SPOIL, "Спойл-пак", "Тільда добуває матеріали, варк, хіл і танці допомагають", "б'є повільніше за бойові паки", "Tilda", "Urgash", "Tilda", "Torak", "Elenia", "Claire"),
+		CRAFT5(Kind.CRAFT, "Пак із ковалем", "Тільда добуває, Дурін кує соски і стріли на всіх", "двоє гномів замість бійців", "Urgash", "Akane", "Urgash", "Tilda", "Durin", "Lilith"),
+		ARCHERS7(Kind.ARCHERS, "Лучники", "б'ють здалеку в одну ціль, танк зустрічає моба", "потрібні стріли, тонка броня", "Magnus", "Claire", "Magnus", "Robin", "Selena", "Kael", "Auriel", "Stepan"),
+		MAGES7(Kind.MAGES, "Маги", "Ільмар тримає моба, троє чаклунок валять його залпом, Еленія лікує і ділиться маною", "окремого лікаря немає, часом сидять на мані", "Ilmar", "Claire", "Ilmar", "Vivian", "Theron", "Morgana", "Elenia", "Auriel"),
+		MELEE7(Kind.MELEE, "Мілі зі спойлом", "танк тримає, троє рубають, Тільда спойлить", "більше бігають і більше отримують", "Dorian", "Claire", "Dorian", "Akane", "Urgash", "Tilda", "Auriel", "Stepan"),
+		AOE7(Kind.AOE, "AoE-фарм", "Ільмар збирає натовп і витримує його найдовше, усі б'ють разом", "найнебезпечніший: лікар ледве встигає", "Ilmar", "Claire", "Ilmar", "Leon", "Urgash", "Tilda", "Auriel", "Stepan"),
+		ARCHERS(Kind.ARCHERS, "Лучники", "три луки під танцями, танк, кіт, а Тільда спойлить", "потрібні стріли, тонка броня", "Magnus", "Felicia", "Magnus", "Robin", "Selena", "Kael", "Tilda", "Claire", "Auriel", "Stepan"),
+		MAGES(Kind.MAGES, "Маги", "четверо чаклунів під танцями, Ільмар тримає моба, Еленія ділиться маною", "часом сидять на мані", "Ilmar", "Mortis", "Ilmar", "Vivian", "Theron", "Morgana", "Elenia", "Claire", "Auriel", "Stepan"),
+		MELEE(Kind.MELEE, "Мілі", "танк тримає, решта рубає під танцями, Ніка б'є зі спини", "більше бігають і більше отримують", "Dorian", "Leon", "Dorian", "Akane", "Urgash", "Zarga", "Nika", "Claire", "Auriel", "Stepan"),
+		QUEEN(Kind.QUEEN, "Королева котів: мілі", "танк, танці й варк, а з 56 рівня Феліція кличе Королеву котів із бафом на крити", "до 56 рівня без Королеви", "Dorian", "Stepan", "Dorian", "Urgash", "Akane", "Zarga", "Leon", "Felicia", "Claire", "Torak"),
+		QUEEN_BOWS(Kind.QUEEN, "Королева котів: луки", "три луки й кинджал: їм крити Королеви найкорисніші, Доріан тримає моба", "до 56 рівня без Королеви, потрібні стріли", "Dorian", "Stepan", "Dorian", "Torak", "Robin", "Selena", "Kael", "Nika", "Felicia", "Claire"),
+		AOE(Kind.AOE, "AoE-фарм", "Ільмар збирає натовп, усі б'ють разом, Тільда спойлить, Еленія лікує другою", "найнебезпечніший: лікарі ледве встигають", "Ilmar", "Akane", "Ilmar", "Leon", "Urgash", "Tilda", "Claire", "Elenia", "Auriel", "Stepan");
 
 		final Kind kind;
 		final String title;
 		final String plus;
 		final String minus;
 		final String lead;
+		/** Comes instead of the one whose place the captain takes, {@code null} - too few people, no places to choose. */
+		final String spare;
 		final List<String> people;
 
-		Pack(Kind kind, String title, String plus, String minus, String lead, String... people)
+		Pack(Kind kind, String title, String plus, String minus, String lead, String spare, String... people)
 		{
 			this.kind = kind;
 			this.title = title;
 			this.plus = plus;
 			this.minus = minus;
 			this.lead = lead;
+			this.spare = spare;
 			this.people = List.of(people);
 		}
 
@@ -349,6 +355,18 @@ final class AiCrewPack
 		int size()
 		{
 			return people.size() + 1;
+		}
+
+		/** All the places, one of them is the captain's. */
+		List<String> places()
+		{
+			return spare == null ? people : java.util.stream.Stream.concat(people.stream(), java.util.stream.Stream.of(spare)).toList();
+		}
+
+		/** Who comes when the captain takes that place. */
+		List<String> without(String place)
+		{
+			return places().stream().filter(n -> !n.equals(place)).toList();
 		}
 	}
 
@@ -400,7 +418,8 @@ final class AiCrewPack
 	static List<String> people(String owner)
 	{
 		final Pack pack = of(owner);
-		return pack != null ? pack.people : AiCrewLife.book(owner).people;
+		final List<String> chosen = AiCrewLife.book(owner).people; // Of a ready pack too: without the one whose place is the captain's.
+		return (pack != null) && chosen.isEmpty() ? pack.people : chosen;
 	}
 
 	static String title(String owner)
@@ -494,8 +513,8 @@ final class AiCrewPack
 			}
 			sb.append(AiCrew.head(p.title));
 			sb.append("+ ").append(p.plus).append("<br1>- ").append(p.minus).append("<br1>");
-			sb.append(String.join(", ", p.people.stream().map(n -> AiCompanion.title(n) + " (" + job(n) + ")").toList())).append("<br1>");
-			sb.append(!AiCrew.crew(owner).isEmpty() && (p == of(owner.getName())) ? "<font color=\"00FF00\">Це ваш пак.</font><br1>" : AiCrew.grid("Створити", "squad " + p.name(), "Змінити", "squadb base " + p.name()));
+			sb.append(String.join(", ", p.places().stream().map(n -> AiCompanion.title(n) + " (" + job(n) + ")").toList())).append("<br1>");
+			sb.append(!AiCrew.crew(owner).isEmpty() && (p == of(owner.getName())) ? "<font color=\"00FF00\">Це ваш пак.</font><br1>" + (p.spare == null ? "" : AiCrew.grid("Змінити місце", "squad " + p.name())) : AiCrew.grid("Створити", "squad " + p.name(), "Змінити", "squadb base " + p.name()));
 		}
 		sb.append("<br>").append(AiCrew.grid("Назад", "squad"));
 		AiCrew.window(owner, "Паки: вас " + size, sb.toString());
@@ -508,6 +527,41 @@ final class AiCrewPack
 		{
 			window(owner);
 			AiCrew.note(owner, "Відкрити це вікно ще раз: скажи «пак» або набери /clanwarinfo.");
+		}
+	}
+
+	/** The captain takes a place in the pack, the others come. */
+	static void ask(Player owner, Pack pack)
+	{
+		if (pack.spare == null)
+		{
+			choose(owner, pack);
+			return;
+		}
+		AiCrew.show(owner, "Хто ти в паку?", places(pack, owner.getPlayerClass().getId()));
+	}
+
+	/** Pure (test): the places, first those the captain's hero can grow into. */
+	static String places(Pack pack, int own)
+	{
+		final StringBuilder sb = new StringBuilder("Пак <font color=\"LEVEL\">" + pack.title + "</font>. Обери своє місце, решту займуть напарники.<br>");
+		pack.places().stream().sorted(java.util.Comparator.comparing(n -> !suits(own, calling(n)))).forEach(n -> sb.append("<a action=\"bypass -h " + AiCrew.BYPASS + " squad " + pack.name() + " " + n + "\"><font color=\"" + (suits(own, calling(n)) ? "00FF00" : "FFFFFF") + "\">" + AiCrewBuild.label(n) + "</font></a> - " + job(n) + ", замість: " + AiCompanion.title(n) + "<br1>"));
+		return sb.append("<br><font color=\"00FF00\">Зелені</font> - ким може стати твій герой. Інше місце теж можна взяти: той напарник не прийде, а професія в тебе лишиться своя.<br>").append(AiCrew.grid("Назад", "squads " + pack.size())).toString();
+	}
+
+	/** Pure (test): the hero has that second profession, will or did grow through it. */
+	static boolean suits(int own, int calling)
+	{
+		final PlayerClass a = PlayerClass.getPlayerClass(own);
+		final PlayerClass b = PlayerClass.getPlayerClass(calling);
+		return a.equalsOrChildOf(b) || b.childOf(a);
+	}
+
+	static void choose(Player owner, Pack pack, String place)
+	{
+		if (pack.places().contains(place))
+		{
+			choose(owner, pack.name(), pack.title, pack.without(place));
 		}
 	}
 

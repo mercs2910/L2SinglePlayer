@@ -71,7 +71,7 @@ public class MoneyOrderTest
 			case "DAGGER" -> new AiBrain.Profile(List.of("DAGGER"), "LIGHT", false, false, role);
 			case "ARCHER" -> new AiBrain.Profile(List.of("BOW"), "LIGHT", false, false, role);
 			case "FIST" -> new AiBrain.Profile(List.of("FIST"), "LIGHT", false, false, role);
-			case "DWARF_LIGHT" -> new AiBrain.Profile(List.of("BLUNT1H", "SWORD1H", "DAGGER"), "LIGHT", true, false, role);
+			case "DWARF_LIGHT" -> new AiBrain.Profile(List.of("DAGGER", "BLUNT1H", "SWORD1H"), "LIGHT", true, false, role);
 			case "DWARF_HEAVY" -> new AiBrain.Profile(List.of("BLUNT1H", "SWORD1H", "BLUNT2H"), "HEAVY", true, false, role);
 			default -> new AiBrain.Profile(List.of("MAGIC"), "MAGIC", false, true, role);
 		};

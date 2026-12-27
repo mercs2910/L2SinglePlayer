@@ -18,15 +18,16 @@ import org.l2jmobius.gameserver.network.serverpackets.SkillCoolTime;
 public final class AiPartyEffects
 {
 	private static final int[] BOUND = { AiRhythms.DIVINE, AiRhythms.CYCLONIC, AiRhythms.MAGMATIC,
-		AiRhythms.RESISTANCE, AiTanks.FLAME, AiTanks.EVA, AiTanks.SPIRIT };
-	private static final List<AbnormalType> TYPES = List.of(AbnormalType.SONG_OF_ELEMENTAL, AbnormalType.KNIGHT_AURA);
+		AiRhythms.RESISTANCE, AiTanks.FLAME, AiTanks.EVA, AiTanks.SPIRIT, AiSmithData.WEAPON, AiSmithData.ARMOR };
+	private static final List<AbnormalType> TYPES = List.of(AbnormalType.SONG_OF_ELEMENTAL, AbnormalType.KNIGHT_AURA, AbnormalType.DWARF_ATTACK_BUFF,
+		AbnormalType.DWARF_DEFENCE_BUFF);
 	private static final Map<Player, Long> JOIN_DELAY = Collections.synchronizedMap(new WeakHashMap<>());
 
 	private AiPartyEffects() {}
 
 	public static boolean bound(int id)
 	{
-		return AiRhythms.ward(id) || AiTanks.support(id);
+		return AiRhythms.ward(id) || AiTanks.support(id) || id == AiSpoilerData.TOSS || AiSmith.party(id);
 	}
 
 	/** Checked once on the request and again immediately before instant healing or buffs. */
@@ -36,7 +37,7 @@ public final class AiPartyEffects
 		if (source == null || target == null) return false;
 		Party party = source.getParty();
 		if (party == null || party.getMemberCount() < 2)
-			return AiRhythms.ward(id) && (source == target || source == target.asPlayer());
+			return !AiTanks.support(id) && (source == target || source == target.asPlayer());
 		return party == target.getParty() && party.getMembers().contains(source.asPlayer())
 			&& party.getMembers().contains(target.asPlayer());
 	}
@@ -62,7 +63,7 @@ public final class AiPartyEffects
 	 * fight must not reset a fixed cooldown or the joining delay. */
 	public static void learning(Player player, Skill next)
 	{
-		if (next == null || (!bound(next.getId()) && next.getId() != AiTanks.CRUSHER)) return;
+		if (next == null || (!bound(next.getId()) && !AiTanks.fixed(next.getId()))) return;
 		Skill old = player.getKnownSkill(next.getId());
 		if (old == next) return;
 		long wait = bound(next.getId()) && player.isInParty() ? JOIN_DELAY.getOrDefault(player, 0L) - System.currentTimeMillis() : 0;

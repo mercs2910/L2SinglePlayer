@@ -1,0 +1,1143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made by kb/tools/mass_buffs.py: do not edit by hand. -->
+<list xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../xsd/skills.xsd">
+	<skill id="21010" levels="3" name="Mass Soul Shield">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">121 243 331</table>
+		<table name="#magicLevel">7 25 35</table>
+		<table name="#mpConsume">16 36 48</table>
+		<table name="#mpInitialConsume">4 10 12</table>
+		<table name="#pDef">1.08 1.12 1.15</table>
+		<icon>icon.skill1010</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>PD_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>2500</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>5000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="pDef">#pDef</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21032" levels="3" name="Mass Invigor">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">379 457 532</table>
+		<table name="#magicLevel">40 48 56</table>
+		<table name="#mpConsume">56 70 82</table>
+		<table name="#mpInitialConsume">7 9 11</table>
+		<table name="#trait_bleed">30 40 50</table>
+		<icon>icon.skill1032</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>RESIST_BLEEDING</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="DefenceTrait">
+				<BLEED>#trait_bleed</BLEED>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21033" levels="3" name="Mass Resist Poison">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">331 379 418</table>
+		<table name="#magicLevel">35 40 44</table>
+		<table name="#mpConsume">48 56 62</table>
+		<table name="#mpInitialConsume">12 14 16</table>
+		<table name="#trait_poison">30 40 50</table>
+		<icon>icon.skill1033</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>RESIST_POISON</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="DefenceTrait">
+				<POISON>#trait_poison</POISON>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21035" levels="4" name="Mass Mental Shield">
+		<table name="#abnormalLevels">1 2 3 4</table>
+		<table name="#effectPoints">243 379 457 532</table>
+		<table name="#magicLevel">25 40 48 56</table>
+		<table name="#mpConsume">36 56 70 82</table>
+		<table name="#mpInitialConsume">10 14 18 22</table>
+		<table name="#traits">20 30 40 50</table>
+		<icon>icon.skill1035</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>RESIST_DERANGEMENT</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="DefenceTrait">
+				<HOLD>#traits</HOLD>
+				<SLEEP>#traits</SLEEP>
+				<DERANGEMENT>#traits</DERANGEMENT>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21036" levels="2" name="Mass Magic Barrier">
+		<table name="#abnormalLevels">2 3</table>
+		<table name="#effectPoints">418 495</table>
+		<table name="#magicLevel">44 52</table>
+		<table name="#mDef">1.23 1.3</table>
+		<table name="#mpConsume">62 76</table>
+		<table name="#mpInitialConsume">16 20</table>
+		<icon>icon.skill1036</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>MD_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="mDef">#mDef</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21040" levels="3" name="Mass Shield">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">121 243 418</table>
+		<table name="#magicLevel">7 25 44</table>
+		<table name="#mpConsume">16 36 62</table>
+		<table name="#mpInitialConsume">4 10 16</table>
+		<table name="#rate">1.08 1.12 1.15</table>
+		<icon>icon.skill1040</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>PD_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="pDef">#rate</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21043" levels="1" name="Mass Holy Weapon">
+		<icon>icon.skill1043</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>1</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>HOLY_ATTACK</abnormalType>
+		<effectPoint>243</effectPoint>
+		<element>4</element> 
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>25</magicLevel>
+		<mpConsume>36</mpConsume>
+		<mpInitialConsume>10</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="holyPower">20</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21044" levels="3" name="Mass Regeneration">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">331 457 532</table>
+		<table name="#magicLevel">35 48 56</table>
+		<table name="#mpConsume">48 70 82</table>
+		<table name="#mpInitialConsume">12 18 22</table>
+		<table name="#rate">1.1 1.15 1.2</table>
+		<icon>icon.skill1044</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>HP_REGEN_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="regHp">#rate</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21045" levels="6" name="Mass Blessed Body">
+		<table name="#abnormalLevels">1 2 3 4 5 6</table>
+		<table name="#effectPoints">418 457 495 532 597 646</table>
+		<table name="#magicLevel">44 48 52 56 64 72</table>
+		<table name="#maxHp">1.1 1.15 1.2 1.25 1.3 1.35</table>
+		<table name="#mpConsume">62 70 76 82 96 106</table>
+		<table name="#mpInitialConsume">16 18 20 22 24 28</table>
+		<icon>icon.skill1045</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>MAX_HP_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="maxHp">#maxHp</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21048" levels="6" name="Mass Blessed Soul">
+		<table name="#abnormalLevels">1 2 3 4 5 6</table>
+		<table name="#effectPoints">418 457 495 532 582 635</table>
+		<table name="#magicLevel">44 48 52 56 62 70</table>
+		<table name="#maxMp">1.1 1.15 1.2 1.25 1.3 1.35</table>
+		<table name="#mpConsume">62 70 76 82 92 104</table>
+		<table name="#mpInitialConsume">16 18 20 22 24 26</table>
+		<icon>icon.skill1048</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>MAX_MP_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="maxMp">#maxMp</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21059" levels="3" name="Mass Empower">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">243 418 495</table>
+		<table name="#magicLevel">25 44 52</table>
+		<table name="#mAtk">1.55 1.65 1.75</table>
+		<table name="#mpConsume">36 62 76</table>
+		<table name="#mpInitialConsume">10 16 20</table>
+		<icon>icon.skill1059</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>MA_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="mAtk">#mAtk</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21062" levels="2" name="Mass Berserker Spirit">
+		<table name="#abnormalLevels">1 2</table>
+		<table name="#effectPoints">331 495</table>
+		<table name="#magicLevel">35 52</table>
+		<table name="#mAtk">1.1 1.16</table>
+		<table name="#mAtkSpd">1.05 1.08</table>
+		<table name="#mDef">0.9 0.84</table>
+		<table name="#mpConsume">48 76</table>
+		<table name="#mpInitialConsume">12 20</table>
+		<table name="#pAtk">1.05 1.08</table>
+		<table name="#pAtkSpd">1.05 1.08</table>
+		<table name="#pDef">0.95 0.92</table>
+		<table name="#rEvas">2 4</table>
+		<table name="#runSpd">5 8</table>
+		<icon>icon.skill1062</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>BERSERKER</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="mAtk">#mAtk</mul>
+				<mul stat="pAtk">#pAtk</mul>
+				<mul stat="mDef">#mDef</mul>
+				<mul stat="pDef">#pDef</mul>
+				<mul stat="mAtkSpd">#mAtkSpd</mul>
+				<mul stat="pAtkSpd">#pAtkSpd</mul>
+				<add stat="runSpd">#runSpd</add>
+				<sub stat="rEvas">#rEvas</sub>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21068" levels="3" name="Mass Might">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">121 204 379</table>
+		<table name="#magicLevel">7 20 40</table>
+		<table name="#mpConsume">16 32 56</table>
+		<table name="#mpInitialConsume">4 8 14</table>
+		<table name="#rate">1.08 1.12 1.15</table>
+		<icon>icon.skill1068</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>PA_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="pAtk">#rate</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21073" levels="2" name="Mass Kiss of Eva">
+		<table name="#abnormalLevels">2 3</table>
+		<table name="#breath">5 7</table>
+		<table name="#effectPoints">121 417</table>
+		<table name="#magicLevel">20 52</table>
+		<table name="#mpConsume">40 96</table>
+		<icon>icon.skill1073</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>MAX_BREATH_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="breath">#breath</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21077" levels="3" name="Mass Focus">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">243 418 495</table>
+		<table name="#mpConsume">36 62 76</table>
+		<table name="#mpInitialConsume">10 16 20</table>
+		<table name="#critRate">1.2 1.25 1.3</table>
+		<icon>icon.skill1077</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>CRITICAL_PROB_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="critRate">#critRate</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21078" levels="6" name="Mass Concentration">
+		<table name="#abnormalLevels">1 2 3 4 5 6</table>
+		<table name="#cancel">18 25 36 42 48 53</table>
+		<table name="#effectPoints">204 285 418 495 566 624</table>
+		<table name="#mpConsume">32 42 62 76 88 102</table>
+		<table name="#mpInitialConsume">8 12 16 20 22 26</table>
+		<icon>icon.skill1078</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>CANCEL_PROB_DOWN</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<sub stat="cancel">#cancel</sub>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21085" levels="3" name="Mass Acumen">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">204 331 457</table>
+		<table name="#mAtkSpd">1.15 1.23 1.3</table>
+		<table name="#mpConsume">32 48 70</table>
+		<table name="#mpInitialConsume">8 12 18</table>
+		<icon>icon.skill1085</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>CASTING_TIME_DOWN</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="mAtkSpd">#mAtkSpd</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21086" levels="2" name="Mass Haste">
+		<table name="#abnormalLevels">1 2</table>
+		<table name="#effectPoints">418 495</table>
+		<table name="#mpConsume">62 76</table>
+		<table name="#mpInitialConsume">16 20</table>
+		<table name="#pAtkSpd">1.15 1.33</table>
+		<icon>icon.skill1086</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>ATTACK_TIME_DOWN</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="pAtkSpd">#pAtkSpd</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21087" levels="3" name="Mass Agility">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">243 418 495</table>
+		<table name="#mpConsume">36 62 76</table>
+		<table name="#mpInitialConsume">10 16 20</table>
+		<table name="#rEvas">2 3 4</table>
+		<icon>icon.skill1087</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>AVOID_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="rEvas">#rEvas</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21182" levels="3" name="Mass Resist Aqua">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">243 379 418</table>
+		<table name="#mpConsume">36 56 62</table>
+		<table name="#mpInitialConsume">10 14 16</table>
+		<table name="#vuln">15 23 30</table>
+		<icon>icon.skill1182</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>ARMOR_WATER</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="waterRes">#vuln</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21189" levels="3" name="Mass Resist Wind">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">331 379 418</table>
+		<table name="#mpConsume">48 56 62</table>
+		<table name="#mpInitialConsume">12 14 16</table>
+		<table name="#vuln">15 23 30</table>
+		<icon>icon.skill1189</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>ARMOR_WIND</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="windRes">#vuln</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21191" levels="3" name="Mass Resist Fire">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">285 379 418</table>
+		<table name="#mpConsume">44 56 62</table>
+		<table name="#mpInitialConsume">10 14 16</table>
+		<table name="#vuln">15 23 30</table>
+		<icon>icon.skill1191</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>ARMOR_FIRE</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="fireRes">#vuln</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21204" levels="2" name="Mass Wind Walk">
+		<table name="#abnormalLevels">1 2</table>
+		<table name="#effectPoints">204 285</table>
+		<table name="#magicLevel">20 30</table>
+		<table name="#mpConsume">32 42</table>
+		<table name="#mpInitialConsume">8 12</table>
+		<table name="#runSpd">20 33</table>
+		<icon>icon.skill1204</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>SPEED_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="runSpd">#runSpd</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21240" levels="3" name="Mass Guidance">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#accCombat">2 3 4</table>
+		<table name="#effectPoints">379 457 532</table>
+		<table name="#magicLevel">40 48 56</table>
+		<table name="#mpConsume">56 70 84</table>
+		<table name="#mpInitialConsume">14 18 20</table>
+		<icon>icon.skill1240</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>HIT_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="accCombat">#accCombat</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21242" levels="3" name="Mass Death Whisper">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#cAtk">1.3 1.32 1.35</table>
+		<table name="#effectPoints">379 457 532</table>
+		<table name="#magicLevel">40 48 56</table>
+		<table name="#mpConsume">56 70 84</table>
+		<table name="#mpInitialConsume">14 18 20</table>
+		<icon>icon.skill1242</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>CRITICAL_DMG_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="critDmg">#cAtk</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21243" levels="6" name="Mass Bless Shield">
+		<table name="#abnormalLevels">1 2 3 4 5 6</table>
+		<table name="#effectPoints">379 457 532 582 611 635</table>
+		<table name="#magicLevel">40 48 56 62 66 70</table>
+		<table name="#mpConsume">56 70 82 92 98 104</table>
+		<table name="#mpInitialConsume">14 18 22 24 26 26</table>
+		<table name="#rShld">1.3 1.4 1.5 1.6 1.7 1.8</table>
+		<icon>icon.skill1243</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>SHIELD_PROB_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="rShld">#rShld</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21257" levels="3" name="Mass Decrease Weight">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">331 418 495</table>
+		<table name="#magicLevel">35 44 52</table>
+		<table name="#mpConsume">24 32 38</table>
+		<table name="#mpInitialConsume">6 8 10</table>
+		<table name="#Weight">3000 6000 9000</table>
+		<icon>icon.skill1257</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>DECREASE_WEIGHT_PENALTY</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="weightPenalty">#Weight</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21259" levels="4" name="Mass Resist Shock">
+		<table name="#abnormalLevels">1 2 3 4</table>
+		<table name="#effectPoints">379 495 597 646</table>
+		<table name="#magicLevel">40 52 64 72</table>
+		<table name="#mpConsume">56 76 92 104</table>
+		<table name="#mpInitialConsume">14 20 24 26</table>
+		<table name="#trait_shock">15 20 30 40</table>
+		<icon>icon.skill1259</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>RESIST_SHOCK</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="DefenceTrait">
+				<SHOCK>#trait_shock</SHOCK>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21268" levels="4" name="Mass Vampiric Rage">
+		<table name="#abnormalLevels">1 2 3 4</table>
+		<table name="#absorbDam">6 7 8 9</table>
+		<table name="#effectPoints">285 418 549 646</table>
+		<table name="#magicLevel">30 44 58 72</table>
+		<table name="#mpConsume">44 62 86 108</table>
+		<table name="#mpInitialConsume">10 16 22 26</table>
+		<icon>icon.skill1268</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>VAMPIRIC_ATTACK</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="absorbDam">#absorbDam</add> 
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21303" levels="2" name="Mass Wild Magic">
+		<table name="#abnormalLevels">1 2</table>
+		<table name="#effectPoints">582 635</table>
+		<table name="#magicLevel">62 70</table>
+		<table name="#mCritRate">3 4</table>
+		<table name="#mpConsume">92 104</table>
+		<table name="#mpInitialConsume">24 26</table>
+		<icon>icon.skill1303</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>MAGIC_CRITICAL_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="mCritRate">#mCritRate</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21304" levels="3" name="Mass Advanced Block">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">549 611 646</table>
+		<table name="#magicLevel">58 66 72</table>
+		<table name="#mpConsume">86 100 108</table>
+		<table name="#mpInitialConsume">22 24 26</table>
+		<table name="#sDef">1.6 1.8 2</table>
+		<icon>icon.skill1304</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>SHIELD_DEFENCE_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="sDef">#sDef</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21352" levels="1" name="Mass Elemental Protection">
+		<icon>icon.skill1352</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>3</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>MD_UP_ATTR</abnormalType>
+		<effectPoint>662</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>76</magicLevel>
+		<mpConsume>112</mpConsume>
+		<mpInitialConsume>28</mpInitialConsume>
+		<reuseDelay>10000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="waterRes">20</add>
+				<add stat="fireRes">30</add>
+				<add stat="windRes">20</add>
+				<add stat="earthRes">20</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21353" levels="1" name="Mass Divine Protection">
+		<icon>icon.skill1353</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>3</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>RESIST_HOLY_UNHOLY</abnormalType>
+		<effectPoint>666</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>77</magicLevel>
+		<mpConsume>112</mpConsume>
+		<mpInitialConsume>28</mpInitialConsume>
+		<reuseDelay>10000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="darkRes">30</add>
+				<add stat="holyRes">30</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21354" levels="1" name="Mass Arcane Protection">
+		<icon>icon.skill1354</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>3</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>RESIST_DEBUFF_DISPEL</abnormalType>
+		<effectPoint>662</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>76</magicLevel>
+		<mpConsume>112</mpConsume>
+		<mpInitialConsume>28</mpInitialConsume>
+		<reuseDelay>10000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<sub stat="cancelVuln">30</sub>
+				<sub stat="debuffVuln">20</sub>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21355" levels="1" name="Mass Prophecy of Water">
+		<icon>icon.skill1355</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>1</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>MULTI_BUFF</abnormalType>
+		<effectPoint>669</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<itemConsumeCount>10</itemConsumeCount>
+		<itemConsumeId>3031</itemConsumeId> 
+		<magicLevel>78</magicLevel>
+		<mpConsume>116</mpConsume>
+		<mpInitialConsume>28</mpInitialConsume>
+		<reuseDelay>120000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="mAtk">1.2</mul>
+				<mul stat="mDef">1.2</mul>
+				<mul stat="mAtkSpd">1.2</mul>
+				<mul stat="mCritRate">2.0</mul>
+				<mul stat="regMp">1.2</mul>
+				<mul stat="runSpd">0.8</mul>
+				<mul stat="debuffVuln">0.9</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21356" levels="1" name="Mass Prophecy of Fire">
+		<icon>icon.skill1356</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>1</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>MULTI_BUFF</abnormalType>
+		<effectPoint>669</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<itemConsumeCount>10</itemConsumeCount>
+		<itemConsumeId>3031</itemConsumeId> 
+		<magicLevel>78</magicLevel>
+		<mpConsume>116</mpConsume>
+		<mpInitialConsume>28</mpInitialConsume>
+		<reuseDelay>120000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="pAtk">1.1</mul>
+				<mul stat="pDef">1.2</mul>
+				<add stat="accCombat">4</add>
+				<mul stat="pAtkSpd">1.2</mul>
+				<mul stat="runSpd">0.9</mul>
+				<mul stat="maxHp">1.2</mul>
+				<mul stat="regHp">1.2</mul>
+				<mul stat="debuffVuln">0.9</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21357" levels="1" name="Mass Prophecy of Wind">
+		<icon>icon.skill1357</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>1</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>MULTI_BUFF</abnormalType>
+		<effectPoint>669</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<itemConsumeCount>10</itemConsumeCount>
+		<itemConsumeId>3031</itemConsumeId> 
+		<magicLevel>78</magicLevel>
+		<mpConsume>116</mpConsume>
+		<mpInitialConsume>28</mpInitialConsume>
+		<reuseDelay>120000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="accCombat">4</add>
+				<add stat="rEvas">4</add>
+				<mul stat="pAtkSpd">1.2</mul>
+				<add stat="absorbDam">5</add>
+				<mul stat="critRate">
+					<value>1.2</value>
+					<and>
+						<player behind="true" />
+					</and>
+				</mul>
+				<mul stat="critDmg">
+					<value>1.2</value>
+					<and>
+						<player behind="true" />
+					</and>
+				</mul>
+				<mul stat="debuffVuln">0.9</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21388" levels="3" name="Mass Greater Might">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">121 243 418</table>
+		<table name="#itemConsumeCount">2 4 6</table>
+		<table name="#magicLevel">58 66 74</table>
+		<table name="#mpConsume">86 100 110</table>
+		<table name="#mpInitialConsume">22 24 28</table>
+		<table name="#pAtk">1.04 1.07 1.1</table>
+		<icon>icon.skill1388</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>PA_PD_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<itemConsumeCount>#itemConsumeCount</itemConsumeCount>
+		<itemConsumeId>3031</itemConsumeId> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="pAtk">#pAtk</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21389" levels="3" name="Mass Greater Shield">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">121 243 418</table>
+		<table name="#itemConsumeCount">2 4 6</table>
+		<table name="#magicLevel">58 66 74</table>
+		<table name="#mpConsume">86 100 110</table>
+		<table name="#mpInitialConsume">22 24 28</table>
+		<table name="#pDef">1.05 1.1 1.15</table>
+		<icon>icon.skill1389</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>PA_PD_UP</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<itemConsumeCount>#itemConsumeCount</itemConsumeCount>
+		<itemConsumeId>3031</itemConsumeId> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="pDef">#pDef</mul>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21392" levels="3" name="Mass Holy Resistance">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#holyRes">15 23 30</table>
+		<table name="#magicLevel">58 66 74</table>
+		<table name="#mpConsume">86 100 110</table>
+		<table name="#mpInitialConsume">22 24 28</table>
+		<icon>icon.skill1392</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>ARMOR_HOLY</abnormalType>
+		<effectPoint>121</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>10000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="holyRes">#holyRes</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21393" levels="3" name="Mass Unholy Resistance">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#darkRes">15 23 30</table>
+		<table name="#magicLevel">58 66 74</table>
+		<table name="#mpConsume">86 100 110</table>
+		<table name="#mpInitialConsume">22 24 28</table>
+		<icon>icon.skill1393</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>ARMOR_UNHOLY</abnormalType>
+		<effectPoint>121</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>10000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<add stat="darkRes">#darkRes</add>
+			</effect>
+		</effects>
+	</skill>
+	<skill id="21397" levels="3" name="Mass Clarity">
+		<table name="#abnormalLevels">1 2 3</table>
+		<table name="#effectPoints">227 235 243</table>
+		<table name="#itemConsumeCount">2 4 6</table>
+		<table name="#MagicalMpConsumeRate">0.96 0.93 0.9</table>
+		<table name="#magicLevel">58 66 74</table>
+		<table name="#mpConsume">86 100 110</table>
+		<table name="#mpInitialConsume">22 24 28</table>
+		<table name="#MpConsumeRate">0.9 0.85 0.8</table>
+		<icon>icon.skill1397</icon>
+		<operateType>A2</operateType>
+		<targetType>PARTY</targetType>
+		<affectRange>1000</affectRange>
+		<abnormalLevel>#abnormalLevels</abnormalLevel>
+		<abnormalTime>1200</abnormalTime>
+		<abnormalType>CHEAP_MAGIC</abnormalType>
+		<effectPoint>#effectPoints</effectPoint>
+		<hitTime>4000</hitTime>
+		<isMagic>1</isMagic> 
+		<itemConsumeCount>#itemConsumeCount</itemConsumeCount>
+		<itemConsumeId>3031</itemConsumeId> 
+		<magicLevel>#magicLevel</magicLevel>
+		<mpConsume>#mpConsume</mpConsume>
+		<mpInitialConsume>#mpInitialConsume</mpInitialConsume>
+		<reuseDelay>6000</reuseDelay>
+		<effects>
+			<effect name="Buff">
+				<mul stat="magicalMpConsumeRate">#MagicalMpConsumeRate</mul>
+				<mul stat="physicalMpConsumeRate">#MpConsumeRate</mul>
+			</effect>
+		</effects>
+	</skill>
+</list>

@@ -197,6 +197,7 @@ public class ManaRestTest
 			check(AiMana.rechargeTarget(0.9, true, List.of(self, nuker, healer, warrior)) == 2, "Recharge: at a raid boss the healer before the nuker");
 			check(AiMana.rechargeTarget(0.9, false, List.of(self, nuker, healer, warrior)) == 1, "Recharge: on a hunt the nuker first");
 			check(AiMana.rechargeTarget(0.9, false, List.of(self, warrior)) == -1, "Recharge: not itself, not a warrior");
+			check(AiMana.rechargeTarget(0.9, false, List.of(mate(false, true, false, true, false, 0.05, 100), nuker)) == 1, "Recharge: on a hunt a bard (a support with mana to fill) after the nuker");
 			check(AiMana.rechargeTarget(0.50, true, List.of(nuker, healer)) == -1, "Recharge: own MP at 50 % - nobody");
 			check(AiMana.rechargeTarget(0.9, false, List.of(mate(false, true, false, false, false, 0.40, 100))) == -1, "Recharge: a target at 40 % MP - no");
 			check(AiMana.rechargeTarget(0.9, false, List.of(mate(false, true, false, false, false, 0.10, 401))) == -1, "Recharge: out of range on a hunt (401) - no");

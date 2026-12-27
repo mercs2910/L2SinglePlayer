@@ -1,6 +1,6 @@
 # Optional module callbacks. An unmodified AutoUse rotation and skill handling remain valid
 # when the bot module is absent. Keep the same anchors on the Windows and Mac installers.
-param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs)
+param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs, [switch]$BeforeSpoiler, [switch]$BeforeSmith)
 $ErrorActionPreference = "Stop"
 
 function Add-CombatHook([string]$File, [string]$Id, [string]$Anchor, [string]$Inserted) {
@@ -20,6 +20,10 @@ function Add-CombatHook([string]$File, [string]$Id, [string]$Anchor, [string]$In
 
 if (!$BeforeCombinedBuffs) {
     & (Join-Path $PSScriptRoot '../combined_buffs/hooks.ps1') -GameSources $GameSources
+    if (!$BeforeSpoiler) {
+        & (Join-Path $PSScriptRoot '../spoiler/hooks.ps1') -GameSources $GameSources
+        if (!$BeforeSmith) { & (Join-Path $PSScriptRoot '../smith/hooks.ps1') -GameSources $GameSources }
+    }
 }
 
 $skill = 'mechanics/skill/Skill.java'
@@ -66,3 +70,16 @@ $plain = [regex]::Replace($body, "\t\t// Local: the captain's brigade[^\n]*\n\t\
 $plain = $plain.Replace('annie ? 0 : auriel ? 1 : _player.getRace()', '_player.getRace()').Replace('annie ? 0 : auriel ? 25 : _player.getBaseClass()', '_player.getBaseClass()')
 if ($plain -match '\b(annie|auriel)\b') { throw "Unexpected appearance override in $info" }
 if ($plain -ne $body) { [IO.File]::WriteAllText($info, $plain, [Text.UTF8Encoding]::new($false)) }
+# Owner 27.12: MaxBuffAmount is for buffs only, songs and dances have MaxDanceAmount places of their own.
+$effects = Join-Path $GameSources 'entity/actor/holders/creature/EffectList.java'
+$body = [IO.File]::ReadAllText($effects)
+if (!$body.Contains('AIBOTS-HOOK H28')) {
+    foreach ($pair in @(
+        @('final int totalBuffs = getBuffCount() + getDanceCount();', 'final int totalBuffs = getBuffCount(); // AIBOTS-HOOK H28'),
+        @('if (((totalBuffs >= maxTotalBuffs) && !skill.isHealingPotionSkill()) ||', 'if ((!skill.isDance() && (totalBuffs >= maxTotalBuffs) && !skill.isHealingPotionSkill()) ||'),
+        @('if (skill.isDance() && (currentDances >= maxDances) && !buffInfo.getSkill().isDance())', 'if (skill.isDance() != buffInfo.getSkill().isDance())'))) {
+        if ($body.IndexOf($pair[0]) -lt 0 -or $body.IndexOf($pair[0]) -ne $body.LastIndexOf($pair[0])) { throw "[H28] expected one '$($pair[0])' in $effects" }
+        $body = $body.Replace($pair[0], $pair[1])
+    }
+    [IO.File]::WriteAllText($effects, $body, [Text.UTF8Encoding]::new($false))
+}

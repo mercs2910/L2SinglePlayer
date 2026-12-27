@@ -786,7 +786,7 @@ final class AiBuffs
 
 	/**
 	 * Core 15.11c: the set by the buyer's profession. Pass 0 - the slots it wants (the strongest skill of each the seller has); pass 1 - the
-	 * extras that fit him, only into free buff slots (MaxBuffAmount 20 counts songs and dances too - the core drops the oldest buff when full,
+	 * extras that fit him, only into free buff slots (MaxBuffAmount; songs and dances have places of their own - the core drops the oldest buff when full,
 	 * an extra never pushes his other buffs out); pass 2 - the consent buffs his profession wants.
 	 * @param fresh a sale: his buffs are renewed unless nearly full ({@link #FRESH_SHARE}); false - the party rebuff ({@link #refreshLeft})
 	 * @param choose Core 15.11d: a player buyer - the effects that exclude each other ({@link Choice}) become {@link SetPlan#asks}
@@ -801,7 +801,7 @@ final class AiBuffs
 		final boolean dancer = isDancer(seller); // A song / dance seller: his "missing" buffs are no news.
 		final Set<AbnormalType> taken = new HashSet<>();
 		final EffectList effects = buyer.getEffectList();
-		final int room0 = buyer.getStat().getMaxBuffCount() - effects.getBuffCount() - effects.getDanceCount();
+		final int room0 = buyer.getStat().getMaxBuffCount() - effects.getBuffCount();
 		int room = room0;
 		int danceRoom = PlayerConfig.DANCES_MAX_AMOUNT - effects.getDanceCount();
 		for (int pass = 0; pass < 3; pass++)
@@ -846,14 +846,17 @@ final class AiBuffs
 				}
 				if (!hasType(buyer, s))
 				{
-					if ((pass == 1) && ((room <= 0) || (s.isDance() && (danceRoom <= 0))))
+					if ((pass == 1) && ((s.isDance() ? danceRoom : room) <= 0))
 					{
 						continue; // An extra: only into a free slot.
 					}
-					room--;
 					if (s.isDance())
 					{
 						danceRoom--;
+					}
+					else
+					{
+						room--;
 					}
 				}
 				if (!type.isNone())
@@ -5999,6 +6002,10 @@ final class AiBuffs
 		}
 		others.sort(java.util.Comparator.comparingInt(AiBuffs::buffRank));
 		members.addAll(others);
+		if (me.isInParty() && allies.isEmpty())
+		{
+			return AiBattleSet.next(me, members, blocked, hasHeal ? me.getMaxMp() * AiBattleSet.kept(me) : 0);
+		}
 		for (Player m : members)
 		{
 			if (m.isDead() || (me.calculateDistance3D(m) > 900))

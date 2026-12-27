@@ -26,7 +26,9 @@ import org.l2jmobius.gameserver.mechanics.effects.EffectType;
 import org.l2jmobius.gameserver.mechanics.events.EventType;
 import org.l2jmobius.gameserver.mechanics.events.holders.actor.creature.OnCreatureDamageReceived;
 import org.l2jmobius.gameserver.mechanics.events.listeners.ConsumerEventListener;
+import org.l2jmobius.gameserver.mechanics.skill.AbnormalType;
 import org.l2jmobius.gameserver.mechanics.skill.Skill;
+import org.l2jmobius.gameserver.mechanics.skill.enums.SkillFinishType;
 import org.l2jmobius.gameserver.mechanics.skill.targets.TargetType;
 import org.l2jmobius.gameserver.network.enums.ChatType;
 import org.l2jmobius.gameserver.taskmanagers.AutoUseTaskManager;
@@ -1556,7 +1558,8 @@ final class AiCombat
 			_lastPartyBuff = null;
 			if ((last.target() instanceof Player lp) && !lp.isDead() && !AiBuffs.covered(lp, last.skill()))
 			{
-				_partyBuffBlocked.put(last.skill().getId(), now + 180_000);
+				// A song or a dance only fails when it is cut short, by a stun or a step (no mana is spent then): try again soon.
+				_partyBuffBlocked.put(last.skill().getId(), now + (last.skill().isDance() ? 5_000 : 180_000));
 				if (dbg())
 				{
 					dbg("party buff " + last.skill().getName() + " on " + lp.getName() + " did not land - not tried for 3 min");
@@ -1580,7 +1583,7 @@ final class AiCombat
 		}
 		cast(me, c.target(), c.skill(), false); // The cast debug line names the buff and the member.
 		// A chant / song lands on the caster too - a member next to it shows whether it worked.
-		_lastPartyBuff = AiBuffs.castOnSelf(c.skill()) ? new AiBuffs.Cast(c.skill(), firstOtherMember(me)) : c;
+		_lastPartyBuff = AiBuffs.castOnSelf(c.skill()) ? new AiBuffs.Cast(c.skill(), firstOtherMember(me, c.skill())) : c;
 		_lastPartyBuffAt = now;
 		return true;
 	}
@@ -1669,13 +1672,14 @@ final class AiCombat
 	private long _lastPartyBuffAt;
 
 	/** A party member other than me (to see whether a party buff landed), or me. */
-	private static Creature firstOtherMember(Player me)
+	private static Creature firstOtherMember(Player me, Skill s)
 	{
 		if (me.isInParty())
 		{
 			for (Player m : me.getParty().getMembers())
 			{
-				if ((m != me) && !m.isDead() && (me.calculateDistance3D(m) <= 900))
+				// A tank takes Berserker off at once: he does not show whether it landed.
+				if ((m != me) && !m.isDead() && (me.calculateDistance3D(m) <= 900) && !((s.getAbnormalType() == AbnormalType.BERSERKER) && AiGroup.isTank(m)))
 				{
 					return m;
 				}
@@ -2033,6 +2037,11 @@ final class AiCombat
 			{
 				return; // Core 27.11i: the leader on his run to the seal - no heals of others, resurrections or buffs on the way.
 			}
+			if (AiGroup.isTank(me))
+			{
+				// It comes with a cast on the whole party and cuts his defence (owner 27.12).
+				me.getEffectList().stopSkillEffects(SkillFinishType.REMOVED, AbnormalType.BERSERKER);
+			}
 			if (healAlly(me))
 			{
 				return;
@@ -2073,6 +2082,12 @@ final class AiCombat
 			{
 				if (AiBuffs.isDancer(me) && AiBattleThrift.calm(me)) partyBuff(me);
 				return; // Save MP and casting time for triage, control and Recharge. Rebuff between pulls.
+			}
+			final Skill own = AiBattleSet.ownBuff(me, s -> usable(me, me, s));
+			if (own != null)
+			{
+				cast(me, me, own, false);
+				return;
 			}
 			if (partyBuff(me))
 			{

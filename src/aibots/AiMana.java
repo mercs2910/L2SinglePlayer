@@ -442,9 +442,9 @@ final class AiMana
 		return new Hit(kind, hp, held);
 	}
 
-	/** The {@link Mate} of a party member for {@link #rechargeTarget}. */
+	/** The {@link Mate} of a party member for {@link #rechargeTarget}. A bard sings for the whole party: he gets mana like a mystic. */
 	static Mate mate(Player me, Player p)
 	{
-		return new Mate(p == me, p.isDead(), AiGroup.isMystic(p), AiGroup.isHealer(p), AiGroup.isSupport(p), p.getKnownSkill(RECHARGE) != null, share(p.getCurrentMp(), p.getMaxMp()), me.calculateDistance3D(p));
+		return new Mate(p == me, p.isDead(), AiGroup.isMystic(p) || AiBattleLine.bard(p), AiGroup.isHealer(p), AiGroup.isSupport(p), p.getKnownSkill(RECHARGE) != null, share(p.getCurrentMp(), p.getMaxMp()), me.calculateDistance3D(p));
 	}
 }

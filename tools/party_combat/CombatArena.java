@@ -128,6 +128,7 @@ public final class CombatArena
 		boolean high = room.level >= 52;
 		boolean bow = AiTactics.profile(p).role == AiTactics.Role.ARCHER;
 		boolean mage = AiGroup.isMystic(p);
+		boolean dagger = job == 55 || job == 117;
 		if (full() || variant.equals("solo"))
 		{
 			// Equipment is limited by the party's budget. Never backfill from the level cap.
@@ -139,6 +140,7 @@ public final class CombatArena
 				case 2 -> new int[]{6313, 439, 471, 2454, 2430, 2414, 2497};
 				default -> new int[]{7722, 2406, 2415, 5716, 5732, 110};
 			});
+			else if (dagger) gear(p, tier == 2 ? new int[]{228, 401, 2414, 2461, 2437} : new int[]{234, 2391, 2416, 5719, 5735});
 			else if (bow) gear(p, switch (tier)
 			{
 				case 1 -> new int[]{budget ? 281 : 280, 395, 417, 2411, 2449, 2424};
@@ -147,7 +149,7 @@ public final class CombatArena
 			});
 			else
 			{
-				if (job == 34) gear(p, budget ? 2551 : tier == 1 ? 2548 : tier == 2 ? 2582 : 2626);
+				if (job == 34 || job == 107) gear(p, budget ? 2551 : tier == 1 ? 2548 : tier == 2 ? 2582 : 2626);
 				else gear(p, budget ? 72 : tier == 1 ? 2499 : tier == 2 ? 4708 : 4717, tier == 1 ? 2493 : tier == 2 ? 2497 : 110);
 				gear(p, switch (tier)
 				{
@@ -165,8 +167,8 @@ public final class CombatArena
 			int set = switch (tier)
 			{
 				case 1 -> mage ? 3507 : bow ? 3505 : 3506;
-				case 2 -> mage ? 3510 : bow ? 3515 : 3516;
-				default -> mage ? 3523 : bow ? 3526 : 3525;
+				case 2 -> mage ? 3510 : bow || dagger ? 3515 : 3516;
+				default -> mage ? 3523 : bow || dagger ? 3526 : 3525;
 			};
 			check(p.getKnownSkill(set) != null, "incomplete armor set " + set);
 			check(AiSocial.weaponGrade(p) == tier(), "wrong grade of weapon");
@@ -380,6 +382,8 @@ public final class CombatArena
 			case "fullmagic", "fullmagicb", "crewmagic", "crewmagicb" -> new int[]{12, 27, 40, 16, 17, 5, 21, 34, 43};
 			case "magic" -> new int[]{12, 27, 40, 16, 43};
 			case "tank" -> new int[]{9, 24, 5, 16, 17};
+			case "crewspoil" -> new int[]{9, 24, 55, 16, 17, 5, 21, 34, 43};
+			case "crewspoilb" -> new int[]{92, 102, 117, 97, 98, 90, 100, 107, 105};
 			case "mixed" -> new int[]{9, 24, 12, 16, 17};
 			default -> throw new IllegalArgumentException("Unknown party: " + variant);
 		}) create(job);

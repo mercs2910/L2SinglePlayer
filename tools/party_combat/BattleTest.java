@@ -76,6 +76,55 @@ public final class BattleTest
 		check(AiBattleLead.behind(500, 480) && AiBattleLead.behind(450, 480) && !AiBattleLead.behind(200, 480), "the bards run with the tank, not ahead of him");
 		check(AiBattleThrift.spared(50, 1, true), "the healer heals, the buffer keeps his mana");
 		check(!AiBattleThrift.spared(35, 1, true) && !AiBattleThrift.spared(50, 2, true) && !AiBattleThrift.spared(80, 0, false), "in an emergency or without a healer the buffer heals");
+		var nowhere = java.util.EnumSet.noneOf(AiBattleSet.Local.class);
+		var steel = AiBattleSet.Need.of(3, 1, 0, nowhere);
+		var magic = AiBattleSet.Need.of(1, 0, 4, nowhere);
+		check(!steel.magic() && steel.must().contains(AiBuffs.Slot.DANCE_FURY) && !steel.songs().contains(AiBuffs.Slot.DANCE_MYSTIC)
+			&& magic.magic() && magic.must().contains(AiBuffs.Slot.DANCE_MYSTIC) && !magic.songs().contains(AiBuffs.Slot.DANCE_FURY), "songs and dances for the main damage of the party");
+		check(!steel.songs().contains(AiBuffs.Slot.DANCE_LIGHT) && AiBattleSet.Need.of(3, 1, 0, java.util.EnumSet.of(AiBattleSet.Local.UNDEAD)).songs().contains(AiBuffs.Slot.DANCE_LIGHT),
+			"the dance of light only against the undead");
+		for (var need : new AiBattleSet.Need[]{steel, magic, AiBattleSet.Need.of(1, 3, 1, java.util.EnumSet.allOf(AiBattleSet.Local.class))})
+			check(need.songs().containsAll(need.must()) && need.songs().size() <= 12 && need.songs().stream().distinct().count() == need.songs().size(), "the songs and dances have a place");
+		for (var role : AiBattleSet.Role.values())
+		{
+			var all = new java.util.ArrayList<>(role.must);
+			all.addAll(role.nice);
+			check(all.stream().distinct().count() == all.size() && all.size() + role.local.stream().mapToInt(l -> l.ids.length).sum() + AiBattleSet.SPARE <= 24, "the buffs of " + role + " have a place");
+			check(all.contains(AiBuffs.Slot.BERSERKER) != (role == AiBattleSet.Role.TANK), "Berserker for everybody but the tank: " + role);
+			check(role.must.contains(AiBuffs.Slot.WIND_WALK) && role.must.contains(AiBuffs.Slot.SHIELD), role + " gets speed and defence");
+			boolean caster = role == AiBattleSet.Role.NUKER || role == AiBattleSet.Role.HEALER || role == AiBattleSet.Role.SUMMONER;
+			check(all.contains(AiBuffs.Slot.ACUMEN) == caster && all.contains(AiBuffs.Slot.P_ATK) != caster, "magic for the mages, strength for the fighters: " + role);
+		}
+		check(!AiBattleKit.sensible(1430, id -> true, false, false) && !AiBattleKit.sensible(411, id -> true, false, false), "nobody paralyses or hides himself");
+		check(AiBattleKit.sensible(99, id -> true, true, false) && !AiBattleKit.sensible(99, id -> true, false, false), "Rapid Shot is for a bow");
+		check(!AiBattleKit.sensible(317, id -> true, false, true) && AiBattleKit.sensible(421, id -> true, false, true) && AiBattleKit.sensible(317, id -> true, false, false),
+			"the spear of a crowd pack hits the crowd");
+		check(AiBattleKit.sensible(282, id -> id != 425, false, false) && !AiBattleKit.sensible(76, id -> id != 425, false, false), "one totem at a time");
+		var offer = new AiBattleKit.Offer(AiBattleSet.Role.ARCHER, java.util.List.of(AiBuffs.Slot.HASTE, AiBuffs.Slot.DEATH_WHISPER, AiBuffs.Slot.VICTORY, AiBuffs.Slot.FOCUS,
+			AiBuffs.Slot.GUIDANCE, AiBuffs.Slot.BLESSED_BODY), java.util.Map.of(77, "Attack Aura", 99, "Rapid Shot", 297, "Duelist Spirit"), java.util.Set.of(77, 343),
+			java.util.Map.of(19, "Double Shot", 343, "Lethal Shot"));
+		var kit = AiBattleKit.clean("9:60", AiData.parseJson("{\"must\":[\"GUIDANCE\",\"BLESSED_BODY\",\"HASTE\",\"EMPOWER\"],\"own\":[99,5],\"attack\":[],\"tactic\":\"тест\"}"), offer);
+		check(kit.must().equals(java.util.List.of(AiBuffs.Slot.HASTE, AiBuffs.Slot.DEATH_WHISPER, AiBuffs.Slot.VICTORY, AiBuffs.Slot.GUIDANCE, AiBuffs.Slot.BLESSED_BODY, AiBuffs.Slot.FOCUS)),
+			"the model orders the list and adds to it, the needed ones stay");
+		check(kit.off().equals(java.util.Set.of(297, 19)), "it drops the outdated, never the needed");
+		check(AiBattleKit.clean("9:60", AiData.parseJson("{\"must\":[]}"), offer) == null, "an empty answer changes nothing");
+		check(AiBattleKit.parse(AiData.parseJson(AiBattleKit.json(java.util.Map.of("Selena", kit)))).equals(java.util.Map.of("Selena", kit)), "the lists survive a restart");
+		check(AiData.parseJson(AiBattleKit.schema(offer)) != null, "schema of the kit");
+		int kits = 0;
+		for (int i = 0; i < 100; i++)
+		{
+			if (!AiBattleKit.allowed(NOW)) break;
+			AiBattleKit.asked++;
+			kits++;
+		}
+		check(kits == 40 && AiBattleKit.allowed(NOW + 86_400_000), "forty questions a day at most");
+		check(AiBattleSet.fading(299, 600) && !AiBattleSet.fading(540, 600), "the bards wait for the last old song, then sing the whole round");
+		check(!AiBattleThrift.waits(true, 0, 0) && AiBattleThrift.waits(false, 0, 0) && !AiBattleThrift.waits(false, 0, 1) && AiBattleThrift.waits(true, 1, 0)
+			&& !AiBattleThrift.waits(true, 1, 1), "a song, a dance, a song, a dance");
+		check(AiBattleSet.round(60, 3) == 360 && AiBattleSet.affords(240, 240, 600, 360) && !AiBattleSet.affords(240, 240, 400, 360)
+			&& !AiBattleSet.affords(200, 240, 2000, 360), "the song of running down to the last mana when it is back for the next round");
+		check(AiRhythms.affords(1000, 1757, 300, 1200, 1500) && !AiRhythms.affords(1000, 1757, 300, 1200, 1600) && !AiRhythms.affords(200, 1757, 300, 9000, 100)
+			&& !AiRhythms.affords(1700, 1757, 100, 9000, 1800), "a rhythm beyond the core only with the mana left for the next round of the core");
 		check(AiBattleKnot.middle(new double[0][]) == -1, "no archers, no knot");
 		double[] back = AiBattleKnot.turns(0, 200, 1, 0, 320);
 		check(back.length > 0 && back[0] > 1, "a step back turns towards the others");

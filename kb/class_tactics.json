@@ -2542,7 +2542,7 @@
    ],
    "openers": {
     "any": [
-     362,
+     11080,
      260
     ]
    }
@@ -2589,6 +2589,7 @@
   "353": "Shield Slam",
   "354": "Hamstring Shot",
   "358": "Bluff",
+  "11080": "Armor Crush",
   "362": "Armor Crush",
   "368": "Vengeance",
   "369": "Evade Shot",

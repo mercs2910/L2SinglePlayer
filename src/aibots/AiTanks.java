@@ -24,7 +24,7 @@ public final class AiTanks
 
 	public static boolean fixed(int id)
 	{
-		return support(id) || id == CRUSHER;
+		return support(id) || id == CRUSHER || AiSpoiler.fixed(id) || AiSmith.fixed(id);
 	}
 
 	public static double manaDamage(Creature victim, double amount)
@@ -75,16 +75,28 @@ public final class AiTanks
 		return !tank.isSkillDisabled(s) && tank.getCurrentMp() >= tank.getStat().getMpConsume(s);
 	}
 
-	private static boolean safeArea(AiBattle battle, Player tank, Skill skill, long now)
+	/** Fights the party already, and nobody has put or is putting it to sleep. */
+	static boolean awake(AiBattle battle, Monster m, long now)
+	{
+		return battle.view.threats().contains(m) && !m.isSleeping() && !AiCrewFight.slept(m) && !battle.ledger.pendingControl(m, now, true);
+	}
+
+	/** Around the fighter himself or around the monster a strike goes to. */
+	static boolean safeArea(AiBattle battle, Creature center, Skill skill, long now)
 	{
 		int close = 0;
 		boolean boss = false;
-		for (Monster m : World.getVisibleObjectsInRange(tank, Monster.class, skill.getAffectRange() + 40))
+		if (center instanceof Monster target)
+		{
+			if (!awake(battle, target, now)) return false;
+			close++;
+			boss = target.isRaid();
+		}
+		for (Monster m : World.getVisibleObjectsInRange(center, Monster.class, skill.getAffectRange() + 40))
 		{
 			if (m.isAlikeDead()) continue;
-			if (!battle.view.threats().contains(m) || m.isSleeping() || AiCrewFight.slept(m) || battle.ledger.pendingControl(m, now, true))
-				return false;
-			if (tank.calculateDistance3D(m) > skill.getAffectRange()) continue;
+			if (!awake(battle, m, now)) return false;
+			if (center.calculateDistance3D(m) > skill.getAffectRange()) continue;
 			close++;
 			boss |= m.isRaid();
 		}

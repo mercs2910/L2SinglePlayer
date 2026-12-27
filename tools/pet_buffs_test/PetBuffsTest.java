@@ -167,7 +167,7 @@ public class PetBuffsTest
 		final int fq = AiPetBuffs.FELINE_QUEEN;
 		final int us = AiPetBuffs.UNICORN_SERAPHIM;
 		check(AiPetBuffs.choose(fq, List.of(AiBuffs.SUMMONER, AiBuffs.ARCHER, AiBuffs.ARCHER, AiBuffs.DD), false) == 4699, "Warlock + 2 archers + 1 warrior - Blessing of Queen 4699");
-		check(AiPetBuffs.choose(fq, List.of(AiBuffs.SUMMONER, AiBuffs.DAGGER, AiBuffs.TANK, AiBuffs.DD), false) == 4700, "Warlock + dagger + tank + warrior - Gift of Queen 4700");
+		check(AiPetBuffs.choose(fq, List.of(AiBuffs.SUMMONER, AiBuffs.DAGGER, AiBuffs.TANK, AiBuffs.DD), false) == 4699, "Warlock + dagger + tank + warrior - Blessing of Queen 4699");
 		check(AiPetBuffs.choose(fq, List.of(AiBuffs.SUMMONER, AiBuffs.DAGGER), false) == 4699, "Warlock + dagger - 4699");
 		check(AiPetBuffs.choose(fq, List.of(AiBuffs.SUMMONER), false) == 0, "Warlock alone - no visit (both buffs physical)");
 		check(AiPetBuffs.choose(fq, List.of(AiBuffs.SUMMONER, AiBuffs.MAGE, AiBuffs.HEALER), false) == 0, "Warlock with mystics only - no visit");
@@ -184,12 +184,12 @@ public class PetBuffsTest
 		{
 			3_000,
 			6_000
-		}, 0, T0), "the buff on all, more than 10 min left - no visit");
+		}, 0, T0), "the buff on all, more than 2 min left - no visit");
 		check(AiPetBuffs.due(new int[]
 		{
 			3_000,
-			599
-		}, 0, T0), "one has less than 10 min - a visit");
+			119
+		}, 0, T0), "one has less than 2 min - a visit");
 		check(AiPetBuffs.due(new int[]
 		{
 			0
@@ -197,11 +197,11 @@ public class PetBuffsTest
 		check(!AiPetBuffs.due(new int[]
 		{
 			0
-		}, T0 - (29 * MIN), T0), "the last visit 29 min ago - no");
+		}, T0 - (14 * MIN), T0), "the last visit 14 min ago - no");
 		check(AiPetBuffs.due(new int[]
 		{
 			0
-		}, T0 - (30 * MIN), T0), "the last visit 30 min ago - yes");
+		}, T0 - (15 * MIN), T0), "the last visit 15 min ago - yes");
 		check(!AiPetBuffs.due(new int[0], 0, T0), "nobody the buff helps - no");
 
 		System.out.println("P6 the swap on faked phases");
@@ -336,7 +336,7 @@ public class PetBuffsTest
 		check(Math.abs(AiPetBuffs.soulPerHour(4) - 1_143) < 1 && Math.abs(AiPetBuffs.soulPerHour(3) - 857) < 1, "Kai stays near the old 1 000 an hour (3-4 a hit: 857-1 143)");
 		check(Math.abs(AiPetBuffs.soulPerHour(2) - 571) < 1, "Feline King (soul 2) - 571 an hour");
 		check(AiPetBuffs.spiritPerHour(2) == 400, "Merrow / Magnus (spirit 2) - the old 400 an hour");
-		check(AiPetBuffs.VISITS_PER_HOUR == 2, "the swap's crystal line - 2 visits an hour at most (1 in 30 min)");
+		check(AiPetBuffs.VISITS_PER_HOUR == 4, "the swap's crystal line - 4 visits an hour at most (1 in 15 min)");
 
 		System.out.println("P9 the sale (AiBuffs)");
 		check(AiPetBuffs.summonSeller(56, true) && AiPetBuffs.summonSeller(78, true), "a summoner 56+ with the buffer summon sells (sellsBuffs)");

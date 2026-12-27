@@ -27,6 +27,7 @@ import org.l2jmobius.gameserver.entity.zone.ZoneId;
 import org.l2jmobius.gameserver.geoengine.GeoEngine;
 import org.l2jmobius.gameserver.mechanics.skill.BuffInfo;
 import org.l2jmobius.gameserver.mechanics.skill.Skill;
+import org.l2jmobius.gameserver.mechanics.skill.targets.TargetType;
 import org.l2jmobius.gameserver.taskmanagers.AutoUseTaskManager;
 
 /**
@@ -143,6 +144,8 @@ final class AiBattle
 	{
 		Player player = owner(actor);
 		if (!(target instanceof Monster m) || player == null || !normal(m)) return false;
+		// The second blow of a golem never pulls a monster that fights nobody.
+		if (AiSmith.pair(actor) && AiBot.victimOf(m) == null) return true;
 		var watch = TRACKED.get(player);
 		if (watch == null || !watch.participates()) return false;
 		var battle = current(player);
@@ -155,7 +158,10 @@ final class AiBattle
 		if (party == null) return true;
 		var s = cast.skill();
 		int id = AiBuffs.castOnSelf(s) ? 0 : cast.target().getObjectId();
-		var key = new BuffTarget(party, id, s.getAbnormalType().isNone() ? Integer.toString(s.getId()) : s.getAbnormalType().name());
+		String kind = s.getAbnormalType().isNone() ? Integer.toString(s.getId()) : s.getAbnormalType().name();
+		var key = new BuffTarget(party, id, kind);
+		// Somebody is casting it on the whole party already.
+		if (id != 0 && BUFFS.getOrDefault(new BuffTarget(party, 0, kind), 0L) > now) return false;
 		long until = now + AiBattleSkills.castMs(p, s) + 450;
 		Long last = BUFFS.putIfAbsent(key, until);
 		return last == null || last <= now && BUFFS.replace(key, last, until);
@@ -297,6 +303,8 @@ final class AiBattle
 				if (!watch.participates()) continue;
 				watch.supplies(now);
 				AiBattleLoot.loot(p, now);
+				AiSpoiler.rest(p);
+				AiSmith.rest(p);
 				Object key = key(p);
 				if (!visited.add(key)) continue;
 				AiBattle battle = GROUPS.computeIfAbsent(key, id -> new AiBattle());
@@ -417,6 +425,7 @@ final class AiBattle
 		Monster main = primary(actors, allies, threats, pressure, now, tactic);
 		view = new View(List.copyOf(allies), List.copyOf(threats), main, spread, ranged > 0, danger, lowest, Map.copyOf(pressure), tactic, now);
 		AiBattleReview.sample(party, view, now);
+		AiBattleKit.consider(party, now);
 		dps = 0;
 		if (main != null)
 		{
@@ -440,6 +449,11 @@ final class AiBattle
 				cast(p, p, skill, now);
 		}
 		for (Player p : actors) if (AiBattleLine.bard(p)) peel(p, now);
+		for (Player p : actors)
+		{
+			Skill skill = free(p, now) && AiBattleSkills.ready(p) ? AiSmith.is(p) ? AiSmith.choose(this, p, now) : AiSpoiler.choose(this, p, now) : null;
+			if (skill != null) cast(p, skill.getTargetType() == TargetType.ONE || skill.getTargetType() == TargetType.AREA ? main : p, skill, now);
+		}
 		AiBattleSkills.assign(this, actors, now);
 		for (Player p : actors) AiBattleThrift.hex(this, p, now);
 		for (Player p : actors) direct(p, now);

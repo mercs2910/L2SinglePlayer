@@ -76,6 +76,7 @@ final class AiReflex
 	private final AiBot _bot;
 	private volatile int _spoilTarget; // Object id of the monster the spoil reflex works on.
 	private volatile int _spoilTries; // Real casts on _spoilTarget.
+	private Skill _spoilOrder; // Spoil or the blow that spoils (AiSpoiler).
 	private volatile int _spoilOrders; // useMagic orders on _spoilTarget.
 	private volatile boolean _spoilPending; // Ordered, the cast has not been seen yet.
 	private volatile long _spoilOrderAt;
@@ -128,6 +129,7 @@ final class AiReflex
 	{
 		final List<Integer> autoSkills = player.getAutoUseSettings().getAutoSkills();
 		final List<Integer> want = AiTactics.autoSkills(player);
+		want.removeIf(id -> AiBattleKit.off(player, id));
 		if (!autoSkills.equals(want))
 		{
 			autoSkills.clear();
@@ -148,11 +150,11 @@ final class AiReflex
 		autoBuffs.removeIf(id ->
 		{
 			final Skill known = player.getKnownSkill(id);
-			return (known == null) || !lastingSelfBuff(known);
+			return (known == null) || !lastingSelfBuff(known) || !AiBattleKit.keeps(player, known);
 		});
 		for (Skill skill : player.getAllSkills())
 		{
-			if (skill.isActive() && !skill.isToggle() && !skill.isDamage() && !skill.isDebuff() && (skill.getTargetType() == TargetType.SELF) && lastingSelfBuff(skill) && !autoBuffs.contains(skill.getId()))
+			if (skill.isActive() && !skill.isToggle() && !skill.isDamage() && !skill.isDebuff() && (skill.getTargetType() == TargetType.SELF) && lastingSelfBuff(skill) && AiBattleKit.keeps(player, skill) && !autoBuffs.contains(skill.getId()))
 			{
 				autoBuffs.add(skill.getId());
 			}
@@ -170,7 +172,7 @@ final class AiReflex
 		// Frenzy is on cooldown: one effect slot; Zealot in a fight, a raid, after a drain), not the core's auto use.
 		// ADR-0089 (owner report 20.12): nor the saves a class plan keeps for a situation (Ultimate Defense - a player or a raid boss on
 		// it at low HP) - AiTacticsPlan.emergency casts them in the fight, the auto use cast them standing idle.
-		return (skill.getAbnormalTime() > 0) && (skill.getId() != 1320) && (skill.getId() != 1321) && (skill.getId() != 1322) && (skill.getId() != DASH) && (skill.getId() != SNIPE) && (skill.getId() != AiLimits.GUTS) && (skill.getId() != AiLimits.ZEALOT) && !AiTacticsPlan.situational(skill.getId());
+		return (skill.getAbnormalTime() >= LASTING_S) && (skill.getId() != CHEAP_SKILLS) && (skill.getId() != QUICK_SKILLS) && (skill.getId() != 1320) && (skill.getId() != 1321) && (skill.getId() != 1322) && (skill.getId() != DASH) && (skill.getId() != SNIPE) && (skill.getId() != AiLimits.GUTS) && (skill.getId() != AiLimits.ZEALOT) && !AiTacticsPlan.situational(skill.getId());
 	}
 
 	/**
@@ -179,6 +181,10 @@ final class AiReflex
 	 * next monster cannot stand still for it.
 	 */
 	private static final int SNIPE = 313;
+	/** Shorter ones (barriers, Ultimate Defense, the paralysing Invocation) are for a moment, not for keeping on. */
+	private static final int LASTING_S = 60;
+	/** Spirit and Blessing of Sagittarius help only bow skills; a bot shoots plain arrows at monsters and has a limited number of places for buffs. */
+	private static final int CHEAP_SKILLS = 415, QUICK_SKILLS = 416;
 	/** Owner 27.12: 15 s of running for the mana of three arrows - for the chase of a player only. */
 	static final int DASH = 4;
 
@@ -297,12 +303,12 @@ final class AiReflex
 			{
 				return; // Core 19.11b: a seed of the land on a fresh monster before the first hit.
 			}
-			final Skill spoil = player.getKnownSkill(SPOIL);
+			final Skill spoil = AiSpoiler.spoil(player, player.getKnownSkill(SPOIL));
 			if ((spoil == null) || AiBag.lowRoom(player))
 			{
 				return; // Core 03.12 (user quiz 03.12): fewer than AiBag.RESERVE free slots - no spoil (the sweep would drop on the ground).
 			}
-			if (_spoilPending && player.isSkillDisabled(spoil))
+			if (_spoilPending && player.isSkillDisabled(_spoilOrder))
 			{
 				_spoilPending = false; // The ordered cast happened (reuse started): one real try.
 				_spoilTries++;
@@ -336,7 +342,7 @@ final class AiReflex
 				return; // Core 17.11 (Norus 12:16: two Spoil casts at 42% HP with a mob on him, died): survival first, the casts go to damage.
 			}
 			final Creature victim = AiBot.victimOf(mob); // ADR-0078 (run 17.12: three reads - the target was gone by the third, NullPointerException).
-			if ((victim != null) && (victim != player) && victim.isPlayable())
+			if ((victim != null) && (victim != player) && victim.isPlayable() && !AiSpoiler.shares(player, victim))
 			{
 				return; // Somebody else's fight.
 			}
@@ -352,6 +358,7 @@ final class AiReflex
 				return; // Still walking to cast.
 			}
 			_spoilPending = true;
+			_spoilOrder = spoil;
 			_spoilOrderAt = now;
 			_spoilOrders++;
 			if (dbg())

@@ -1594,11 +1594,17 @@
   },
   "53": {
    "name": "DwarvenFighter",
-   "role": "WARRIOR"
+   "role": "WARRIOR",
+   "nuke": [
+    16
+   ]
   },
   "54": {
    "name": "Scavenger",
    "role": "WARRIOR",
+   "nuke": [
+    16
+   ],
    "stun": [
     100
    ],
@@ -1609,6 +1615,11 @@
   "55": {
    "name": "BountyHunter",
    "role": "WARRIOR",
+   "nuke": [
+    11065,
+    263,
+    16
+   ],
    "stun": [
     260,
     100
@@ -1616,6 +1627,9 @@
    "aoe": [
     36,
     245
+   ],
+   "never": [
+    16
    ]
   },
   "56": {
@@ -1637,6 +1651,7 @@
     100
    ],
    "aoe": [
+    11081,
     36,
     245
    ],
@@ -2751,6 +2766,11 @@
   "117": {
    "name": "FortuneSeeker",
    "role": "WARRIOR",
+   "nuke": [
+    11065,
+    263,
+    16
+   ],
    "stun": [
     362,
     260,
@@ -2760,18 +2780,21 @@
     347,
     36,
     245
+   ],
+   "never": [
+    16
    ]
   },
   "118": {
    "name": "Maestro",
    "role": "WARRIOR",
    "stun": [
-    362,
+    11080,
     260,
     100
    ],
    "aoe": [
-    347,
+    11081,
     36,
     245
    ],
@@ -2948,6 +2971,8 @@
   "1340": "Ice Vortex",
   "1342": "Light Vortex",
   "1341": "Wind Vortex",
+  "11080": "Armor Crush",
+  "11081": "Earthquake",
   "362": "Armor Crush",
   "346": "Raging Force"
  }

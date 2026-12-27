@@ -49,7 +49,7 @@ final class AiCrewLife
 		final List<String> tales = new ArrayList<>();
 		/** {@link AiCrewPack.Pack}, "" - only the usual four. */
 		volatile String pack = "";
-		/** The people of the constructor's pack ({@link AiCrewPack#CUSTOM}). */
+		/** Who the captain has chosen, of a ready pack too; empty - as {@link #pack} says. */
 		volatile List<String> people = List.of();
 		/** The opening the captain ordered himself ({@link AiCrewTactics.Opening}), "" - as the tactic says. */
 		volatile String opening = "";

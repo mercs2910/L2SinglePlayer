@@ -119,7 +119,7 @@ final class AiCrewDesk
 			m.put("size", p.size());
 			m.put("plus", p.plus);
 			m.put("minus", p.minus);
-			m.put("people", String.join(", ", p.people.stream().map(n -> AiCompanion.title(n) + " (" + AiCrewPack.job(n) + ")").toList()));
+			m.put("people", String.join(", ", p.places().stream().map(n -> AiCompanion.title(n) + " (" + AiCrewPack.job(n) + ")").toList()));
 			out.add(m);
 		});
 		return out;

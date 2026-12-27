@@ -69,7 +69,7 @@
   "problems": [],
   "table": {
    "file": "kb/tools/class_gear_table.txt",
-   "sha": "22a707b032ad691de4107eb0f4dfeb3b23450f35a5114b104e2b10ffa21f2b3f"
+   "sha": "fd7469b682a14ebd84a2623a117756de75331c62666e496a8075ce7bd6df1377"
   },
   "table_problems": [
    "01 Necromancer B weapons (line 15): no \"Sprite's Staff - M. Atk.\" in items.json",
@@ -340,9 +340,9 @@
   },
   "DWARF_LIGHT": {
    "weapons": [
+    "DAGGER",
     "BLUNT1H",
-    "SWORD1H",
-    "DAGGER"
+    "SWORD1H"
    ],
    "stat": "patk",
    "armor": "LIGHT",
@@ -2670,11 +2670,11 @@
   "DWARF_LIGHT": {
    "NONE": {
     "weapons": [
-     155,
-     4221,
-     87,
-     2501,
-     1300
+     1305,
+     4220,
+     219,
+     1306,
+     217
     ],
     "sets": [],
     "jewels": {
@@ -2698,11 +2698,11 @@
    },
    "D": {
     "weapons": [
-     159,
-     158,
-     169,
-     172,
-     88
+     225,
+     224,
+     1660,
+     223,
+     222
     ],
     "sets": [
      {
@@ -2743,11 +2743,11 @@
    },
    "C": {
     "weapons": [
-     2503,
-     162,
-     2502,
-     160,
-     161
+     228,
+     231,
+     233,
+     227,
+     226
     ],
     "sets": [
      {
@@ -2788,11 +2788,11 @@
    },
    "B": {
     "weapons": [
+     234,
+     229,
      171,
      175,
-     91,
-     79,
-     136
+     91
     ],
     "sets": [
      {
@@ -2836,11 +2836,11 @@
    },
    "A": {
     "weapons": [
+     8682,
+     236,
+     235,
      8680,
-     164,
-     2504,
-     8763,
-     8678
+     164
     ],
     "sets": [
      {
@@ -2884,11 +2884,11 @@
    },
    "S": {
     "weapons": [
+     6367,
+     237,
      6365,
      165,
-     6364,
-     82,
-     6367
+     6364
     ],
     "sets": [
      {
@@ -21367,14 +21367,15 @@
      "weapons": [
       {
        "ids": [
-        4,
-        1333
+        216,
+        11,
+        10
        ],
        "sa": []
       },
       {
        "ids": [
-        3
+        217
        ],
        "sa": []
       }
@@ -21382,30 +21383,6 @@
     },
     "D": {
      "armor": [
-      {
-       "name": "Brigandine Set",
-       "set": 7,
-       "parts": [
-        352,
-        2378,
-        2411
-       ],
-       "type": "HEAVY",
-       "grade": "D",
-       "off": false
-      },
-      {
-       "name": "Mithril Breastplate Set",
-       "set": 3,
-       "parts": [
-        58,
-        59,
-        47
-       ],
-       "type": "HEAVY",
-       "grade": "D",
-       "off": false
-      },
       {
        "name": "Reinforced Leather Set",
        "set": 4,
@@ -21417,26 +21394,50 @@
        "type": "LIGHT",
        "grade": "D",
        "off": false
+      },
+      {
+       "name": "Manticore Skin Set",
+       "set": 6,
+       "parts": [
+        395,
+        417,
+        2424
+       ],
+       "type": "LIGHT",
+       "grade": "D",
+       "off": false
+      },
+      {
+       "name": "Clan Oath Light Set",
+       "set": 60,
+       "parts": [
+        7854,
+        7850,
+        7855,
+        7856
+       ],
+       "type": "LIGHT",
+       "grade": "D",
+       "off": false
       }
      ],
      "weapons": [
       {
        "ids": [
-        159,
-        297
+        225
        ],
        "sa": []
       },
       {
        "ids": [
-        158,
-        172
+        224,
+        1660
        ],
        "sa": []
       },
       {
        "ids": [
-        294
+        222
        ],
        "sa": []
       }
@@ -21444,17 +21445,6 @@
     },
     "C": {
      "armor": [
-      {
-       "name": "Full Plate Set",
-       "set": 23,
-       "parts": [
-        356,
-        2414
-       ],
-       "type": "HEAVY",
-       "grade": "C",
-       "off": false
-      },
       {
        "name": "Plated Leather Set",
        "set": 15,
@@ -21468,13 +21458,26 @@
        "off": false
       },
       {
-       "name": "Composite Armor Set",
-       "set": 19,
+       "name": "Theca Leather Set",
+       "set": 21,
        "parts": [
-        60,
-        517
+        400,
+        420,
+        2436
        ],
-       "type": "HEAVY",
+       "type": "LIGHT",
+       "grade": "C",
+       "off": false
+      },
+      {
+       "name": "Mithril Light Set",
+       "set": 12,
+       "parts": [
+        397,
+        2387,
+        62
+       ],
+       "type": "LIGHT",
        "grade": "C",
        "off": false
       }
@@ -21482,75 +21485,40 @@
      "weapons": [
       {
        "ids": [
-        2503
+        228
        ],
        "sa": [
-        "Health"
+        "Critical Damage"
        ]
       },
       {
        "ids": [
-        162
+        233
        ],
        "sa": [
-        "Haste"
+        "Focus"
        ]
       },
       {
        "ids": [
-        299
+        231
        ],
        "sa": [
-        "Wide Blow"
+        "Focus"
        ]
       },
       {
        "ids": [
-        7897
+        227
        ],
        "sa": [
-        "Health"
-       ]
-      },
-      {
-       "ids": [
-        89
-       ],
-       "sa": [
-        "Haste"
+        "Critical Bleed"
        ]
       }
      ]
     },
     "B": {
      "armor": [
-      {
-       "name": "Doom Plate Set",
-       "set": 33,
-       "parts": [
-        2381,
-        2417,
-        5722,
-        5738
-       ],
-       "type": "HEAVY",
-       "grade": "B",
-       "off": false
-      },
-      {
-       "name": "Blue Wolf Heavy Set",
-       "set": 32,
-       "parts": [
-        358,
-        2380,
-        2416,
-        5718,
-        5734
-       ],
-       "type": "HEAVY",
-       "grade": "B",
-       "off": false
-      },
       {
        "name": "Leather Armor of Doom Set",
        "set": 35,
@@ -21565,16 +21533,42 @@
        "off": false
       },
       {
-       "name": "Zubei's Plate Set",
-       "set": 25,
+       "name": "Zubei's Light Set",
+       "set": 27,
        "parts": [
-        357,
-        383,
+        2384,
+        2388,
         503,
-        5710,
-        5726
+        5711,
+        5727
        ],
-       "type": "HEAVY",
+       "type": "LIGHT",
+       "grade": "B",
+       "off": false
+      },
+      {
+       "name": "Avadon Light Set",
+       "set": 28,
+       "parts": [
+        2390,
+        2415,
+        5715,
+        5731
+       ],
+       "type": "LIGHT",
+       "grade": "B",
+       "off": false
+      },
+      {
+       "name": "Blue Wolf Light Set",
+       "set": 34,
+       "parts": [
+        2391,
+        2416,
+        5719,
+        5735
+       ],
+       "type": "LIGHT",
        "grade": "B",
        "off": false
       }
@@ -21582,37 +21576,20 @@
      "weapons": [
       {
        "ids": [
-        175
+        234
        ],
        "sa": [
-        "Haste",
-        "Health"
+        "Critical Damage"
        ]
       },
       {
        "ids": [
-        171
+        229
        ],
        "sa": [
-        "Haste",
-        "Health"
-       ]
-      },
-      {
-       "ids": [
-        97
-       ],
-       "sa": [
-        "Towering Blow"
-       ]
-      },
-      {
-       "ids": [
-        7901
-       ],
-       "sa": [
-        "Haste",
-        "Health"
+        "Focus",
+        "Back Blow",
+        "Evasion"
        ]
       }
      ]
@@ -21620,55 +21597,55 @@
     "A": {
      "armor": [
       {
-       "name": "Tallum Plate Set",
-       "set": 40,
+       "name": "Dark Crystal Leather Set",
+       "set": 41,
        "parts": [
-        2382,
-        547,
-        5768,
-        5780
-       ],
-       "type": "HEAVY",
-       "grade": "A",
-       "off": false
-      },
-      {
-       "name": "Majestic Plate Set",
-       "set": 47,
-       "parts": [
-        2383,
-        2419,
-        5774,
-        5786
-       ],
-       "type": "HEAVY",
-       "grade": "A",
-       "off": false
-      },
-      {
-       "name": "Armor of Nightmare Set",
-       "set": 46,
-       "parts": [
-        374,
-        2418,
-        5771,
-        5783
-       ],
-       "type": "HEAVY",
-       "grade": "A",
-       "off": false
-      },
-      {
-       "name": "Dark Crystal Heavy Set",
-       "set": 39,
-       "parts": [
-        365,
-        388,
+        2385,
+        2389,
         512,
-        5765,
-        5777
+        5766,
+        5778
        ],
-       "type": "HEAVY",
+       "type": "LIGHT",
+       "grade": "A",
+       "off": false
+      },
+      {
+       "name": "Leather Armor of Nightmare Set",
+       "set": 48,
+       "parts": [
+        2394,
+        2418,
+        5772,
+        5784
+       ],
+       "type": "LIGHT",
+       "grade": "A",
+       "off": false
+      },
+      {
+       "name": "Tallum Leather Set",
+       "set": 42,
+       "parts": [
+        2393,
+        547,
+        5769,
+        5781
+       ],
+       "type": "LIGHT",
+       "grade": "A",
+       "off": false
+      },
+      {
+       "name": "Majestic Leather Set",
+       "set": 49,
+       "parts": [
+        2395,
+        2419,
+        5775,
+        5787
+       ],
+       "type": "LIGHT",
        "grade": "A",
        "off": false
       }
@@ -21676,46 +21653,29 @@
      "weapons": [
       {
        "ids": [
-        8680
-       ],
-       "sa": [
-        "Haste",
-        "Focus",
-        "Health"
-       ]
-      },
-      {
-       "ids": [
-        164
-       ],
-       "sa": [
-        "Health"
-       ]
-      },
-      {
-       "ids": [
-        2504
-       ],
-       "sa": [
-        "Focus"
-       ]
-      },
-      {
-       "ids": [
-        305
-       ],
-       "sa": [
-        "Wide Blow",
-        "Health"
-       ]
-      },
-      {
-       "ids": [
-        8681
+        8682
        ],
        "sa": [
         "Focus",
-        "Health"
+        "Critical Damage"
+       ]
+      },
+      {
+       "ids": [
+        236
+       ],
+       "sa": [
+        "Critical Damage",
+        "Guidance"
+       ]
+      },
+      {
+       "ids": [
+        235
+       ],
+       "sa": [
+        "Focus",
+        "Back Blow"
        ]
       }
      ]
@@ -21734,53 +21694,18 @@
        "type": "LIGHT",
        "grade": "S",
        "off": false
-      },
-      {
-       "name": "Imperial Crusader Set",
-       "set": 56,
-       "parts": [
-        6373,
-        6374,
-        6378,
-        6375,
-        6376
-       ],
-       "type": "HEAVY",
-       "grade": "S",
-       "off": false
       }
      ],
      "weapons": [
       {
        "ids": [
-        6365
+        6367
        ],
        "sa": [
-        "Health"
-       ]
-      },
-      {
-       "ids": [
-        6370
-       ],
-       "sa": [
+        "Critical Damage",
         "Haste",
-        "Health"
+        "HP Drain"
        ]
-      },
-      {
-       "ids": [
-        6369
-       ],
-       "sa": [
-        "Health"
-       ]
-      },
-      {
-       "ids": [
-        6580
-       ],
-       "sa": []
       }
      ]
     }
@@ -21814,14 +21739,15 @@
      "weapons": [
       {
        "ids": [
-        4,
-        1333
+        216,
+        11,
+        10
        ],
        "sa": []
       },
       {
        "ids": [
-        3
+        217
        ],
        "sa": []
       }
@@ -21829,30 +21755,6 @@
     },
     "D": {
      "armor": [
-      {
-       "name": "Brigandine Set",
-       "set": 7,
-       "parts": [
-        352,
-        2378,
-        2411
-       ],
-       "type": "HEAVY",
-       "grade": "D",
-       "off": false
-      },
-      {
-       "name": "Mithril Breastplate Set",
-       "set": 3,
-       "parts": [
-        58,
-        59,
-        47
-       ],
-       "type": "HEAVY",
-       "grade": "D",
-       "off": false
-      },
       {
        "name": "Reinforced Leather Set",
        "set": 4,
@@ -21864,26 +21766,50 @@
        "type": "LIGHT",
        "grade": "D",
        "off": false
+      },
+      {
+       "name": "Manticore Skin Set",
+       "set": 6,
+       "parts": [
+        395,
+        417,
+        2424
+       ],
+       "type": "LIGHT",
+       "grade": "D",
+       "off": false
+      },
+      {
+       "name": "Clan Oath Light Set",
+       "set": 60,
+       "parts": [
+        7854,
+        7850,
+        7855,
+        7856
+       ],
+       "type": "LIGHT",
+       "grade": "D",
+       "off": false
       }
      ],
      "weapons": [
       {
        "ids": [
-        159,
-        297
+        225
        ],
        "sa": []
       },
       {
        "ids": [
-        158,
-        172
+        224,
+        1660
        ],
        "sa": []
       },
       {
        "ids": [
-        294
+        222
        ],
        "sa": []
       }
@@ -21891,31 +21817,34 @@
     }
    },
    "sa": [
-    "Haste",
+    "Critical Damage",
     "Focus",
-    "Health",
-    "Wide Blow"
+    "Haste"
    ],
    "ls": [
     {
-     "name": "Focus",
-     "skill": 3141
+     "name": "Duel Might",
+     "skill": 3134
     },
     {
      "name": "Might",
      "skill": 3132
     },
     {
-     "name": "Duel Might",
-     "skill": 3134
-    },
-    {
-     "name": "Battle Roar",
-     "skill": 3125
-    },
-    {
      "name": "Refresh",
      "skill": 3202
+    },
+    {
+     "name": "Skill Refresh",
+     "skill": 3199
+    },
+    {
+     "name": "Focus",
+     "skill": 3141
+    },
+    {
+     "name": "Agility",
+     "skill": 3139
     }
    ]
   },

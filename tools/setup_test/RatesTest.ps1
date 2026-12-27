@@ -251,6 +251,14 @@ function Test-ParityAsk {
   return (($stepText -match "if \(\(\`$g\.File -eq \`$Ini\) -and \(\`$key -eq 'DeathDropChanceMultiplier'\)\)") -and ($stepText -match "if \(\`$typed\.ContainsKey\('RateXp'\)\) \{ \`$expNow = \`$typed\['RateXp'\] \}") -and ($stepText -match "\`$parityOffer = Get-L2ParityRates \`$expNow") -and ($stepText -match "if \(\`$parityPicked\.ContainsKey\(\`$key\)\) \{"))
 }
 $SummonBuffs = @('4699,7200', '4700,7200', '4702,7200', '4703,7200')
+# User 26.12: songs and dances 10 minutes, the own buffs of a character 2 hours, all the others 20 minutes.
+$OwnBuffs = @(72, 77, 86, 91, 99, 112, 123, 230, 303, 415, 416, 1047)
+function Get-WantedDuration {
+  param([int]$Id)
+  if ($OwnBuffs -contains $Id) { return 7200 }
+  if ((($Id -ge 264) -and ($Id -le 311)) -or ($Id -eq 349) -or (($Id -ge 363) -and ($Id -le 366))) { return 600 }
+  return 1200
+}
 function Test-Durations {
   param($stepText)
   $tree = Get-TextTree $stepText
@@ -259,14 +267,14 @@ function Test-Durations {
   if (-not $now) { return $false }
   $nowItems = @($now.Split(';'))
   $wasList = (Get-WasTable $tree)['SkillDurationList']
-  if (($null -eq $wasList) -or (@($wasList).Count -ne 1)) { return $false }
+  if (($null -eq $wasList) -or (@($wasList).Count -ne 2)) { return $false }
   $wasItems = @(@($wasList)[0].Split(';'))
-  $missing = @($SummonBuffs | Where-Object { $nowItems -notcontains $_ })
+  $missing = @($SummonBuffs | Where-Object { @($wasList)[1].Split(';') -notcontains $_ })
   $notInWas = @($SummonBuffs | Where-Object { $wasItems -notcontains $_ })
-  $wellFormed = -not ($nowItems | Where-Object { $_ -notmatch '^\d+,7200$' })
+  $wellFormed = -not ($nowItems | Where-Object { ($_ -notmatch '^(\d+),(\d+)$') -or ([int]$Matches[2] -ne (Get-WantedDuration $Matches[1])) })
   $unique = (@($nowItems | Sort-Object -Unique).Count -eq $nowItems.Count)
-  $earlierKept = ((@($wasItems + $SummonBuffs) -join ';') -ceq $now)
-  $shown = ($stepText -match "'SkillDurationList' \`$durations -Must -Show '$($nowItems.Count) buffs, songs and dances x 7200 s' -Was \`$rulesWas\['SkillDurationList'\]")
+  $earlierKept = (((@($wasItems + $SummonBuffs) -join ';') -ceq @($wasList)[1]) -and ((@($wasList)[1] -replace ',7200', '') -ceq ($now -replace ',\d+', '')))
+  $shown = ($stepText -match "'SkillDurationList' \`$durations -Must -Show '$($nowItems.Count) buffs: 20 min, songs and dances 10 min, own buffs 2 hours' -Was \`$rulesWas\['SkillDurationList'\]")
   return (($nowItems.Count -eq 129) -and ($wasItems.Count -eq 125) -and ($missing.Count -eq 0) -and ($notInWas.Count -eq 4) -and $wellFormed -and $unique -and $earlierKept -and $shown)
 }
 function Test-Fees {
@@ -379,8 +387,8 @@ try {
   Check '10: the loop writes the parity of the server''s own RateXp (the server and the lab backup)' (Test-ParityLoop $text10)
   Check 'spoil caught (the loop writes the table value, not the parity of the server)' (Test-TextSpoil 'Test-ParityLoop' $text10 '{ $ruleValue = $parityNow[$k] }' '{ $ruleValue = $rates[$k] }')
   Check 'spoil caught (the lab backup gets the table value)' (Test-TextSpoil 'Test-ParityLoop' $text10 '$labNew = Set-L2IniValue $labText $k $ruleValue' '$labNew = Set-L2IniValue $labText $k $rates[$k]')
-  Check '10: SkillDurationList - 129 buffs with 4699 / 4700 / 4702 / 4703 x 7200, the earlier 125 in $rulesWas, -Show 129' (Test-Durations $text10)
-  Check 'spoil caught (4703 missing)' (Test-TextSpoil 'Test-Durations' $text10 ';4703,7200' '')
+  Check '10: SkillDurationList - 129 buffs with 4699 / 4700 / 4702 / 4703 of 20 / 10 / 120 min, the earlier 125 and 129 x 7200 in $rulesWas, -Show 129' (Test-Durations $text10)
+  Check 'spoil caught (4703 missing)' (Test-TextSpoil 'Test-Durations' $text10 ';4703,1200' '')
   Check 'spoil caught (-Show still 125)' (Test-TextSpoil 'Test-Durations' $text10 "-Show '129 buffs" "-Show '125 buffs")
   Check 'spoil caught (no earlier list in $rulesWas)' (Test-TextSpoil 'Test-Durations' $text10 "`$rulesWas['SkillDurationList'] = @(" "`$rulesWasOld = @(")
   Check '10: profession prices half (250 000 / 500 000 000, bots 250 000 / 25 000 000), the earlier ones in $rulesWas' (Test-Fees $text10)

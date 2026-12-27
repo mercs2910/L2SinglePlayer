@@ -341,7 +341,7 @@ final class AiCrew
 				}
 				else
 				{
-					AiCrewPack.choose(owner, AiCrewPack.find(AiCrewPack.Kind.valueOf(order.what()), order.number() != 0 ? order.number() : own ? crew(owner).size() + 1 : 0));
+					AiCrewPack.ask(owner, AiCrewPack.find(AiCrewPack.Kind.valueOf(order.what()), order.number() != 0 ? order.number() : own ? crew(owner).size() + 1 : 0));
 				}
 			}
 			case AUTO_ON -> AiCrewFight.auto(owner, true, who);
@@ -622,6 +622,11 @@ final class AiCrew
 			return;
 		}
 		final String[] a = command.split(" ");
+		if (a[0].equals("drop"))
+		{
+			AiBattleSet.drop(owner, Integer.parseInt(a[1])); // Alt and a click on a buff in the client.
+			return;
+		}
 		if (crew(owner).isEmpty() && !a[0].startsWith("squad") && !a[0].equals("recruit"))
 		{
 			AiCrewPack.window(owner); // Nobody to order yet: first the pack.
@@ -693,9 +698,13 @@ final class AiCrew
 			}
 			case "squad" ->
 			{
-				if (a.length > 1)
+				if (a.length > 2)
 				{
-					AiCrewPack.choose(owner, AiCrewPack.Pack.valueOf(a[1]));
+					AiCrewPack.choose(owner, AiCrewPack.Pack.valueOf(a[1]), a[2]);
+				}
+				else if (a.length > 1)
+				{
+					AiCrewPack.ask(owner, AiCrewPack.Pack.valueOf(a[1]));
 				}
 				else
 				{
@@ -754,6 +763,12 @@ final class AiCrew
 		{
 			return;
 		}
+		show(owner, title, body);
+	}
+
+	/** Also over the desk: it has no such question of its own. */
+	static void show(Player owner, String title, String body)
+	{
 		final NpcHtmlMessage html = new NpcHtmlMessage("<html><title>" + title + "</title><body>" + body + "</body></html>");
 		AiDebugLog.log("-", "CREW", owner.getName() + " window '" + title + "', " + body.length() + " chars");
 		owner.sendPacket(html);

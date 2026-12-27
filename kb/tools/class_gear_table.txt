@@ -544,21 +544,21 @@
 ==================================================
 30. BOUNTY HUNTER / FORTUNE SEEKER
 ==================================================
-(Мастерит только дробящее и копья — мечей и кинжалов в пассивках нет!)
+(Кинджал і легка броня, як на MW: Dagger Mastery з 20 рівня, вміння - tools/spoiler/README.md)
 Броня:
-- D: Brigandine Set -> Mithril Breastplate Set -> Reinforced Leather Set
-- C: Full Plate Set -> Plated Leather Set -> Composite Armor Set
-- B: Doom Plate Set -> Blue Wolf Heavy Set -> Leather Armor of Doom Set -> Zubei's Plate Set
-- A: Tallum Plate Set -> Majestic Plate Set -> Armor of Nightmare Set -> Dark Crystal Heavy Set
-- S: Draconic Leather Set (макс. ДПС на фарме) -> Imperial Crusader Set (танковка/PvP)
+- D: Reinforced Leather Set -> Manticore Skin Set -> Clan Oath Light Set
+- C: Plated Leather Set -> Theca Leather Set -> Mithril Light Set
+- B: Leather Armor of Doom Set -> Zubei's Light Set -> Avadon Light Set -> Blue Wolf Light Set
+- A: Dark Crystal Leather Set -> Leather Armor of Nightmare Set -> Tallum Leather Set -> Majestic Leather Set
+- S: Draconic Leather Set
 Оружие:
-- D: Bonebreaker / Glaive -> Tarbar / Heavy Bone Club -> War Pick
-- C: Yaksa Mace [Health] -> War Axe [Haste] -> Orcish Poleaxe [Wide Blow] -> Dwarven Hammer [Health] -> Big Hammer [Haste]
-- B: Art of Battle Axe [Haste/Health] -> Deadman's Glory [Haste/Health] -> Lance [Towering Blow] -> Star Buster [Haste/Health]
-- A: Barakiel's Axe [Haste/Focus/Health] -> Elysian [Health] -> Meteor Shower [Focus] -> Tallum Glaive [Wide Blow/Health] -> Behemoth's Tuning Fork [Focus/Health]
-- S: Basalt Battlehammer [Health] -> Saint Spear [Haste/Health] -> Dragon Hunter Axe [Health] (плюс Tallum Blade*Dark Legion's Edge на кач)
-Лучший СА: Haste / Focus (кач) -> Health (танк/PvP) -> Wide Blow (A пика) / Haste (S пика)
-Лучший LS: Item Skill: Focus (Active/Passive) -> Item Skill: Might / Duel Might (Active/Passive) -> Item Skill: Battle Roar (Active) -> Item Skill: Refresh (Active)
+- D: Mithril Dagger -> Maingauche / Cursed Maingauche -> Poniard Dagger
+- C: Crystal Dagger [Critical Damage] -> Dark Screamer [Focus] -> Grace Dagger [Focus] -> Stiletto [Critical Bleed]
+- B: Demon's Dagger [Critical Damage] -> Kris [Focus/Back Blow/Evasion]
+- A: Naga Storm [Focus/Critical Damage] -> Soul Separator [Critical Damage/Guidance] -> Bloody Orchid [Focus/Back Blow]
+- S: Angel Slayer [Critical Damage/Haste/HP Drain]
+Лучший СА: Critical Damage -> Focus -> Haste
+Лучший LS: Item Skill: Duel Might (Active/Passive) -> Item Skill: Might (Active/Passive) -> Item Skill: Refresh / Skill Refresh (Active) -> Item Skill: Focus (Active/Passive) -> Item Skill: Agility (Active/Passive)
 
 ==================================================
 31. WARSMITH / MAESTRO
@@ -693,7 +693,12 @@
   Оружие D: Ghost Staff -> Atuba Hammer -> Bonebreaker (мили-кач)
 
 40. DWARVEN FIGHTER / SCAVENGER / ARTISAN
-- Scavenger & Artisan (1-е профы под Спойлера / Крафтера):
+- Scavenger (1-я профа под Спойлера):
+  Броня NG: Bronze Set -> Hard Leather Set
+  Броня D: Reinforced Leather Set -> Manticore Skin Set -> Clan Oath Light Set
+  Оружие NG: Dirk / Bone Dagger / Dagger -> Shining Knife
+  Оружие D: Mithril Dagger -> Maingauche / Cursed Maingauche -> Poniard Dagger
+- Artisan (1-я профа под Крафтера):
   Броня NG: Bronze Set -> Hard Leather Set
   Броня D: Brigandine Set (+ Brigandine Shield) -> Mithril Breastplate Set -> Reinforced Leather Set
   Оружие NG: Club / Brandish -> Broad Sword

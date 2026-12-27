@@ -125,6 +125,22 @@ public class CrewTest
 		{
 			check("people of " + p, true, p.people.contains(p.lead) && (p.people.stream().distinct().count() == p.people.size()) && p.people.stream().allMatch(n -> !AiCrewPack.job(n).isEmpty() && AiCompanion.crew(n) && AiBot.isValidName(n)));
 		}
+		for (AiCrewPack.Pack p : AiCrewPack.Pack.values())
+		{
+			check("places of " + p, p.size() >= 5, p.spare != null);
+			// The rhythms are the same: a second bard brings nothing but his own weak blow.
+			check("one bard in " + p, true, p.places().stream().map(AiCrewPack::calling).filter(c -> (c == 21) || (c == 34)).count() <= 1);
+			check("one tank in " + p, true, p.places().stream().filter(n -> AiCrewTactics.part(AiCrewPack.calling(n)) == AiCrewTactics.Part.TANK).count() <= 1);
+			if (p.spare != null)
+			{
+				check("spare of " + p, true, !p.people.contains(p.spare) && (p.places().size() == p.size()) && !AiCrewPack.job(p.spare).isEmpty());
+				check("as before with the spare's place, " + p, p.people, p.without(p.spare));
+				p.places().forEach(n -> check(n + "'s place in " + p, true, (p.without(n).size() == p.people.size()) && !p.without(n).contains(n) && !AiCrewTactics.plain(facts(0, 25, p.without(n).toArray(new String[0])), p).lead().isEmpty()));
+				check("the places fit " + p, true, AiCrewPack.places(p, 0).length() < 4000);
+			}
+		}
+		check("the captain is an archer", "[Magnus, Selena, Kael, Tilda, Claire, Auriel, Stepan, Felicia]", AiCrewPack.Pack.ARCHERS.without("Robin"));
+		check("suits", "true true true false false", AiCrewPack.suits(0, 9) + " " + AiCrewPack.suits(7, 9) + " " + AiCrewPack.suits(92, 9) + " " + AiCrewPack.suits(8, 9) + " " + AiCrewPack.suits(10, 9));
 		for (AiCrewPack.Member m : AiCrewPack.bench())
 		{
 			check(m.name() + " has a label in the constructor", false, AiCrewBuild.label(m.name()).isEmpty());
@@ -262,7 +278,7 @@ public class CrewTest
 			check("lead of " + p, p.lead, AiCrewTactics.plain(facts(0, 25, p.people.toArray(new String[0])), p).lead());
 		}
 		check("archers", "Magnus FRONT NORMAL 0", brief(AiCrewTactics.plain(facts(0, 25, "Magnus", "Robin", "Selena", "Kael", "Auriel", "Stepan"), AiCrewPack.Pack.ARCHERS7)));
-		check("crowd farm", "Magnus CROWD NORMAL 0", brief(AiCrewTactics.plain(facts(0, 25, "Magnus", "Leon", "Urgash", "Tilda", "Auriel", "Stepan"), AiCrewPack.Pack.AOE7)));
+		check("crowd farm", "Ilmar CROWD NORMAL 0", brief(AiCrewTactics.plain(facts(0, 25, "Ilmar", "Leon", "Urgash", "Tilda", "Auriel", "Stepan"), AiCrewPack.Pack.AOE7)));
 		check("no healer", "Urgash TOGETHER CAREFUL -2", brief(AiCrewTactics.plain(facts(0, 25, "Urgash", "Claire", "Annie"), null)));
 		final List<AiCrewTactics.Fact> pack = facts(0, 25);
 		pack.addAll(List.of(wolf("Torak", 25), wolf("Annie", 25), wolf("Claire", 25), wolf("Stepan", 25)));

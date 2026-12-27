@@ -60,7 +60,7 @@ ROLES = {
     'FIST': dict(weapons=['FIST'], stat='patk', armor='LIGHT', shield=False, sets={
         'NONE': [], 'D': ['Reinforced Leather Shirt', 'Manticore Skin Shirt'], 'C': ['Plated Leather', 'Theca Leather Armor'],
         'B': ['Leather Armor of Doom', 'Zubei\'s Leather Shirt'], 'A': ['Dark Crystal Leather Armor', 'Majestic Leather Armor'], 'S': ['Draconic Leather Armor']}),
-    'DWARF_LIGHT': dict(weapons=['BLUNT1H', 'SWORD1H', 'DAGGER'], stat='patk', armor='LIGHT', shield=False, sets={
+    'DWARF_LIGHT': dict(weapons=['DAGGER', 'BLUNT1H', 'SWORD1H'], stat='patk', armor='LIGHT', shield=False, sets={
         'NONE': [], 'D': ['Reinforced Leather Shirt', 'Manticore Skin Shirt'], 'C': ['Plated Leather', 'Theca Leather Armor'],
         'B': ['Leather Armor of Doom', 'Zubei\'s Leather Shirt'], 'A': ['Dark Crystal Leather Armor', 'Tallum Leather Armor'], 'S': ['Draconic Leather Armor']}),
     'DWARF_HEAVY': dict(weapons=['BLUNT1H', 'SWORD1H'], stat='patk', armor='HEAVY', shield=True, sets={

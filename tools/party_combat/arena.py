@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SERVER = ROOT / 'server'
 JDK = ROOT / 'tools/jdk-27/bin'
+SPOILER = {'checks': 'SpoilerChecks', 'fight': 'SpoilerArena'}
 
 
 def free_port():
@@ -104,16 +105,26 @@ def run(args, work):
         sp.run(sql, input=schema + b'\n'.join(p.read_bytes() for p in tables), check=True)
         prepare(game, port, password)
         if args.source_buffs:
-            for relative in ('skills/custom/combined_buffs.xml', 'players/skillTrees/CombinedBuffs.xml'):
+            for relative in ('skills/custom/combined_buffs.xml', 'players/skillTrees/CombinedBuffs.xml',
+                             'skills/custom/spoiler.xml', 'players/skillTrees/Spoiler.xml',
+                             'players/skillTrees/1stClass/Scavenger.xml', 'players/skillTrees/2ndClass/BountyHunter.xml',
+                             'skills/custom/smith.xml', 'players/skillTrees/Smith.xml', 'npcs/custom/Golems.xml',
+                             'players/skillTrees/2ndClass/Warsmith.xml', 'players/skillTrees/3rdClass/Maestro.xml'):
                 dest = game / 'data/stats' / relative
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / 'src/datapack/stats' / relative, dest)
+            for name in ('class_combat.json', 'class_gear.json', 'class_tactics.json'):
+                shutil.copyfile(ROOT / 'kb' / name, game / 'data/aibots/kb' / name)
         jars = [str(Path(path).resolve()) for path in args.classpath]
         jars.append(str(SERVER / 'libs/*'))
         classpath = os.pathsep.join(jars)
         checks = [HERE / 'CombatChecks.java'] if args.contracts else []
-        if args.combined:
+        if args.combined or args.smith or args.spoiler == 'checks':
             checks.extend(sorted((HERE.parent / 'combined_buffs').glob('*Checks.java')))
+        if args.spoiler:
+            checks.append(HERE.parent / 'spoiler' / f'{SPOILER[args.spoiler]}.java')
+        if args.smith:
+            checks.extend((HERE.parent / 'spoiler/SpoilerChecks.java', HERE.parent / 'smith/SmithChecks.java'))
         sp.run([JDK / 'javac', '-g', '-proc:none', '-encoding', 'UTF-8', '-cp', classpath,
                 '-d', work / 'classes', HERE / 'CombatArena.java', *checks], check=True)
         env = {k: v for k, v in os.environ.items() if k in ('PATH', 'USER', 'LANG', 'TMPDIR', 'LC_ALL')}
@@ -137,7 +148,7 @@ def run(args, work):
                          '-Dorg.slf4j.simpleLogger.log.com.zaxxer.hikari=warn', f'-Duser.home={work}',
                          f'-Dl2.mac.home={work}', f'-Dl2.mac.claude={work}/disabled', f'-Dl2.mac.codex={work}/disabled',
                          '-cp', str(work / 'classes') + os.pathsep + classpath,
-                         'org.l2jmobius.gameserver.aibots.' + ('CombinedChecks' if args.combined else 'CombatArena'),
+                         'org.l2jmobius.gameserver.aibots.' + ('CombinedChecks' if args.combined else 'SmithChecks' if args.smith else SPOILER.get(args.spoiler, 'CombatArena')),
                          *args.scenario],
                         cwd=game, env=env, timeout=args.timeout)
         if args.logs:
@@ -158,9 +169,11 @@ if __name__ == '__main__':
     parser.add_argument('--classpath', action='append', default=[], help='override jar or directory, first wins')
     parser.add_argument('--logs')
     parser.add_argument('--strict', action='store_true', help='require a clear, no deaths, shared control cap and 90 percent focus')
-    parser.add_argument('--source-buffs', action='store_true', help='test new buff XML in the disposable copy before installation')
+    parser.add_argument('--source-buffs', action='store_true', help='test new buff XML and combat profiles in the disposable copy before installation')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--combined', action='store_true', help='check skill books, shortcuts, buffs, rhythms and tanks with real characters')
+    mode.add_argument('--spoiler', choices=SPOILER, help='check the skills of the spoiler, or measure one in a party of nine at 61 and 78')
+    mode.add_argument('--smith', action='store_true', help='check the skills of the smith and his golem')
     mode.add_argument('--parallel', action='store_true', help='three real parties simultaneously in the same world')
     mode.add_argument('--contracts', action='store_true', help='check callbacks, crew handover and a real summon on Cruma 1')
     mode.add_argument('--jev', action='store_true', help='opt in to up to five paid decisions for synthetic fights')

@@ -44,7 +44,7 @@ final class AiBattleSkills
 		if (p.isInParty() && AiGroup.isTank(p)) portion = .32;
 		else if (p.isInParty() && AiBattleLine.bard(p)) portion = Math.max(.1, AiBattleThrift.songs(p) / p.getMaxMp());
 		if (tactic == Tactic.CONSERVE) portion += .12;
-		int emergency = 0;
+		int emergency = AiSpoiler.reserve(p);
 		for (int id : AiTacticsPlan.plan(p).heals)
 		{
 			var heal = p.getKnownSkill(id);
@@ -275,7 +275,7 @@ final class AiBattleSkills
 		boolean conserve = stance == Tactic.CONSERVE || p.getCurrentMpPercent() < 32;
 		if (AiGroup.isSupport(p) && (battle.view.danger() || battle.view.lowest() < 73)) return null;
 		double available = p.getCurrentMp() - reserve(p, stance);
-		if (available < 1 && !AiGroup.isSupport(p) && !(p.isInParty() && (AiGroup.isTank(p) || AiBattleLine.bard(p))) && (battle.view.threats().size() <= 1)) available = p.getCurrentMp();
+		if (available < 1 && !AiGroup.isSupport(p) && !AiSpoiler.is(p) && !(p.isInParty() && (AiGroup.isTank(p) || AiBattleLine.bard(p))) && (battle.view.threats().size() <= 1)) available = p.getCurrentMp();
 		Skill best = null;
 		double bestValue = 0;
 		var profile = AiTactics.profile(p);

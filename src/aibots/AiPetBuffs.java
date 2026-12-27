@@ -32,8 +32,8 @@ import org.l2jmobius.gameserver.util.StatSet;
  * - dismiss the fighter (the conditions of the action 52) - call the buffer - wait for it - its Buff1 / Buff2 on the owner (a PARTY skill:
  * the owner and his party within 1000) - wait for the effect (at most {@value #MAX_TRIES} casts, reuse 8 s) - dismiss the buffer. The
  * fighter comes back by AiPet#summon in the field (in town nobody is called).</li>
- * <li><b>Own visit</b>: the buff of the pair most of the receivers within 1000 want, when one of them lacks it or has less than 10 min
- * of it, not more often than once in 30 min.</li>
+ * <li><b>Own visit</b>: the buff of the pair most of the receivers within 1000 want, when one of them lacks it or has less than 2 min
+ * of it, not more often than once in 15 min.</li>
  * <li><b>Sale</b>: AiBuffs offers the buff of the template ({@link #offered}) and its deal steps the swap ({@link #deal}).</li>
  * </ul>
  */
@@ -52,9 +52,9 @@ final class AiPetBuffs
 	/** The affect range of the four buffs (PARTY, affectRange 1000). */
 	static final int RANGE = 1000;
 	/** Own visit: a receiver with less than this left (s) or without the buff wants it. */
-	static final int LEFT_MIN_S = 10 * 60;
+	static final int LEFT_MIN_S = 2 * 60; // Close to the end, when the songs run out too: a servitor called later would miss them.
 	/** Own visit: not more often than this per bot. */
-	static final long VISIT_GAP_MS = 30 * 60_000L;
+	static final long VISIT_GAP_MS = 15 * 60_000L; // The buff lasts 20 min (SkillDurationList): a longer gap leaves the party without it.
 	/** Local 24.12: an own visit broken by a fight is tried again after this. */
 	static final long RETRY_MS = 2 * 60_000L;
 	/** Own visit: the receivers are looked at this often (not every tick of the pet). */
@@ -215,8 +215,8 @@ final class AiPetBuffs
 	}
 
 	/**
-	 * The buff of the pair for these receivers (the summoner and his party within {@value #RANGE}): Feline Queen - archers and daggers
-	 * most - Blessing of Queen (critical), other fighters - Gift of Queen (P. Atk, accuracy), no fighter at all - nothing (both are physical);
+	 * The buff of the pair for these receivers (the summoner and his party within {@value #RANGE}): Feline Queen - Blessing of Queen
+	 * (critical, worth more than the 6-10% P. Atk of the Gift; the two replace each other), no fighter at all - nothing;
 	 * Unicorn Seraphim - Blessing of Seraphim (MP regeneration), on a raid / siege with the nukers at least as many as the other mystics -
 	 * Gift of Seraphim (magic reuse).
 	 * @return the skill id or 0
@@ -225,24 +225,7 @@ final class AiPetBuffs
 	{
 		if (bufferSkillId == FELINE_QUEEN)
 		{
-			int sharp = 0;
-			int other = 0;
-			for (AiBuffs.Profile pr : receivers)
-			{
-				if ((pr == AiBuffs.ARCHER) || (pr == AiBuffs.DAGGER))
-				{
-					sharp++;
-				}
-				else if (!pr.mage())
-				{
-					other++;
-				}
-			}
-			if ((sharp + other) == 0)
-			{
-				return 0;
-			}
-			return sharp > other ? BLESSING_OF_QUEEN : GIFT_OF_QUEEN;
+			return receivers.stream().allMatch(AiBuffs.Profile::mage) ? 0 : BLESSING_OF_QUEEN;
 		}
 		if (bufferSkillId == UNICORN_SERAPHIM)
 		{
@@ -720,9 +703,7 @@ final class AiPetBuffs
 		{
 			profiles.add(AiBuffs.profileOf(m));
 		}
-		final int best = choose(buffer.getId(), profiles, AiSiege.busy(_bot) || AiRaid.busy(_bot));
-		// The captain's crew takes its summoner for the critical hits (the pair is exclusive, one buff at a time).
-		final int id = (best == GIFT_OF_QUEEN) && AiCompanion.serving(_bot) ? BLESSING_OF_QUEEN : best;
+		final int id = choose(buffer.getId(), profiles, AiSiege.busy(_bot) || AiRaid.busy(_bot));
 		final Skill k = id == 0 ? null : templateBuff(buffer, id);
 		if (k == null)
 		{

@@ -81,6 +81,8 @@ final class AiPet
 	static final double CRYSTAL_D_PER_HOUR = 85;
 	static final double CRYSTAL_C_PER_HOUR = 40;
 	static final double CRYSTAL_OTHER_PER_HOUR = 10;
+	/** The golem of a smith: 20 for a call and 10 every 4 min of its 20 (kb/tools/smith.py). */
+	static final double ORE_PER_HOUR = 180;
 	static final double PET_SOULSHOTS_PER_HOUR = 1_000;
 	static final double PET_SPIRITSHOTS_PER_HOUR = 400;
 	/** HP share of the pet below which it is healed in a fight / out of it. */
@@ -432,7 +434,11 @@ final class AiPet
 				i.upkeepItem()
 			})
 			{
-				if (isPetCrystal(id))
+				if (id == AiBrain.SPIRIT_ORE)
+				{
+					out.put(id, new AiSupply.Use(AiSupply.Group.PET, ORE_PER_HOUR));
+				}
+				else if (isPetCrystal(id))
 				{
 					out.merge(id, new AiSupply.Use(AiSupply.Group.PET, id == CRYSTAL_D ? CRYSTAL_D_PER_HOUR : id == CRYSTAL_C ? CRYSTAL_C_PER_HOUR : CRYSTAL_OTHER_PER_HOUR), (a, b) -> a);
 				}
@@ -491,7 +497,7 @@ final class AiPet
 		if (alive && (me.calculateDistance3D(pet) <= 900))
 		{
 			final boolean pressed = pet.isInCombat() || me.isInCombat() || fighting;
-			if ((pet.getCurrentHp() < (pet.getMaxHp() * (pressed ? HEAL_FIGHT : HEAL_CALM))) && cast(me, pet, best(me, AiPet::isHeal), "heal"))
+			if ((pet.getCurrentHp() < (pet.getMaxHp() * (pressed ? HEAL_FIGHT : HEAL_CALM))) && cast(me, pet, best(me, s -> isHeal(s) && (!pressed || (s.getId() != AiSmithData.REPAIR))), "heal"))
 			{
 				return true;
 			}

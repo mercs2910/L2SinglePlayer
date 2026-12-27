@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.l2jmobius.gameserver.aibots.AiBattleRules.Tactic;
 import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
 import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.geoengine.GeoEngine;
 import org.l2jmobius.gameserver.mechanics.skill.Skill;
@@ -17,18 +18,10 @@ final class AiBattleThrift
 {
 	/** The tank gets this long to collect a new monster before the casters root it. */
 	private static final long TANK_FIRST_MS = 2500;
-	private static final long DUET_MS = 12_000;
 
-	private record Turn(int count, long at) {}
-	private static final Map<Player, Turn> TURNS = new ConcurrentHashMap<>();
 	private static final int HEX = 122;
 
 	private AiBattleThrift() {}
-
-	static void forget(Player p)
-	{
-		TURNS.remove(p);
-	}
 
 	/** The owner's rule: against ordinary monsters an archer only keeps his self buffs and shoots. Skills are for PvP. */
 	static boolean arrowsOnly(Player p)
@@ -131,11 +124,16 @@ final class AiBattleThrift
 		return false;
 	}
 
-	/** The front holds everything and nobody is hurt: the bards may renew a song without leaving the hunt. */
+	/**
+	 * The front holds everything and nobody is hurt: the bards may renew a song without leaving the hunt. When the core of the rhythms is
+	 * over, it is enough that nobody is badly hurt: blows do not break a rhythm, and without them the party hits half as hard.
+	 */
 	static boolean calm(Player p)
 	{
 		var battle = AiBattle.current(p);
-		if (battle == null || !battle.live() || battle.view.lowest() < 70) return false;
+		if (battle == null || !battle.live()) return false;
+		if (battle.view.lowest() >= 55 && AiRhythms.due(p)) return true;
+		if (battle.view.lowest() < 70) return false;
 		for (Monster m : battle.view.threats())
 			if (!AiBattleSkills.held(m) && !(AiBot.victimOf(m) instanceof Player v && solid(v))) return false;
 		return true;
@@ -208,31 +206,80 @@ final class AiBattleThrift
 			hp, mp, urgent(battle.view, m));
 	}
 
-	/**
-	 * Every active song or dance makes the performer's next one 50% dearer. The Swordsinger and the Bladedancer go in rounds,
-	 * one each at the same time, so neither pays for the whole set of the other.
-	 */
+	// Every active song or dance makes the performer's next one 50% dearer. The Swordsinger and the Bladedancer therefore take turns: a song,
+	// a dance, a song, a dance. The Swordsinger has one more to perform and starts, so neither pays for the whole set of the other.
+
+	/** Without a song or a dance for so long the round is over and the counting starts again. */
+	private static final long DUET_MS = 30_000;
+	/** A partner that cannot perform now (a fight, a silence) does not hold the other one longer than this. */
+	private static final long PATIENCE_MS = 10_000;
+
+	private record Turn(int count, long at) {}
+	private static final Map<Player, Turn> TURNS = new ConcurrentHashMap<>();
+	private static final Map<Player, Long> WAITING = new ConcurrentHashMap<>(), PET = new ConcurrentHashMap<>();
+	/** The Queen comes, blesses and goes, then the fighting servitor is called: under a minute. */
+	private static final long PET_MS = 90_000;
+
+	static void forget(Player p)
+	{
+		TURNS.remove(p);
+		WAITING.remove(p);
+		PET.remove(p);
+	}
+
+	/** @return the song or the dance starts now and is counted */
 	static boolean turn(Player me, Skill s, long now)
 	{
 		if (me.getCurrentMp() < me.getStat().getMpConsume(s) + s.getMpInitialConsume()) return false;
-		int mine = count(me, now);
-		if (me.isInParty())
+		if (me.getEffectList().getDanceCount() == 0 && AiBattleSet.petComing(me))
 		{
-			for (Player other : me.getParty().getMembers())
-			{
-				if (other == me || !AiBattleLine.bard(other) || other.getPlayerClass() == me.getPlayerClass() || other.isAlikeDead()
-					|| !AiBotManager.getInstance().isBot(other) || other.calculateDistance3D(me) > 900 || count(other, now) >= mine) continue;
-				var next = AiBuffs.nextPartyBuff(other, false);
-				if (next != null && next.skill().isDance() && other.getCurrentMp() >= other.getStat().getMpConsume(next.skill())) return false;
-			}
+			if (now - PET.computeIfAbsent(me, p -> now) < PET_MS) return false;
 		}
+		else PET.remove(me);
+		int mine = count(me, now);
+		if (partnerFirst(me, mine, now))
+		{
+			if (now - WAITING.computeIfAbsent(me, p -> now) < PATIENCE_MS) return false;
+		}
+		WAITING.remove(me);
 		TURNS.put(me, new Turn(mine + 1, now));
 		return true;
 	}
 
-	private static int count(Player p, long now)
+	/** The singer goes first at an equal count. */
+	static boolean waits(boolean singer, int mine, int partner)
+	{
+		return singer ? partner < mine : partner <= mine;
+	}
+
+	private static boolean partnerFirst(Player me, int mine, long now)
+	{
+		if (!me.isInParty()) return false;
+		for (Player other : me.getParty().getMembers())
+		{
+			if (other == me || !AiBattleLine.bard(other) || singer(other) == singer(me) || other.isAlikeDead()
+				|| !AiBotManager.getInstance().isBot(other) || other.calculateDistance3D(me) > 900) continue;
+			if (other.isCastingNow() && now - at(other) < PATIENCE_MS) return true;
+			if (!waits(singer(me), mine, count(other, now))) continue;
+			var next = AiBuffs.nextPartyBuff(other, false);
+			if (next != null && next.skill().isDance() && other.getCurrentMp() >= other.getStat().getMpConsume(next.skill())) return true;
+		}
+		return false;
+	}
+
+	private static boolean singer(Player p)
+	{
+		return p.getPlayerClass() == PlayerClass.SWORDSINGER || p.getPlayerClass() == PlayerClass.SWORD_MUSE;
+	}
+
+	private static long at(Player p)
 	{
 		Turn t = TURNS.get(p);
-		return t == null || now - t.at > DUET_MS ? 0 : t.count;
+		return t == null ? 0 : t.at;
+	}
+
+	private static int count(Player p, long now)
+	{
+		return now - at(p) > DUET_MS ? 0 : TURNS.get(p).count;
 	}
 }
