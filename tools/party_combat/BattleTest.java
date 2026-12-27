@@ -100,12 +100,13 @@ public final class BattleTest
 		check(!AiBattleKit.sensible(317, id -> true, false, true) && AiBattleKit.sensible(421, id -> true, false, true) && AiBattleKit.sensible(317, id -> true, false, false),
 			"the spear of a crowd pack hits the crowd");
 		check(AiBattleKit.sensible(282, id -> id != 425, false, false) && !AiBattleKit.sensible(76, id -> id != 425, false, false), "one totem at a time");
-		var offer = new AiBattleKit.Offer(AiBattleSet.Role.ARCHER, java.util.List.of(AiBuffs.Slot.HASTE, AiBuffs.Slot.DEATH_WHISPER, AiBuffs.Slot.VICTORY, AiBuffs.Slot.FOCUS,
-			AiBuffs.Slot.GUIDANCE, AiBuffs.Slot.BLESSED_BODY), java.util.Map.of(77, "Attack Aura", 99, "Rapid Shot", 297, "Duelist Spirit"), java.util.Set.of(77, 343),
+		var offer = new AiBattleKit.Offer(AiBattleSet.Role.ARCHER, java.util.List.of(AiBuffs.Slot.HASTE, AiBuffs.Slot.DEATH_WHISPER, AiBuffs.Slot.VICTORY, AiBuffs.Slot.BERSERKER,
+			AiBuffs.Slot.P_ATK, AiBuffs.Slot.FOCUS, AiBuffs.Slot.GUIDANCE, AiBuffs.Slot.BLESSED_BODY), java.util.Map.of(77, "Attack Aura", 99, "Rapid Shot", 297, "Duelist Spirit"), java.util.Set.of(77, 343),
 			java.util.Map.of(19, "Double Shot", 343, "Lethal Shot"));
 		var kit = AiBattleKit.clean("9:60", AiData.parseJson("{\"must\":[\"GUIDANCE\",\"BLESSED_BODY\",\"HASTE\",\"EMPOWER\"],\"own\":[99,5],\"attack\":[],\"tactic\":\"тест\"}"), offer);
-		check(kit.must().equals(java.util.List.of(AiBuffs.Slot.HASTE, AiBuffs.Slot.DEATH_WHISPER, AiBuffs.Slot.VICTORY, AiBuffs.Slot.GUIDANCE, AiBuffs.Slot.BLESSED_BODY, AiBuffs.Slot.FOCUS)),
-			"the model orders the list and adds to it, the needed ones stay");
+		check(kit.must().equals(java.util.List.of(AiBuffs.Slot.HASTE, AiBuffs.Slot.DEATH_WHISPER, AiBuffs.Slot.VICTORY, AiBuffs.Slot.BERSERKER, AiBuffs.Slot.P_ATK,
+			AiBuffs.Slot.GUIDANCE, AiBuffs.Slot.BLESSED_BODY, AiBuffs.Slot.FOCUS)),
+			"the best buffs keep their places, the model orders the rest and adds to it");
 		check(kit.off().equals(java.util.Set.of(297, 19)), "it drops the outdated, never the needed");
 		check(AiBattleKit.clean("9:60", AiData.parseJson("{\"must\":[]}"), offer) == null, "an empty answer changes nothing");
 		check(AiBattleKit.parse(AiData.parseJson(AiBattleKit.json(java.util.Map.of("Selena", kit)))).equals(java.util.Map.of("Selena", kit)), "the lists survive a restart");

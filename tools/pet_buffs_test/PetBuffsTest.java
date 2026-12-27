@@ -115,9 +115,7 @@ public class PetBuffsTest
 		check(AiPet.typeOf(true, false) == AiPet.Type.BUFFER, "14435 Unicorn Seraphim (parameter Buff1 = 4702) - BUFFER");
 		check(AiPet.typeOf(true, true) == AiPet.Type.BUFFER, "Buff1 wins over a magic damage skill (Cure of Queen is no damage, but anyway)");
 		check(AiPet.typeOf(false, false) == AiPet.Type.FIGHTER, "14836 Feline King (Slash / Spin Slash physical, Hold of King magic but no damage) - FIGHTER");
-		check(AiPet.typeOf(false, true) == AiPet.Type.MAGE, "14837 Magnus the Unicorn (Tidal Wave 5139: isMagic 1, MagicalDamage) - MAGE by the rule of magicPet");
-		check(AiPet.typeOf(false, true) == AiPet.Type.MAGE, "14838 Spectral Lord (Corpse Kaboom 5142: isMagic 1, MagicalDamage) - MAGE by the rule of magicPet");
-		check(AiPet.typeOf(false, true) == AiPet.Type.MAGE, "Merrow the Unicorn (water) - MAGE");
+		check(AiPet.typeOf(false, true) == AiPet.Type.MAGE, "Mew the Cat (Mega Storm Strike 4261 at one target) - MAGE");
 
 		System.out.println("P2 the main summon: never the buffer, the best score first");
 		final AiPet.Info kai = servitor(14220, 896.908595, 556.793, 0.9, AiPet.Type.FIGHTER);

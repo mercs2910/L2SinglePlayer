@@ -62,26 +62,27 @@ final class AiBattleSet
 	private static final Set<Local> FRONT = EnumSet.allOf(Local.class), REAR = EnumSet.of(Local.CASTERS);
 
 	/**
-	 * {@code must} - the more damage, survival or mana for the mana of the buffer by the formulas of this server, the earlier (an archer of 60:
-	 * Haste +33%, Death Whisper +27%, Berserker +16%, Might +14%, Focus +12%, Guidance +9%), {@code nice} - only with mana to spare.
+	 * {@code must} - the more damage, survival or mana for the mana of the buffer, the earlier. The damage goes by tools/dps (a fighter of 78 loses
+	 * without Haste 25%, Death Whisper with Focus 20-29%, Victory 16%, Berserker 13%, Might 11%), its test bot-order compares these lists with it.
+	 * {@code nice} - only with mana to spare.
 	 */
 	enum Role
 	{
 		ARCHER(EnumSet.of(Local.UNDEAD, Local.CASTERS), List.of(Slot.HASTE, Slot.DEATH_WHISPER, Slot.VICTORY, Slot.BERSERKER, Slot.P_ATK, Slot.FOCUS,
 			Slot.GUIDANCE, Slot.WIND_WALK, Slot.SHIELD), List.of(Slot.BLESSED_BODY, Slot.GREATER_MIGHT, Slot.BLESSED_SOUL)),
-		DAGGER(FRONT, List.of(Slot.HASTE, Slot.DEATH_WHISPER, Slot.PROPHECY_WIND, Slot.VICTORY, Slot.P_ATK, Slot.FOCUS, Slot.BERSERKER, Slot.WIND_WALK,
+		DAGGER(FRONT, List.of(Slot.HASTE, Slot.DEATH_WHISPER, Slot.PROPHECY_WIND, Slot.VICTORY, Slot.BERSERKER, Slot.P_ATK, Slot.FOCUS, Slot.WIND_WALK,
 			Slot.GUIDANCE, Slot.SHIELD, Slot.VAMPIRIC), List.of(Slot.BLESSED_BODY, Slot.EVASION, Slot.GREATER_MIGHT)),
-		MELEE(FRONT, List.of(Slot.HASTE, Slot.P_ATK, Slot.VICTORY, Slot.BERSERKER, Slot.DEATH_WHISPER, Slot.WIND_WALK, Slot.SHIELD, Slot.FOCUS,
+		MELEE(FRONT, List.of(Slot.HASTE, Slot.DEATH_WHISPER, Slot.VICTORY, Slot.BERSERKER, Slot.P_ATK, Slot.WIND_WALK, Slot.SHIELD, Slot.FOCUS,
 			Slot.VAMPIRIC, Slot.GUIDANCE), List.of(Slot.BLESSED_BODY, Slot.GREATER_MIGHT)),
-		BARD(FRONT, List.of(Slot.HASTE, Slot.P_ATK, Slot.VICTORY, Slot.SHIELD, Slot.WIND_WALK, Slot.DEATH_WHISPER, Slot.FOCUS, Slot.BLESSED_BODY,
+		BARD(FRONT, List.of(Slot.HASTE, Slot.DEATH_WHISPER, Slot.VICTORY, Slot.P_ATK, Slot.SHIELD, Slot.WIND_WALK, Slot.FOCUS, Slot.BLESSED_BODY,
 			Slot.GUIDANCE, Slot.BERSERKER), List.of(Slot.VAMPIRIC, Slot.GREATER_MIGHT, Slot.SHIELD_RATE)),
 		TANK(FRONT, List.of(Slot.SHIELD, Slot.BLESSED_BODY, Slot.VICTORY, Slot.WIND_WALK, Slot.HASTE, Slot.P_ATK, Slot.VAMPIRIC),
 			List.of(Slot.SHIELD_RATE, Slot.GREATER_SHIELD, Slot.BLOCK, Slot.PRAYER, Slot.REGENERATION)),
 		NUKER(REAR, List.of(Slot.EMPOWER, Slot.ACUMEN, Slot.MAGNUS, Slot.BERSERKER, Slot.WIND_WALK, Slot.WILD_MAGIC, Slot.SHIELD, Slot.BLESSED_SOUL,
 			Slot.CONCENTRATION), List.of(Slot.CLARITY, Slot.BLESSED_BODY, Slot.GREATER_SHIELD)),
 		SUMMONER(REAR, List.of(Slot.WIND_WALK, Slot.BLESSED_SOUL, Slot.SHIELD, Slot.BERSERKER), List.of(Slot.ACUMEN, Slot.BLESSED_BODY, Slot.CONCENTRATION)),
-		HEALER(EnumSet.of(Local.CASTERS, Local.MIND), List.of(Slot.ACUMEN, Slot.BLESSED_SOUL, Slot.MAGNUS, Slot.WIND_WALK, Slot.SHIELD,
-			Slot.CONCENTRATION, Slot.BERSERKER), List.of(Slot.CLARITY, Slot.BLESSED_BODY, Slot.GREATER_SHIELD));
+		HEALER(EnumSet.of(Local.CASTERS, Local.MIND), List.of(Slot.BLESSED_SOUL, Slot.ACUMEN, Slot.CLARITY, Slot.MAGNUS, Slot.WIND_WALK, Slot.SHIELD,
+			Slot.CONCENTRATION, Slot.BERSERKER), List.of(Slot.BLESSED_BODY, Slot.GREATER_SHIELD));
 
 		final Set<Local> local;
 		final List<Slot> must, nice;
@@ -108,8 +109,9 @@ final class AiBattleSet
 		}
 	}
 
-	private static final List<Slot> PET = List.of(Slot.HASTE, Slot.P_ATK, Slot.BERSERKER, Slot.WIND_WALK, Slot.SHIELD, Slot.GUIDANCE, Slot.DEATH_WHISPER),
-		PET_NICE = List.of(Slot.BLESSED_BODY, Slot.VAMPIRIC, Slot.FOCUS);
+	/** By the damage of a servitor in tools/dps, as {@link Role}. */
+	private static final List<Slot> PET = List.of(Slot.HASTE, Slot.BERSERKER, Slot.P_ATK, Slot.DEATH_WHISPER, Slot.GUIDANCE, Slot.WIND_WALK, Slot.SHIELD),
+		PET_NICE = List.of(Slot.FOCUS, Slot.BLESSED_BODY, Slot.VAMPIRIC);
 	private static final List<Slot> MAGIC_PET = List.of(Slot.EMPOWER, Slot.ACUMEN, Slot.BERSERKER, Slot.WIND_WALK, Slot.SHIELD), MAGIC_PET_NICE = List.of(Slot.BLESSED_SOUL, Slot.BLESSED_BODY);
 
 	private AiBattleSet() {}

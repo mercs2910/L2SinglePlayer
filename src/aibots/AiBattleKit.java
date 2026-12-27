@@ -40,7 +40,7 @@ final class AiBattleKit
 	// shortcut: counted since the start of the server, keep in a file if restarts ever become frequent.
 	private static final int DAILY = 40;
 	/** The first buffs of the table always lead, the model adds that many more. */
-	private static final int SURE = 3, MORE = 2;
+	private static final int SURE = 5, MORE = 2;
 	/** An own buff that takes a smaller share of the regeneration is not a question. */
 	private static final double CHEAP = .2;
 
@@ -200,11 +200,12 @@ final class AiBattleKit
 			+ "BUFFS others can cast on him, now in this order: " + o.buffs.stream().map(s -> s + " = " + s.buff().name()).collect(Collectors.joining(", ")) + ".\n"
 			+ "HIS OWN lasting buffs: " + o.own + ". Always kept: " + o.needed + ".\n"
 			+ "HIS ATTACK SKILLS in use: " + o.attack + ".\n"
-			+ "Measured gain of damage: archers - Haste 33%, Death Whisper 27, Berserker 16, Might 14, Focus 12, Guidance 9, Greater Might 4; mages - Empower 32, Acumen 30, "
-			+ "Berserker 16, no gain from physical buffs.\n"
+			+ "Share of his damage lost without a buff at levels 45 / 60 / 78: fighters - Haste 19 / 24 / 24%, Death Whisper with Focus (one skill here) 9 / 15 / 21 "
+			+ "(archers and daggers 13 / 22 / 27), Victory or a Prophecy from level 70 16, Berserker 11 / 13 / 13, Might 9 / 10 / 11, Guidance up to 9, Greater Might 0 / 3 / 7; "
+			+ "mages - Acumen 22 / 23 / 23, Empower 17 / 21 / 23, Berserker 11 / 13 / 13, no gain from physical buffs.\n"
 			+ "Facts of this server: critical rate is capped at 50%, chance to hit at 98% (+1 accuracy is +2%), attributes give at most 3%, no mana potions, a buff costs the "
 			+ "buffer 27-55 MP for 20 minutes, the tank holds the monsters, archers, tanks and bards only use plain attacks.\n"
-			+ "Answer: must - the buffs he really needs, the most useful first (the first " + o.table().size() + " now are cast anyway, at most " + MORE + " more); "
+			+ "Answer: must - the buffs he really needs, the most useful first (the first " + SURE + " keep their places, the first " + o.table().size() + " are cast anyway, at most " + MORE + " more); "
 			+ "own - ids of his own buffs worth the mana; attack - ids of the attack skills worth keeping, leave out the outdated ones; "
 			+ "tactic - one or two short sentences in Ukrainian on what matters most at this level.";
 	}

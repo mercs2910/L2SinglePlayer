@@ -346,7 +346,7 @@ final class AiBuffs
 		SPIRIT(1362, 1415),
 		CP(1416),
 		BERSERKER(1062, 1261, 11350),
-		VICTORY(1363, 1414, 1356, 11307, 11362),
+		VICTORY(1363, 1414, 11307, 1356, 11362), // Of equal ones the first: a Prophet gives Earth, not Fire (owner 28.12).
 		PROPHECY_WIND(1357),
 		MAGNUS(1413, 1355),
 		DANCE_WARRIOR(271),
@@ -687,6 +687,7 @@ final class AiBuffs
 	/**
 	 * Core 15.11e (user: "buy buffs for the pet too"): what a servitor wants. Core 19.11 (user 19.11: "the horse hits with water - it needs
 	 * the mage buffs, the cat hits with its paws - a warrior's"): a pet that hits with magic gets the mage set, the others the fighter set.
+	 * Owner 28.12: the horse of the bots never casts its water, so it gets the fighter set too (AiPet.Type).
 	 */
 	private static final List<Slot> PET_SLOTS = List.of(Slot.P_ATK, Slot.HASTE, Slot.WIND_WALK, Slot.FOCUS, Slot.DEATH_WHISPER, Slot.GUIDANCE, Slot.VAMPIRIC, Slot.BLESSED_BODY, Slot.SHIELD, Slot.MAGIC_BARRIER, Slot.MENTAL_SHIELD);
 	private static final List<Slot> PET_MAGIC_SLOTS = List.of(Slot.ACUMEN, Slot.EMPOWER, Slot.WIND_WALK, Slot.BLESSED_SOUL, Slot.CONCENTRATION, Slot.CLARITY, Slot.BLESSED_BODY, Slot.SHIELD, Slot.MAGIC_BARRIER, Slot.MENTAL_SHIELD);
@@ -715,7 +716,7 @@ final class AiBuffs
 		return out;
 	}
 
-	/** Core 19.11: a servitor that hits with magic (Unicorn Merrow's water, the mage cats) - Core 07.12b: its type by AiPet (a magic damage skill). */
+	/** Core 19.11: a servitor that hits with magic (Mew, Mirage; not Merrow, see AiPet.Type) - Core 07.12b: its type by AiPet (a magic damage skill). */
 	static boolean magicPet(org.l2jmobius.gameserver.entity.actor.Summon pet)
 	{
 		return AiPet.typeOf(pet) == AiPet.Type.MAGE;

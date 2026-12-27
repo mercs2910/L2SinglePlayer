@@ -108,7 +108,8 @@ final class AiPet
 
 	/**
 	 * Core 07.12b (user quiz 07.12): what a servitor is for, by its NPC template - a buffer (the template has the parameter Buff1: Feline
-	 * Queen, Unicorn Seraphim - called only for its buffs, AiPetBuffs), a mage (an active magic damage skill: Merrow, Magnus...), else a fighter.
+	 * Queen, Unicorn Seraphim - called only for its buffs, AiPetBuffs), a mage (an active magic damage skill the bots cast: Mew, Mirage), else a
+	 * fighter - Merrow and Magnus too (owner 28.12): their water hits an area, AiTactics.petAttack never casts it, they hit with the hooves.
 	 */
 	enum Type
 	{
@@ -238,7 +239,7 @@ final class AiPet
 		boolean magic = false;
 		for (Skill k : t.getSkills().values())
 		{
-			magic |= k.isActive() && k.isMagic() && k.isDamage();
+			magic |= k.isActive() && k.isMagic() && k.isDamage() && (k.getTargetType() == TargetType.ONE);
 		}
 		return typeOf((t.getParameters() != null) && (t.getParameters().getSkillHolder("Buff1") != null), magic);
 	}

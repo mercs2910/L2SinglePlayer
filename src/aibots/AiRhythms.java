@@ -19,7 +19,7 @@ public final class AiRhythms
 	public static final int SHADOWS = 11042;
 	static final int DOMINANCE = 11043, RESISTANCE = 11044;
 	private static final int[] PHYSICAL = { CRITICAL, RAGE, POWER, DEFENSE, BODY, CLARITY, REFLECTION, BENEFIT, DOMINANCE };
-	private static final int[] MAGIC = { RAGE, POWER, DOMINANCE, DEFENSE, CLARITY, BODY, CRITICAL, BENEFIT, REFLECTION };
+	private static final int[] MAGIC = { RAGE, CLARITY, POWER, DEFENSE, DOMINANCE, BODY, CRITICAL, BENEFIT, REFLECTION };
 
 	/** The first five of the list are the core of the party's damage, the rest only with mana to spare. */
 	private static final int MAIN = 5;
