@@ -138,6 +138,10 @@ def patch(actor, spawn, data, stat, status, packet, cmd, template):
         return change(source, marker, marker + code)
 
     actor = after(actor, "private boolean _champion = false;", LIFE)
+    # During respawn the reused monster still holds its death coordinates.
+    # spawnMe sends the new position and aura together once the monster is visible.
+    actor = change(actor, "setTeam(champ ? Team.RED : Team.NONE);",
+                   "setTeam(champ ? Team.RED : Team.NONE, isSpawned());")
     actor = after(actor, "_champion = champ;", """
         if (champ && (_adenElite != AdenElite.NONE))
         {

@@ -8,7 +8,9 @@ import org.l2jmobius.commons.network.buffer.WriteBuffer;
 import org.l2jmobius.commons.network.pool.ResourcePool;
 import org.l2jmobius.gameserver.config.PlayerConfig;
 import org.l2jmobius.gameserver.config.RatesConfig;
+import org.l2jmobius.gameserver.config.custom.ChampionMonstersConfig;
 import org.l2jmobius.gameserver.entity.actor.*;
+import org.l2jmobius.gameserver.entity.actor.enums.creature.Team;
 import org.l2jmobius.gameserver.entity.actor.enums.npc.DropType;
 import org.l2jmobius.gameserver.entity.actor.holders.npc.DropGroupHolder;
 import org.l2jmobius.gameserver.entity.actor.holders.npc.DropHolder;
@@ -170,6 +172,32 @@ class CheckElites
         odds(mob, DropType.DROP, 1864, 100);
     }
 
+    static void checkRespawnAura()
+    {
+        var mob = new Mob(template(40));
+        boolean previous = ChampionMonstersConfig.SHOW_CHAMPION_AURA;
+        try
+        {
+            ChampionMonstersConfig.SHOW_CHAMPION_AURA = true;
+            // The reused monster still has its death coordinates until spawnMe.
+            mob.setSpawned(false);
+            mob.setDecayed(false);
+            mob.setChampion(false);
+            check(mob.titles == 0 && mob.getTeam() == Team.NONE);
+            mob.setChampion(true);
+            check(mob.titles == 0 && mob.getTeam() == Team.RED);
+            mob.setSpawned(true);
+            mob.setChampion(false);
+            check(mob.titles == 1 && mob.getTeam() == Team.NONE);
+            mob.setChampion(true);
+            check(mob.titles == 2 && mob.getTeam() == Team.RED);
+        }
+        finally
+        {
+            ChampionMonstersConfig.SHOW_CHAMPION_AURA = previous;
+        }
+    }
+
     public static void main(String[] args) throws Exception
     {
         PlayerConfig.MAX_PATK = PlayerConfig.MAX_MATK = 100000;
@@ -188,6 +216,7 @@ class CheckElites
             return;
         }
 
+        checkRespawnAura();
         for (int level : new int[]{11,12,85,86})
             check((roll(new Mob(template(level))) != NONE) == (level == 12 || level == 85));
         for (Object[] flag : new Object[][]{{"type","RaidBoss"},{"title","Quest Monster"},{"exp",0},
