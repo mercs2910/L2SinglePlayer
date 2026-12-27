@@ -15,9 +15,12 @@ import { EffectSlots, SkillIcon, sideLabels, tabNames, type EffectTab, type Entr
 import { SupportFilter, SupportLevels, sourceLabel } from '../support-filter.tsx'
 import { SetLibrary } from '../set-library.tsx'
 import { AdvisorWindow } from '../advisor-window.tsx'
+import { LevelControls } from '../level-controls.tsx'
+import { previewLevels, type LevelPreview } from '../level-preview.ts'
 import {
   ChatHeader,
   chatState,
+  currentLevels,
   readChatBuild,
   type ChatBuild,
   type CalculatorState as State,
@@ -650,6 +653,13 @@ function Breakdown({ b, r }: { b: Build; r: Result }) {
 function Content() {
   const [state, setState] = useState<State>({ build: initial, pin: null, roster: [] })
   const [chat, setChat] = useState<ChatBuild | null>(null)
+  const [linkedFile, setLinkedFile] = useState<ChatBuild | null>(null)
+  const [levelError, setLevelError] = useState('')
+  const [trial, setTrial] = useState<{
+    preview: LevelPreview
+    chat: ChatBuild | null
+    state: State
+  } | null>(null)
   const [brokenLink, flagLink] = useState(false)
   const [showProfile, show] = useState(false)
   const [ready, hydrate] = useState(false)
@@ -658,6 +668,7 @@ function Content() {
     try {
       const link = readChatBuild()
       if (link) {
+        setLinkedFile(link)
         setState(chatState(link))
         setChat(link)
         hydrate(true)
@@ -683,28 +694,93 @@ function Content() {
     hydrate(true)
   }, [])
   useEffect(() => {
-    if (ready && !chat && !brokenLink)
+    if (ready && !linkedFile && !brokenLink)
       try {
         localStorage.setItem(storageKey, JSON.stringify(state))
       } catch {
         available(false)
       }
-  }, [ready, state, chat, brokenLink])
+  }, [ready, state, linkedFile, brokenLink])
+  function changeLevels(preview: LevelPreview | null) {
+    setLevelError('')
+    if (!preview) {
+      if (trial) {
+        setChat(trial.chat)
+        setState(trial.state)
+        setTrial(null)
+      }
+      return
+    }
+    const { request, report } = preview
+    const next: ChatBuild = {
+      request,
+      report,
+      index: chat?.index ?? 0,
+      variant: 0,
+      drafts: {},
+      origin: 'levels',
+    }
+    setTrial({ preview, chat: trial ? trial.chat : chat, state: trial?.state ?? state })
+    setChat(next)
+    setState({ ...chatState(next), pin: state.pin })
+  }
+  function replace(next: State, plan: ChatBuild | null = null) {
+    setLevelError('')
+    setTrial(null)
+    setChat(plan)
+    setState(next)
+  }
   function selectChat(variant: number, index: number, restore = false) {
-    if (!chat) return
-    const drafts = { ...chat.drafts, [chat.variant + '-' + chat.index]: state }
-    const next = { ...chat, variant, index, drafts }
+    const active = chat ?? linkedFile
+    if (!active) return
+    const drafts = chat ? { ...chat.drafts, [chat.variant + '-' + chat.index]: state } : {}
+    const next = { ...active, variant, index, drafts }
     setChat(next)
     setState((!restore && drafts[variant + '-' + index]) || chatState(next))
   }
   const { build: b, pin } = state
+  const current = currentLevels(chat, state)
   const r = calculate(b)
   const ref = pin && calculate(pin)
   function apply(build: Build) {
-    setState({ ...state, build: normalize(build) })
+    replace({ ...state, build: normalize(build) }, build.job === b.job ? chat : null)
   }
   function patch(change: Partial<Build>) {
+    if (chat && change.level !== undefined && change.level !== b.level) {
+      updateMember(chat.index, change.level)
+      return
+    }
     apply({ ...b, ...change })
+  }
+  function updateMember(index: number, level: number) {
+    const levels = current.players.map((m, i) => (i === index ? level : m.level))
+    try {
+      changeLevels(previewLevels(trial?.preview.source ?? current, levels, current.builds))
+    } catch (e) {
+      setLevelError((e as Error).message)
+    }
+  }
+  function changeRoster(roster: Supporter[]) {
+    // Manual filters stay non-destructive until a build has actually been
+    // chosen. A level edit on a calculated lineup reruns that same lineup.
+    if (
+      chat &&
+      roster.length === state.roster.length &&
+      roster.every((m, i) => m.job === state.roster[i].job)
+    ) {
+      const n = roster.findIndex((m, i) => m.level !== state.roster[i].level)
+      if (n >= 0) {
+        const index = current.players.findIndex(
+          (m, i) =>
+            (chat.report.party || i > 0) && m.job === roster[n].job && m.level === state.roster[n].level,
+        )
+        if (index >= 0) {
+          updateMember(index, roster[n].level)
+          return
+        }
+      }
+    }
+    replace({ ...state, roster })
   }
   return (
     <section {...stylex.props(s.root)}>
@@ -755,17 +831,15 @@ function Content() {
                     <AdvisorWindow
                       b={b}
                       roster={state.roster}
-                      chat={chat}
+                      chat={chat ?? linkedFile}
                       selectChat={(v, i) => selectChat(v, i, true)}
-                      apply={({ build, roster }) =>
-                        setState({ build: normalize(build), roster, pin: pin ?? b })
-                      }
+                      apply={(plan) => replace({ ...chatState(plan), pin: pin ?? b }, plan)}
                     />
                   )}
                   <SetLibrary
                     build={b}
                     roster={state.roster}
-                    load={({ build, roster }) => setState({ build, roster, pin })}
+                    load={({ build, roster }) => replace({ build, roster, pin })}
                   />
                 </HStack>
               </HStack>
@@ -775,7 +849,23 @@ function Content() {
                   змінено.
                 </Text>
               )}
-              {chat && <ChatHeader chat={chat} current={state} select={selectChat} />}
+              {chat && (linkedFile || chat.report.party) && (
+                <ChatHeader chat={chat} builds={current.builds} select={selectChat} />
+              )}
+              {ready && (state.roster.length > 0 || chat?.report.party) && (
+                <LevelControls
+                  key={current.players.map((m) => m.job).join('-')}
+                  current={current}
+                  index={chat?.index ?? 0}
+                  preview={trial?.preview}
+                  change={changeLevels}
+                />
+              )}
+              {levelError && (
+                <Text size="sm" xstyle={s.down}>
+                  {levelError}
+                </Text>
+              )}
               <Summary b={b} r={r} pin={pin} />
               {pin && ref && (
                 <HStack xstyle={s.pin} wrap="wrap" hAlign="between" gap={2} vAlign="center">
@@ -802,7 +892,7 @@ function Content() {
                     <Button
                       size="sm"
                       label="Поміняти місцями"
-                      onClick={() => setState({ ...state, build: pin, pin: b })}
+                      onClick={() => replace({ ...state, build: pin, pin: b })}
                     />
                     <Button
                       label="Відкріпити"
@@ -842,14 +932,14 @@ function Content() {
                       r={r}
                       apply={apply}
                       roster={state.roster}
-                      setRoster={(roster) => setState({ ...state, roster })}
+                      setRoster={changeRoster}
                     />
                   )}
                 </VStack>
               </section>
               <Text type="supporting">
                 Mobius Interlude · PvE ·{' '}
-                {chat || brokenLink
+                {linkedFile || brokenLink
                   ? 'Зміни діють у цій вкладці. Щоб залишити їх, натисни «Зберегти набір».'
                   : storage
                     ? 'Збірка зберігається в цьому браузері.'

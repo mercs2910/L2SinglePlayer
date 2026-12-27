@@ -14,17 +14,27 @@ import { roleNames, type Request } from './advisor.ts'
 import { readCode } from './advisor-request.ts'
 import { memberText, type Report } from './advisor-report.ts'
 import { isFighter } from './party-advisor.ts'
+import { levelSource, rosterSource } from './level-preview.ts'
 import { rosterText } from './sets.ts'
 import { fmt } from './format.ts'
 import { s } from './styles.ts'
 
 export type CalculatorState = { build: Build; pin: Build | null; roster: Supporter[] }
 export type ChatBuild = {
+  origin?: 'advisor' | 'levels'
   request: Request
   report: Report
   variant: number
   index: number
   drafts: Record<string, CalculatorState>
+}
+export function currentLevels(chat: ChatBuild | null, current: CalculatorState) {
+  if (!chat) return rosterSource(current.build, current.roster)
+  const plan = chat.report.variants[chat.variant]
+  const builds = plan.characters.map((c, i) =>
+    i === chat.index ? current.build : (chat.drafts[chat.variant + '-' + i]?.build ?? c.result.build),
+  )
+  return levelSource(chat.request, plan, builds)
 }
 
 // Only the bundled, inert data block contains precomputed results. A URL or
@@ -61,25 +71,24 @@ export function chatState(chat: ChatBuild): CalculatorState {
 
 export function ChatHeader({
   chat,
-  current,
+  builds,
   select,
 }: {
   chat: ChatBuild
-  current: CalculatorState
+  builds: Build[]
   select: (variant: number, index: number) => void
 }) {
-  const { report, variant, index, drafts } = chat
+  const { report, variant, index, origin } = chat
   const plan = report.variants[variant]
   const supports = rosterText(plan.extra)
+  const active = builds[index]
   const title =
     (report.party ? 'Пачка · ' + plan.characters.length + ' · ' : '') +
-    memberText(current.build) +
+    memberText(active) +
     ' — Aden DPS'
   useEffect(() => {
     document.title = title
   }, [title])
-  const character = (i: number) =>
-    i === index ? current.build : (drafts[variant + '-' + i]?.build ?? plan.characters[i].result.build)
   let total = 0,
     count = 0
   if (report.party) {
@@ -87,7 +96,7 @@ export function ChatHeader({
       .slice(0, plan.characters.length - plan.extra.length)
       .entries()) {
       if (!isFighter(c.role)) continue
-      const b = character(i)
+      const b = builds[i]
       const dps = calculate(b).dps
       total += tankCycle(b, dps)?.average ?? dps
       count++
@@ -98,8 +107,8 @@ export function ChatHeader({
       <VStack gap={1} xstyle={s.search}>
         <Text weight="semibold">
           {report.party
-            ? 'Пачка з чату · ' + plan.characters.length
-            : 'Білд із чату · ' + memberText(current.build)}
+            ? (origin ? 'Пачка · ' : 'Пачка з чату · ') + plan.characters.length
+            : (origin ? '' : 'Білд із чату · ') + memberText(active)}
           {count > 0 && ' · ' + fmt(total, 1) + ' DPS бійців'}
         </Text>
         <Text size="sm" type="supporting">
@@ -116,7 +125,7 @@ export function ChatHeader({
           value={String(index)}
           options={plan.characters.map((c, i) => ({
             value: String(i),
-            label: i + 1 + '. ' + memberText(character(i)) + ' · ' + roleNames[c.role],
+            label: i + 1 + '. ' + memberText(builds[i]) + ' · ' + roleNames[c.role],
           }))}
           onChange={(value) => {
             if (value !== null) select(variant, Number(value))

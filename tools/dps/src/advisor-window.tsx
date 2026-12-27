@@ -10,7 +10,9 @@ import { TextArea } from '@astryxdesign/core/TextArea'
 import { ArrowLeft, Check, Copy, Save, WandSparkles, X } from 'lucide-react'
 import { type Build, type Supporter } from './engine.ts'
 import { captureParty, readSets, setsKey, type SavedSet } from './sets.ts'
-import { type Recommendation, type Request } from './advisor.ts'
+import { type Request } from './advisor.ts'
+import { LevelControls } from './level-controls.tsx'
+import { levelSource, type LevelPreview } from './level-preview.ts'
 import { AdvisorForm, startingForm, type Form } from './advisor-form.tsx'
 import { AdvisorResults } from './advisor-results.tsx'
 import type { ChatBuild } from './chat-build.tsx'
@@ -69,7 +71,7 @@ function resolveForm(b: Build, roster: Supporter[], form: Form, value: string): 
 type Props = {
   b: Build
   roster: Supporter[]
-  apply: (result: Recommendation) => void
+  apply: (selection: ChatBuild) => void
   chat: ChatBuild | null
   selectChat: (variant: number, index: number) => void
 }
@@ -78,7 +80,8 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
   const [form, setForm] = useState(() => startingForm(b, roster))
   const [items, library] = useState<SavedSet[]>([])
   const [query, write] = useState('')
-  const [report, display] = useState<Report | null>(null)
+  const [found, display] = useState<Report | null>(null)
+  const [preview, project] = useState<LevelPreview | null>(null)
   const [variant, choose] = useState(0),
     [index, select] = useState(0)
   const [problem, warn] = useState(''),
@@ -91,7 +94,10 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
   const timer = useRef<number | undefined>(undefined)
   const last = useRef<{ b: Build; roster: Supporter[] } | null>(null)
   const party = !!form.r.members
-  const plan = report?.variants[variant]
+  const report = preview?.report ?? found
+  const request = preview?.request ?? form.r
+  const shown = preview ? 0 : variant
+  const plan = report?.variants[shown]
   const current = plan?.characters[index].result
   function clear() {
     notify('')
@@ -103,6 +109,7 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
     mark(false)
     choose(0)
     select(0)
+    project(null)
     display(null)
   }
   function readLibrary() {
@@ -119,7 +126,7 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
       !last.current ||
       last.current.b !== b ||
       last.current.roster !== roster ||
-      report === linked?.report
+      found === linked?.report
     ) {
       setForm(startingForm(b, roster))
       write('')
@@ -250,7 +257,13 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
   }
   return (
     <>
-      {linked && <Button size="sm" label="План із чату" onClick={openLinkedPlan} />}
+      {linked && (
+        <Button
+          size="sm"
+          label={linked.origin ? 'План бафів' : 'План із чату'}
+          onClick={openLinkedPlan}
+        />
+      )}
       <Button size="sm" icon={<Icon icon={WandSparkles} />} label="Підібрати білд" onClick={start} />
       <Dialog
         isOpen={open}
@@ -273,7 +286,20 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
                     label="Змінити умови"
                     variant="ghost"
                     icon={<Icon icon={ArrowLeft} />}
-                    onClick={reset}
+                    onClick={() => {
+                      if (
+                        preview ||
+                        (request.mode === 'fixed' && request.members && request.team?.length)
+                      ) {
+                        const r = { ...request }
+                        if (r.members && r.team?.length) {
+                          r.members = [...r.members, ...r.team]
+                          delete r.team
+                        }
+                        setForm({ ...form, r })
+                      }
+                      reset()
+                    }}
                   />
                 )
               }
@@ -297,19 +323,32 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
                       Звіряю доступні вміння, рівні й вільні місця.
                     </Text>
                   </VStack>
-                ) : report ? (
-                  <AdvisorResults
-                    report={report}
-                    variant={variant}
-                    change={(n) => {
-                      choose(n)
-                      select(0)
-                      clear()
-                      mark(false)
-                    }}
-                    index={index}
-                    select={select}
-                  />
+                ) : report && plan ? (
+                  <VStack gap={3}>
+                    <LevelControls
+                      key={variant}
+                      current={levelSource(request, plan)}
+                      preview={preview ?? undefined}
+                      index={index}
+                      change={(next) => {
+                        clear()
+                        mark(false)
+                        project(next)
+                      }}
+                    />
+                    <AdvisorResults
+                      report={report}
+                      variant={shown}
+                      change={(n) => {
+                        choose(n)
+                        select(0)
+                        clear()
+                        mark(false)
+                      }}
+                      index={index}
+                      select={select}
+                    />
+                  </VStack>
                 ) : (
                   <VStack gap={3}>
                     <SegmentedControl
@@ -414,8 +453,16 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
                       }
                       icon={<Icon icon={Check} />}
                       onClick={() => {
-                        if (report === linked?.report) selectChat(variant, index)
-                        else apply(current)
+                        if (report === linked?.report) selectChat(shown, index)
+                        else
+                          apply({
+                            report,
+                            request,
+                            variant: shown,
+                            index,
+                            drafts: {},
+                            origin: 'advisor',
+                          })
                         close()
                       }}
                     />
@@ -433,7 +480,7 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
                       label="Копіювати план"
                       icon={<Icon icon={Copy} />}
                       onClick={() =>
-                        copy(reportText(report, variant), 'Скопійовано склад і пріоритети вмінь.')
+                        copy(reportText(report, shown), 'Скопійовано склад і пріоритети вмінь.')
                       }
                     />
                     <Button
@@ -441,7 +488,7 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
                       variant="ghost"
                       label="Код умов"
                       onClick={() =>
-                        copy(toCode(form.r), 'Скопійовано ADEN1. Це умови підбору без спорядження.')
+                        copy(toCode(request), 'Скопійовано ADEN1. Це умови підбору без спорядження.')
                       }
                     />
                   </HStack>

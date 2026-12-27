@@ -944,3 +944,190 @@ test('party advisor can switch the same search between role balance and raw figh
   assert.match(await dialog.innerText(), /1\. Додати · Elven Elder 80, Prophet 80/)
   assert.deepEqual(await currentBuild(page), initial)
 })
+
+async function chooseLevelTarget(page, name, area = page) {
+  await area.getByRole('combobox', { name: 'Кому змінити рівень' }).click()
+  await page.getByRole('listbox').getByRole('option', { name }).click()
+}
+async function jumpLevel(page, level, area = page) {
+  await area.getByRole('button', { name: /Встановити рівень/ }).click()
+  await page.getByPlaceholder('Рівень', { exact: true }).fill(String(level))
+  await page
+    .getByRole('listbox')
+    .getByRole('option', { name: 'Рів. ' + level, exact: true })
+    .click()
+}
+
+test('quick levels on a chat duo show changes for either actor, both, direct fields, and reset', async (t) => {
+  const { page, button, pick, dps, near, report } = await openChatPage(t, 'Лучник 78, варк 78')
+  const original = report.variants[0].members[0].build
+  const down = button('Знизити рівень на 1'),
+    up = button('Підвищити рівень на 1')
+  const restore = button('Повернути початковий білд')
+  const pair = async (hero, caster) => {
+    assert.equal(await pick('Рівень').inputValue(), String(hero))
+    assert.equal(await pick('Рівень сапорта Warcryer').inputValue(), String(caster))
+    assert.equal(await button('Зняти Chant of Victory').count(), Number(caster >= 78))
+  }
+  await pair(78, 78)
+  assert.ok(await restore.isDisabled())
+  await down.click()
+  await pair(77, 77)
+  assert.equal(await dps(), 447.1)
+  await page.getByText('− Chant of Victory', { exact: true }).waitFor()
+  await up.click()
+  await near(original)
+  await chooseLevelTarget(page, /Warcryer 78/)
+  await down.click()
+  await pair(78, 77)
+  assert.equal(await dps(), 535.5)
+  for (const width of [320, 375, 390, 768, 998, 1440]) {
+    await page.setViewportSize({ width, height: 860 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    const level = page.getByRole('button', { name: /Встановити рівень/ })
+    assert.ok(
+      await level
+        .getByText('Рів. 77', { exact: true })
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    )
+  }
+  await jumpLevel(page, 60)
+  await pair(78, 60)
+  await page.getByRole('button', { name: /Зміни бафів ·/ }).click()
+  await page.getByText(/Chant of Critical Attack 11 → 9/).waitFor()
+  await jumpLevel(page, 1)
+  await pair(78, 1)
+  assert.ok(await down.isDisabled())
+  await button('Доступні · 0').waitFor()
+  await jumpLevel(page, 80)
+  assert.ok(await up.isDisabled())
+  await chooseLevelTarget(page, /Hawkeye 78/)
+  await down.click()
+  await pair(77, 80)
+  await restore.click()
+  await pair(78, 78)
+  await near(original)
+  await pick('Рівень сапорта Warcryer').selectOption('77')
+  await pair(78, 77)
+  await pick('Рівень').fill('75')
+  await pick('Рівень').press('Enter')
+  await pair(75, 77)
+  await page.getByText('Діє штраф за ранг спорядження', { exact: true }).waitFor()
+  await restore.click()
+  await near(original)
+  await button('План із чату').waitFor()
+  assert.equal(await page.evaluate(() => localStorage.getItem('aden-dps-1')), null)
+  assert.deepEqual(await readLibrary(page), [])
+})
+
+test('quick levels in advisor preview keep the chosen runner-up and copy or apply the displayed levels only', async (t) => {
+  const { page, button, pick } = await openCalculator(t)
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (s) => {
+          window.clip = s
+        },
+      },
+    }),
+  )
+  const dialog = page.getByRole('dialog')
+  const inner = (name) => dialog.getByRole('button', { name, exact: true })
+  await button('Підібрати білд').click()
+  await pick('Опиши ситуацію або встав відповідь ADEN1').fill('Лучник 78, варк 78 чи ПП 78')
+  await button('Підібрати').click()
+  await button('Застосувати білд').waitFor()
+  await dialog.getByText(/2\. Warcryer 78/).click()
+  await chooseLevelTarget(page, /Warcryer 78/, dialog)
+  await inner('Знизити рівень на 1').click()
+  assert.match(await dialog.innerText(), /Warcryer 77/)
+  assert.doesNotMatch(await dialog.innerText(), /Prophet 78/)
+  assert.deepEqual(await currentBuild(page), initial)
+  await button('Код умов').click()
+  const code = JSON.parse((await page.evaluate(() => window.clip)).replace(/^ADEN1 /, ''))
+  assert.equal(code.level, 78)
+  assert.deepEqual(code.team, [[116, 77]])
+  assert.equal(code.mode, 'fixed')
+  await button('Копіювати план').click()
+  const text = await page.evaluate(() => window.clip)
+  assert.match(text, /Warcryer 77/)
+  assert.doesNotMatch(text, /Chant of Victory/)
+  await inner('Повернути початковий білд').click()
+  assert.match(await dialog.innerText(), /Перевірено складів · 2/)
+  await inner('Знизити рівень на 1').click()
+  await button('Застосувати білд').click()
+  await button('План бафів').waitFor()
+  assert.equal(await pick('Рівень сапорта Warcryer').inputValue(), '77')
+  assert.equal((await currentBuild(page)).level, 78)
+  assert.ok(!(await currentBuild(page)).buffs[1363])
+  await chooseLevelTarget(page, /Warcryer 77/)
+  await button('Підвищити рівень на 1').click()
+  await button('Зняти Chant of Victory').waitFor()
+  assert.equal((await currentBuild(page)).level, 78)
+  await page.reload()
+  await button('Зняти Chant of Victory').waitFor()
+  assert.equal(await pick('Рівень сапорта Warcryer').inputValue(), '78')
+})
+
+test('quick levels target several archers without moving their buffers and save the recalculated party', async (t) => {
+  const { page, button, pick } = await openChatPage(
+    t,
+    'Пак, 2 лучники 78, ФР 78, варк 78, БД 77, максимум DPS',
+  )
+  await chooseLevelTarget(page, /Усі лучники/)
+  await button('Знизити рівень на 1').click()
+  assert.equal(await pick('Рівень').inputValue(), '77')
+  assert.equal(await pick('Рівень сапорта Warcryer').inputValue(), '78')
+  await chooseLevelTarget(page, /Усі сапорти/)
+  await button('Знизити рівень на 1').click()
+  assert.equal(await pick('Рівень').inputValue(), '77')
+  assert.equal(await pick('Рівень сапорта Warcryer').inputValue(), '77')
+  assert.equal(await pick('Рівень сапорта Bladedancer').inputValue(), '76')
+  await button('Підвищити рівень на 1').click()
+  await chooseLevelTarget(page, /2\. Hawkeye 77/)
+  await button('Знизити рівень на 1').click()
+  await page.getByRole('combobox', { name: 'Персонаж із пачки' }).click()
+  await page
+    .getByRole('listbox')
+    .getByRole('option', { name: /2\. Hawkeye 76/ })
+    .click()
+  assert.equal(await pick('Рівень').inputValue(), '76')
+  await button('Зняти Chant of Victory').waitFor()
+  await pick('Рівень сапорта Warcryer').selectOption('77')
+  assert.equal(await button('Зняти Chant of Victory').count(), 0)
+  await button('План бафів').click()
+  await button('Зберегти пачку').click()
+  await button('Пачку збережено').waitFor()
+  const items = await readLibrary(page)
+  assert.deepEqual(
+    items.map((item) => [item.build.job, item.build.level]),
+    [
+      [92, 77],
+      [92, 76],
+      [109, 77],
+      [116, 77],
+      [107, 77],
+    ],
+  )
+  assert.ok(items.every((i) => i.party.goal === 'dps' && !i.build.buffs[1363]))
+  await button('Закрити підбір').click()
+  await button('Повернути початковий білд').click()
+  await button('Зняти Chant of Victory').waitFor()
+  assert.deepEqual(await readLibrary(page), items)
+})
+
+test('quick levels start directly from a manually selected buffer without replacing the saved baseline', async (t) => {
+  const { page, button, pick } = await openCalculator(t)
+  assert.equal(await button('Знизити рівень на 1').count(), 0)
+  await chooseSupporters(page, [/Warcryer/])
+  await button('Закріпити білд').click()
+  await jumpLevel(page, 78)
+  await button('Зняти Chant of Victory').waitFor()
+  await button('Знизити рівень на 1').click()
+  assert.equal(await pick('Рівень').inputValue(), '77')
+  assert.equal(await pick('Рівень сапорта Warcryer').inputValue(), '77')
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aden-dps-1')))
+  assert.deepEqual((await read()).pin, initial)
+  await button('Повернути початковий білд').click()
+  assert.deepEqual(await read(), { build: initial, pin: initial, roster: [{ job: 116, level: 80 }] })
+})
