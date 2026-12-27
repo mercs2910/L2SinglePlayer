@@ -12,14 +12,14 @@ const run = (args, env = {}, input = '') =>
 test('local terminal, lookup and machine-readable results have the same priorities as HTML', () => {
   const a = run(['--brief', '-'], {}, 'Лучник 78, BD, SVS, один хіл і один бафер')
   assert.equal(a.status, 0, a.stderr)
-  assert.match(a.stdout, /1\. Chant of Victory/)
+  assert.match(a.stdout, /1\. Rhythm of Critical/)
   const code = a.stdout.trim().split('\n').at(-1)
   assert.ok(code.startsWith('ADEN1 '))
   const b = run(['--json', code])
   const o = JSON.parse(b.stdout)
   assert.equal(o.compared, 9)
-  assert.ok(o.variants[0].members[0].build.buffs[1363])
-  assert.equal(o.variants[0].members[0].order[0].id, 1363)
+  assert.ok(o.variants[0].members[0].build.buffs[11307])
+  assert.equal(o.variants[0].members[0].order[0].id, 11033)
   assert.match(run(['--skill', '1363']).stdout, /Chant of Victory.*Warcryer.*MULTI_BUFF/)
   assert.equal(run(['--json', 'ADEN1 {"free":1000}']).status, 1)
   assert.equal(run(['--codex', '--claude', 'не надсилати']).status, 1)
@@ -160,4 +160,33 @@ test('a port taken by another program is reported instead of linked', async (t) 
   const out = run(['--link', 'Лучник 78, БД'], { ADEN_DPS_PORT: '18797' })
   assert.equal(out.status, 1)
   assert.match(out.stderr, /зайнятий/)
+})
+
+test('skill lookup follows exact local grants and reports unavailable levels without a made-up rank', () => {
+  const lookup = (...args) => {
+    const result = run(['--skill', ...args])
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout
+  }
+  assert.match(
+    lookup('берс варка', '--level', '48'),
+    /Chant of Berserker · ранг 4.*Фіз. атака \+7%.*Warcryer 44→3, 48→4, 52→5/,
+  )
+  assert.match(lookup('1363', '--level', '70'), /Сила кріта \+6%.*25 Spirit Ore.*Warcryer 70→1, 75→2/)
+  assert.match(lookup('PoF', '--level', '75'), /Сила кріта \+10%.*10 Spirit Ore/)
+  assert.match(lookup('11235'), /Stigma of Shilien.*-40%.*Shillien Elder 40→1/)
+  assert.match(lookup('11066'), /кинджал або парні кинджали \+ легка броня.*\+25%/)
+  assert.match(lookup('11315'), /кастети.*Сила кріта \+35%/)
+  assert.match(lookup('11290', '--level', '74'), /Light of Revelation.*Сила удару 87.*Prophet/)
+  assert.equal(JSON.parse(lookup('Light of Revelation', '--json')).length, 2)
+  const [v] = JSON.parse(lookup('11107', '--json', '--level', '59'))
+  assert.equal(v.rank, 0)
+  assert.match(v.details, /Ще недоступне/)
+  assert.deepEqual(v.sources[0].levels, [
+    [60, 1],
+    [68, 2],
+    [75, 3],
+  ])
+  assert.equal(run(['--skill', '1363', '--level', '81']).status, 1)
+  assert.equal(run(['--skill', '1363', '--level', 'x']).status, 1)
 })

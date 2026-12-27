@@ -216,8 +216,8 @@ export function AdvisorResults({
       )}
       {view === 'shared' ? (
         <Text type="supporting" size="sm">
-          Спочатку наклади спільні бафи. Пісні, танці й ритми однакові для всіх.
-          {!!plan.actions?.removals && ' Потім танк знімає із себе позначений баф.'} Наприкінці додай
+          Спочатку наклади спільні бафи. Усі зберігають однакові ритми в музичних слотах.
+          {!!plan.actions?.removals && ' Потім танк знімає із себе позначені ефекти.'} Наприкінці додай
           персональні бафи з «Окремо».
         </Text>
       ) : (
@@ -229,7 +229,7 @@ export function AdvisorResults({
           <Text weight="semibold" xstyle={role === 'damage' ? s.up : s.muted}>
             {fmt(result.average, 1)} DPS у середньому
             {Math.abs(result.average - result.dps) > 0.05 &&
-              ' · ' + fmt(result.dps, 1) + ' DPS під бафом танка'}
+              ' · ' + fmt(result.dps, 1) + ' DPS під час дії всіх підсилень'}
           </Text>
           <Text type="supporting" size="sm">
             {roleHint[role]}

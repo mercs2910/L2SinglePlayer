@@ -13,6 +13,8 @@ import {
   actualClass,
   suggest,
   slots,
+  takesNoSlot,
+  overlaps,
   supportJobs,
   supportPool,
   restoreSupporters,
@@ -45,13 +47,15 @@ test('Sagittarius +3 Focus vs Ketra Orc Raider: GameServer.jar reference, 121 ro
 })
 test('buff ranks, stacking groups, target direction and the critical cap', () => {
   const b = preset(initial, [1242, 274, 1363, 1356, 1253])
-  assert.deepEqual(b.buffs, { 1253: 3, 274: 1, 1356: 1 })
-  close(calculate(b).a.critDmg, 1.35 ** 2)
-  close(calculate(withBuff(b, 1242, 1)).a.critDmg, 1.3 * 1.35)
+  assert.deepEqual(b.buffs, { 1253: 3, 274: 1, 1356: 2 })
+  close(calculate(b).a.critDmg, 1.35 ** 2 * 1.1)
+  close(calculate(withBuff(b, 1242, 1)).a.critDmg, 1.3 * 1.35 * 1.1)
   assert.equal(calculate(preset(initial, [1077, 269, 1363])).a.critRate, 500)
   assert.equal(calculate(preset(initial, [1357])).a.critDmg, 1)
   const back = calculate(preset({ ...initial, position: 'back' }, [1357]))
-  assert.equal(back.a.critDmg, 1.2)
+  assert.equal(back.a.critDmg, 1)
+  assert.equal(back.a.critRate, 272)
+  assert.equal(back.a.mCritPower, 1.1)
   assert.ok(back.hit > calculate(initial).hit)
   const dagger = preset({ ...initial, job: 108, weapon: 6590 }, [355, 357])
   assert.deepEqual(dagger.buffs, { 357: 1 })
@@ -160,7 +164,9 @@ test('local data overlays supply Shining Bow Focus and the epic doubles', () => 
 
 test('24 regular, 12 music and 4 debuff slots are independent, with or without passives', () => {
   // Stock Interlude effects are still valid for old builds.
-  const original = db.support.filter((i) => !db.effects[i].pair && !db.effects[i].massOf)
+  const original = db.support.filter(
+    (i) => !db.effects[i].pair && !db.effects[i].massOf && !takesNoSlot(db.effects[i]),
+  )
   const normal = original.filter((i) => db.effects[i].category === 'support')
   const music = original.filter((i) => db.effects[i].category === 'music')
   function check(b, n, songs, debuffs) {
@@ -177,9 +183,7 @@ test('24 regular, 12 music and 4 debuff slots are independent, with or without p
     check(withBuff(songs, 1242, 3), 1, 12, 0)
     const filled = preset(start, [...normal, ...music])
     check(filled, 24, 12, 0)
-    const extra = original.filter(
-      (i) => !orderedBuffs(filled).some((j) => db.effects[i].group === db.effects[j].group),
-    )
+    const extra = original.filter((i) => !orderedBuffs(filled).some((j) => overlaps(i, j)))
     assert.ok(extra.some((i) => music.includes(i)) && extra.some((i) => normal.includes(i)))
     for (const i of extra) assert.equal(withBuff(filled, i, 1), filled)
     const toggle = withBuff(filled, 312, 1)
@@ -292,7 +296,7 @@ test('server support trees combine by skill, inherit lower professions and cap e
   assert.deepEqual(party[11004], { max: 4, sources: { 97: 4 } }) // Improved Critical Attack from Cleric
   assert.equal(party[11001].max, 5)
   assert.equal(party[11014].max, 11)
-  assert.equal(party[1363].max, 1)
+  assert.equal(party[1363].max, 2)
   assert.equal(party[1353].max, 1)
   for (const id of [1077, 1068, 1253, 1242, 1356, 274, 269, 4699, 99, 122])
     assert.equal(party[id], undefined)
@@ -301,11 +305,13 @@ test('server support trees combine by skill, inherit lower professions and cap e
   assert.deepEqual(combined[31004], combined[11004])
   assert.deepEqual(combined, supportPool([prophet, bishop]))
   assert.deepEqual(supportPool([bishop]), supportPool([bishop, bishop]))
-  assert.equal(supportPool([{ ...warcryer, level: 77 }])[1363], undefined)
-  assert.equal(supportPool([{ ...warcryer, level: 78 }])[1363].max, 1)
-  assert.equal(supportPool([{ ...warcryer, level: 78 }])[1413], undefined)
+  assert.equal(supportPool([{ ...warcryer, level: 69 }])[1363], undefined)
+  assert.equal(supportPool([{ ...warcryer, level: 70 }])[1363].max, 1)
+  assert.equal(supportPool([{ ...warcryer, level: 74 }])[1413], undefined)
+  assert.equal(supportPool([{ ...warcryer, level: 75 }])[1413].max, 1)
   assert.equal(supportPool([{ ...warcryer, level: 52 }])[11014].max, 7)
-  assert.equal(supportPool([{ ...bishop, level: 76 }])[1353], undefined)
+  assert.equal(supportPool([{ ...bishop, level: 71 }])[1353], undefined)
+  assert.equal(supportPool([{ ...bishop, level: 72 }])[1353].max, 1)
   assert.deepEqual(restoreSupporters(), [])
   assert.deepEqual(
     restoreSupporters([null, {}, { job: 92 }, bishop, bishop, { job: 116, level: 900 }]),
@@ -363,7 +369,7 @@ test('applying a roster merges learned replacements while preserving order, pers
 test('automatic and preset choices honour available ranks and use matching chants', () => {
   const party = supportPool([warcryer, bishop])
   const kit = preset(initial, [1242, 1077, 1086, 1068, 1062, 274, 269, 1363, 4699], party)
-  assert.deepEqual(kit.buffs, { 11011: 10, 1062: 1, 11013: 10, 11014: 11, 1363: 1 })
+  assert.deepEqual(kit.buffs, { 11011: 10, 11350: 5, 11013: 10, 11014: 11, 1363: 2 })
   assert.equal(suggest(initial, 30, {}), initial)
   assert.equal(suggest(initial, 30, supportPool([bishop])).buffs[11004], 4)
   const existing = withBuff(initial, 1077, 1)

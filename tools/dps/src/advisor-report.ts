@@ -45,6 +45,7 @@ export function battleText(b: Build) {
   return [
     equipmentText(b),
     db.magic[b.spell]?.name ?? 'Автоатака',
+    ...(b.spell === 11296 ? [b.targetLowHp ? 'HP цілі ≤30%' : 'HP цілі >30%'] : []),
     db.monsters[b.target]?.name ?? 'Власна ціль',
   ].join(' · ')
 }

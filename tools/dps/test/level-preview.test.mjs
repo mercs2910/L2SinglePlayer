@@ -55,7 +55,7 @@ function verify(preview) {
     for (const shared of plan.common) {
       if (shared.removeFrom?.includes(i + 1)) {
         assert.equal(role, 'tank')
-        assert.equal(db.effects[shared.id].group, 'BERSERKER')
+        assert.ok([21062, 11350, 1261, 11107].includes(shared.id) && db.effects[shared.id].removable)
         assert.equal(b.buffs[shared.id], undefined)
       } else assert.equal(b.buffs[shared.id], shared.rank)
     }
@@ -69,21 +69,24 @@ function verify(preview) {
   if (request.goal === 'dps') assert.ok(Math.abs(fighterDps(plan).after - plan.fighterDamage) < 1e-6)
 }
 
-test('a fixed duo can step the hero, the buffer, or both across the level 78 threshold', () => {
+test('a fixed duo can step the hero, the buffer, or both across both Victory ranks', () => {
   const base = sourceFor('Лучник 78, варк 78')
   const before = structuredClone(base)
-  const support = previewLevels(base, [78, 77])
+  const support = previewLevels(base, [78, 74])
   const hero = previewLevels(base, [77, 78])
-  const both = previewLevels(base, [77, 77])
+  const both = previewLevels(base, [69, 69])
   const restored = previewLevels(base, [78, 78])
   for (const step of [support, hero, both, restored]) verify(step)
-  assert.equal(first(support).build.buffs[1363], undefined)
-  assert.deepEqual(first(support).roster, [{ job: 116, level: 77 }])
-  assert.equal(first(hero).build.buffs[1363], 1)
+  assert.equal(first(support).build.buffs[1363], 1)
+  assert.deepEqual(first(support).roster, [{ job: 116, level: 74 }])
+  assert.equal(first(hero).build.buffs[1363], 2)
   assert.equal(first(both).build.buffs[1363], undefined)
   assert.equal(first(hero).build.level, 77)
   assert.equal(first(support).build.level, 78)
-  assert.deepEqual(levelChanges(base.builds[0], first(support).build).changes, ['− Chant of Victory'])
+  assert.ok(
+    levelChanges(base.builds[0], first(support).build).changes.includes('Chant of Victory 2 → 1'),
+  )
+  assert.ok(levelChanges(base.builds[0], first(both).build).changes.includes('− Chant of Victory'))
   assert.ok(levelChanges(base.builds[0], first(support).build).delta < 0)
   assert.deepEqual(first(restored).build, base.builds[0])
   assert.deepEqual(before, base)
@@ -121,7 +124,7 @@ test('all 80 levels use the server tree, including no skills, split skills, rank
         assert.ok(!build.buffs[274])
       }
       if (support === 116 && level === 60) assert.equal(build.buffs[11014], 9)
-      if (support === 98) assert.equal(!!build.buffs[1356], level >= 78)
+      if (support === 98) assert.equal(build.buffs[11307], level >= 75 ? 2 : level >= 70 ? 1 : undefined)
     }
   }
 })
@@ -141,7 +144,7 @@ test('stepping a runner-up preserves only its chosen supports, slot caps and res
   const limited = sourceFor(
     'ADEN1 {"job":92,"level":78,"team":[[116,78]],"require":[1363],"exclude":[1390],"free":2,"music":0}',
   )
-  const down = previewLevels(limited, [78, 77])
+  const down = previewLevels(limited, [78, 69])
   const up = previewLevels(down.source, [78, 78])
   verify(down)
   verify(up)
@@ -208,14 +211,14 @@ test('party step preserves identical archers, recruited supports, role weights a
   assert.equal(plan.characters[1].result.build.level, 77)
   assert.equal(plan.characters[0].result.build.level, 76)
   assert.ok(plan.common.some((p) => p.id === 1363))
-  const next = previewLevels(source, [76, 77, 77, 77, 76, 77, 80, 77])
+  const next = previewLevels(source, [76, 77, 77, 77, 76, 77, 80, 69])
   verify(next)
   const items = readSets(JSON.stringify(captureParty(next.report.variants[0], [])))
   assert.equal(items.length, 8)
   for (const item of items) {
     assert.equal(item.party.goal, 'dps')
     assert.ok(!item.build.buffs[1363])
-    assert.equal(item.roster.find((m) => m.job === 116).level, 77)
+    assert.equal(item.roster.find((m) => m.job === 116).level, 69)
   }
 })
 

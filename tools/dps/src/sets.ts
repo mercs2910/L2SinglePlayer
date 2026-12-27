@@ -6,9 +6,11 @@ import {
   orderedBuffs,
   restoreSupporters,
   slots,
+  removableBerserker,
   supportPool,
   supportChanges,
   tankCycle,
+  hasShield,
   type Build,
   type Supporter,
   type SupportPool,
@@ -123,14 +125,15 @@ export function readSets(raw: string | null): SavedSet[] {
       if (
         remove !== undefined &&
         (!Array.isArray(remove) ||
-          remove.length > 1 ||
+          remove.length > 2 ||
+          new Set(remove.map((p) => effects[p?.id]?.group)).size !== remove.length ||
           member.role !== 'tank' ||
           remove.some(
             (p) =>
               !p ||
               !Number.isInteger(p.id) ||
-              !effects[p.id]?.removable ||
-              effects[p.id].group !== 'BERSERKER' ||
+              !effects[p.id] ||
+              !removableBerserker(effects[p.id]) ||
               !Number.isInteger(p.rank) ||
               p.rank < 1 ||
               p.rank > effects[p.id].max,
@@ -158,6 +161,7 @@ export function moveItem<T>(list: T[], from: number, to: number) {
 export function effectKind(id: number) {
   const e = effects[id]
   if (e.toggle) return 'Перемикач без слота'
+  if (e.separate) return 'Без слота'
   if (e.category === 'self') return 'Власний баф'
   if (e.tank) return 'Групове вміння танка'
   if (e.pair) return e.category === 'music' ? 'Ритм' : 'Комбінований баф'
@@ -197,7 +201,7 @@ export function debuffText(b: Build) {
     details(
       side === 'target' ? 'На цілі' : 'На персонажі',
       skillText(id, rank),
-      description(b, id, rank),
+      description(b, id, rank, side),
       effectNote(id, rank),
     ),
   )
@@ -215,6 +219,8 @@ function exampleText(item: SavedSet, index: number) {
   const mode = b.spell
     ? details(
         `${magic[b.spell].name} рів. ${result.ranks[b.spell]}`,
+        b.spell === 11296 ? (b.targetLowHp ? 'HP цілі ≤30%' : 'HP цілі >30%') : '',
+        b.spell === 49 ? 'ціль належить до нежиті' : '',
         ['без зарядів', 'SpS', 'BSpS'][b.spellshot],
       )
     : details(
@@ -268,7 +274,8 @@ function exampleText(item: SavedSet, index: number) {
       `HP ${b.hp}%`,
       'пасивні вміння ' + (b.passives ? 'увімкнено' : 'вимкнено'),
     ),
-    `Зброя — ${weapons[b.weapon].name} +${b.enchant} (ID ${b.weapon})`,
+    `Зброя — ${weapons[b.weapon].name} +${b.enchant} (ID ${b.weapon})` +
+      (hasShield(b) ? ' · зі щитом' : ''),
     `Броня — ${sets[b.armor]?.name ?? 'без комплекту'} · Біжутерія — ${jewelry}`,
     'Тату — ' + attrs.map((attr) => attr + ' ' + signed(b.tattoos[attr])).join(', '),
     `Ціль — ${targetName} рів. ${defence.level} · до дебафів ${protection}`,
@@ -277,7 +284,7 @@ function exampleText(item: SavedSet, index: number) {
     `Оцінка калькулятора — ${fmt(result.dps, 1)} DPS · шанс кріта ${fmt(result.crit * 100, 1)}%`,
     ...(cycle
       ? [
-          `DPS вище діє під час ${cycle.name}. З одним танком за умови застосування кожні ${cycle.reuse} с на ${cycle.duration} с середній DPS — ${fmt(cycle.average, 1)}. Одночасно діє тільки одне підсилення танка.`,
+          `DPS вище показує активні ефекти. ${cycle.summary}. Розрахунковий середній DPS — ${fmt(cycle.average, 1)}.`,
         ]
       : []),
     '',
@@ -292,7 +299,7 @@ export function forAI(items: SavedSet[]) {
     'Використай мої набори як приклади для підбору схожого білда.',
     ...(items.some((item) => item.party)
       ? [
-          'Набори однієї пачки — одночасні учасники. Пісні, танці й ритми мають бути однаковими для всіх. Скороти кількість дій за допомогою масових бафів. Врахуй пріоритет кожного учасника й особисте зняття берса танком.',
+          'Набори однієї пачки — одночасні учасники. Пісні, танці й ритми в музичних слотах мають бути однаковими для всіх. Скороти кількість дій за допомогою масових бафів. Врахуй пріоритет кожного учасника й особисте зняття берса танком. Dance of Berserker діє поза музичними слотами.',
         ]
       : items.length > 1
         ? ['Коли підходять кілька прикладів, віддавай перевагу тому, що вище у списку.']

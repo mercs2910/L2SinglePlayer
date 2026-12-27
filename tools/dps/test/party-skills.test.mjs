@@ -28,12 +28,12 @@ const caster = (job, level = 80) => ({ job, level })
 const spells = (job, level) => supportPool([caster(job, level)])
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, a + ' ≠ ' + b)
 
-test('the complete server extension has all 40 combined spells and 49 mass icons with double MP', () => {
+test('the server has 40 combined spells and 51 mass variants with distinct MP and ore costs', () => {
   const pairs = db.support.filter((id) => db.effects[id].pair)
   const mass = db.support.filter((id) => db.effects[id].massOf)
   assert.equal(pairs.length, 40)
   assert.equal(pairs.filter((i) => db.effects[i].category === 'music').length, 14)
-  assert.equal(mass.length, 49)
+  assert.equal(mass.length, 51)
   for (const id of mass) {
     const e = db.effects[id],
       base = db.effects[e.massOf]
@@ -41,8 +41,12 @@ test('the complete server extension has all 40 combined spells and 49 mass icons
     assert.equal(e.group, base.group)
     assert.deepEqual(
       e.mp,
-      base.mp.map((cost) => 2 * cost),
+      base.mp.map((cost) => ([21355, 21356, 21357, 31305, 31307].includes(id) ? 3 * cost : 2 * cost)),
     )
+    if ([21355, 21356, 21357, 31307].includes(id)) {
+      assert.deepEqual(base.ore, [5, 10])
+      assert.deepEqual(e.ore, [25, 50])
+    }
     assert.deepEqual(e.mods, base.mods)
     assert.deepEqual(e.details, base.details)
     assert.ok(db.icons[id] && db.icons[base.id])

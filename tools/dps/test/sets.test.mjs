@@ -115,7 +115,7 @@ test('one file can rank distinct examples and describe a manual target, magic, g
   assert.match(text, /INT \+4/)
   assert.ok(text.includes(db.jewels[6658].name))
   assert.ok(text.includes(db.sets[58].name))
-  assert.match(text, /Acumen .*Баф · Hierophant ·/)
+  assert.match(text, /Acumen .*Баф · Cardinal або Hierophant ·/)
   assert.match(text, /Бафи не вибрані/)
   assert.equal(moveItem(all, 0, -1), all)
   assert.equal(moveItem(all, 1, 2), all)
@@ -139,6 +139,6 @@ test('a full build round-trips without losing ranks or slot assignments', () => 
     forAI([restored])
       .split('\n')
       .filter((line) => /^\d+\. /.test(line)).length,
-    36,
+    36 + orderedBuffs(b).filter((id) => db.effects[id].separate).length,
   )
 })

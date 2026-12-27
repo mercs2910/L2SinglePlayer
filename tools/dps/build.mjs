@@ -18,8 +18,13 @@ try {
     ],
     { stdio: 'inherit' },
   )
+  // The editor payload includes a second copy of all sources, data and
+  // icons. Keep the offline runtime self-contained and below doctor's 5 MB
+  // scan limit. The original editable project lives in src/.
   const html = readFileSync(file, 'utf8')
-  writeFileSync(file, html.replace('<html lang="en"', '<html lang="uk"'))
+    .replace('<html lang="en"', '<html lang="uk"')
+    .replace(/<script type="application\/x-astryx-source">[\s\S]*?<\/script>/, '')
+  writeFileSync(file, html)
   renameSync(file, 'dist/index.html')
 } finally {
   rmSync(temp, { recursive: true })

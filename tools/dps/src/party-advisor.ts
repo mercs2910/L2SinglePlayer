@@ -2,7 +2,9 @@ import {
   db,
   supportJobs,
   supportPool,
+  learned,
   overlaps,
+  removableBerserker,
   type Build,
   type Supporter,
   type SupportPool,
@@ -111,14 +113,7 @@ function gain(seat: Seat, p: Candidate) {
 // The only routine correction in this party: tanks remove the defence
 // penalty from group Berserker. Everyone keeps the same songs and dances.
 function tankDropsBerserker(s: Seat, p: Candidate) {
-  const effect = effects[p.id]
-  return (
-    s.actor.role === 'tank' &&
-    p.slot === 'normal' &&
-    effect.group === 'BERSERKER' &&
-    effect.party &&
-    effect.removable
-  )
+  return s.actor.role === 'tank' && removableBerserker(effects[p.id])
 }
 function groupCast(seats: Seat[], ps: Candidate[]) {
   let score = zero
@@ -238,7 +233,7 @@ function combineSingles(seats: Seat[], pool: SupportPool, required: Set<number>)
 // the plan, then has space for personal casts. Never free a dance slot.
 function fillAfterRemoval(seats: Seat[]) {
   for (const s of seats) {
-    const freed = s.picks.filter((p) => p.remove).length
+    const freed = s.picks.filter((p) => p.remove && p.slot === 'normal').length
     if (!freed) continue
     s.remaining.normal += freed
     while (s.remaining.normal > 0) {
@@ -275,10 +270,18 @@ function planCasts(seats: Seat[], pool: SupportPool, request: Request) {
     if (ps.every((p) => p !== null)) group.push(ps)
   }
   const individual = ids.filter((id) => !effects[id].party)
+  // PARTY_OTHER cannot target its caster. Two casters can cover each
+  // other, even when they have the same profession.
+  function canReceive(seat: Seat, id: number) {
+    return !effects[id].other || seats.some((s) => s !== seat && learned(s.member, 'gives')[id])
+  }
   for (const seat of seats)
     seat.single = seat.actor
       .options(pool, individual)
-      .filter((p) => seat.actor.role !== 'tank' || effects[p.id].group !== 'BERSERKER')
+      .filter(
+        (p) =>
+          canReceive(seat, p.id) && (seat.actor.role !== 'tank' || effects[p.id].group !== 'BERSERKER'),
+      )
   const required = new Set<number>()
   // "Keep active" may start with music on only one saved character. Bring
   // everyone to that rank, or reject the lineup if no bard or slot allows it.
@@ -298,9 +301,16 @@ function planCasts(seats: Seat[], pool: SupportPool, request: Request) {
   for (const id of request.require ?? []) {
     if (required.has(id)) continue
     const cast =
-      group.find((ps) => ps[0].id === id) ??
-      group.find((ps) => effects[ps[0].id].massOf === id) ??
-      group.find((ps) => matches(ps[0].id, id))
+      id === 1062
+        ? group
+            .filter((ps) => matches(ps[0].id, id))
+            .sort(
+              (a, b) =>
+                b[0].rank - a[0].rank || compare(groupCast(seats, b).score, groupCast(seats, a).score),
+            )[0]
+        : (group.find((ps) => ps[0].id === id) ??
+          group.find((ps) => effects[ps[0].id].massOf === id) ??
+          group.find((ps) => matches(ps[0].id, id)))
     if (cast) {
       if (required.has(cast[0].id)) continue
       if (!seats.every((s, i) => accepts(s, cast[i]))) return
@@ -308,7 +318,9 @@ function planCasts(seats: Seat[], pool: SupportPool, request: Request) {
       seats.forEach((s, i) => include(s, picks[i]))
       required.add(cast[0].id)
     } else {
+      if (effects[id].other && (!pool[id] || seats.length < 2)) return
       for (const seat of seats) {
+        if (!canReceive(seat, id)) continue
         if (effects[id].group === 'BERSERKER' && seat.actor.role === 'tank') continue
         if (seat.actor.locked.some((old) => matches(old, id))) continue
         const p = seat.single.find((p) => p.id === id) ?? seat.single.find((p) => matches(p.id, id))
@@ -485,13 +497,21 @@ export function* partySearch(
           currentProfession(member) +
           ' разом із дебафами цілі понад чотири ефекти. Перевір набір і ціль.',
       )
-    const current = { ...(own ?? b), target: b.target, custom: b.custom, night: b.night, debuffs }
+    const current = {
+      ...(own ?? b),
+      target: b.target,
+      custom: b.custom,
+      targetLowHp: !!b.targetLowHp,
+      night: b.night,
+      debuffs,
+    }
     const options: Request = {
       ...member,
       role: member.role ?? roleFor(member.job),
       self: r.self,
       keep: !!r.keep && (!!saved || index === 0),
       exclude: r.exclude,
+      require: r.require,
       free: member.free ?? r.free,
       music: member.music ?? r.music,
       focus: member.focus ?? r.focus,

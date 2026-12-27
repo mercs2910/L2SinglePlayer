@@ -1,8 +1,9 @@
 import * as stylex from '@stylexjs/stylex'
 import { HStack, VStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
-import { db, orderedBuffs, withBuff, withDebuff, type Build, type Side } from './engine.ts'
+import { db, orderedBuffs, withBuff, withDebuff, takesNoSlot, type Build, type Side } from './engine.ts'
 import { s } from './styles.ts'
+import { skillLabel } from './format.ts'
 
 export const tabNames = {
   all: 'Усі',
@@ -32,12 +33,14 @@ type Props = {
 
 export function EffectSlots({ b, apply, filter }: Props) {
   const selected = orderedBuffs(b).map((id) => ({ id, rank: b.buffs[id] }))
-  const toggles = selected.filter(({ id }) => db.effects[id].toggle)
+  const separate = selected.filter(({ id }) => takesNoSlot(db.effects[id]))
   const groups = [
     {
       tab: 'support',
       max: db.limits.MaxBuffAmount,
-      cells: selected.filter(({ id }) => !db.effects[id].toggle && db.effects[id].category !== 'music'),
+      cells: selected.filter(
+        ({ id }) => !takesNoSlot(db.effects[id]) && db.effects[id].category !== 'music',
+      ),
     },
     {
       tab: 'music',
@@ -47,7 +50,7 @@ export function EffectSlots({ b, apply, filter }: Props) {
     { tab: 'debuff', max: db.limits.MaxDebuffAmount, cells: b.debuffs },
   ] as const
   function slot({ id, rank, side }: Entry & { rank: number }) {
-    const name = db.effects[id].name
+    const name = skillLabel(id)
     const label = name + (side ? ' ' + sideLabels[side].toLowerCase() : '')
     const remove = () => apply(side ? withDebuff(b, id, 0, side) : withBuff(b, id, 0))
     return (
@@ -117,10 +120,10 @@ export function EffectSlots({ b, apply, filter }: Props) {
           )
         })}
       </section>
-      {!!toggles.length && (
+      {!!separate.length && (
         <HStack wrap="wrap" gap={1} vAlign="center">
           <Text type="supporting">Без слота</Text>
-          {toggles.map(slot)}
+          {separate.map(slot)}
         </HStack>
       )}
     </VStack>

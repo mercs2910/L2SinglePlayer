@@ -47,8 +47,8 @@ const names: Record<number, string[]> = {
   114: ['тиран', 'тир', 'тір', 'тюрант'],
   115: ['овер', 'овера', 'ол', 'ol', 'оверлорд'],
   116: ['варк', 'варка', 'варкраер', 'варкраєр', 'вк', 'wc', 'warcrier', 'варкрієр'],
-  117: ['спойлер', 'спойл'],
-  118: ['крафтер', 'коваль'],
+  117: ['спойлер', 'спойл', 'спойлера', 'спойлером'],
+  118: ['крафтер', 'коваль', 'коваля', 'ковалем', 'крафт', 'крафтера'],
 }
 const jobNames = new Map<string, number>()
 for (const j of jobs)
@@ -294,7 +294,21 @@ const numberWords: Record<string, string> = {
   чотирьох: '4',
   чотири: '4',
 }
-const skillNames = new Map<string, number>([
+export const skillNames = new Map<string, number>([
+  ['танець берса', 11107],
+  ['танцю берса', 11107],
+  ['берс варка', 11350],
+  ['берса варка', 11350],
+  ['пророцтво землі', 11307],
+  ['пророцтва землі', 11307],
+  ['бойова аура', 11155],
+  ['бойову ауру', 11155],
+  ['бойової аури', 11155],
+  ['монетка', 11061],
+  ['монетку', 11061],
+  ['монетки', 11061],
+  ['заточка зброї', 11071],
+  ['заточка броні', 11072],
   ['берсом', 1062],
   ['берцем', 1062],
   ['берцом', 1062],
@@ -308,10 +322,14 @@ const skillNames = new Map<string, number>([
   ['cov', 1363],
   ['поф', 1356],
   ['pof', 1356],
+  ['пое', 11307],
+  ['poe', 11307],
   ...Object.values(effects)
-    .filter((e) => db.support.includes(e.id) || e.category === 'self')
+    .filter((e) => e.id !== 11315 && (db.support.includes(e.id) || e.category === 'self'))
     .map((e): [string, number] => [e.name.toLowerCase(), e.id]),
+  ['counter critical (спрацювання)', 11315],
 ])
+const phrases = [...skillNames].sort(([a], [b]) => b.length - a.length)
 function readLocal(
   text: string,
   b: Build,
@@ -327,16 +345,16 @@ function readLocal(
     .replace(/(\d+)[ -]?(?:го|й)(?!\p{L})/gu, '$1')
   const r: Request = {}
   let clean = q
-  for (const [w, id] of skillNames) {
-    const at = clean.indexOf(w)
-    if (at === -1 || /[\p{L}]/u.test(clean[at - 1] ?? '') || /[\p{L}]/u.test(clean[at + w.length] ?? ''))
-      continue
-    const prefix = clean.slice(0, at)
-    if (/(?:без|виключи|прибери|не додавай|no)\s*$/u.test(prefix)) (r.exclude ??= []).push(id)
-    else if (/(?:обов[’']?язково|додай|залиш|хочу|потрібен|require|must|із|з)\s*$/u.test(prefix))
-      (r.require ??= []).push(id)
-    else continue
-    clean = clean.slice(0, at) + '#'.repeat(w.length) + clean.slice(at + w.length)
+  for (const [w, id] of phrases) {
+    for (let at = clean.indexOf(w); at >= 0; at = clean.indexOf(w, at + w.length)) {
+      if (/[\p{L}]/u.test(clean[at - 1] ?? '') || /[\p{L}]/u.test(clean[at + w.length] ?? '')) continue
+      const prefix = clean.slice(0, at)
+      if (/(?:без|виключи|прибери|не додавай|no)\s*$/u.test(prefix)) (r.exclude ??= []).push(id)
+      else if (/(?:обов[’']?язково|додай|залиш|хочу|потрібен|require|must|із|з)\s*$/u.test(prefix))
+        (r.require ??= []).push(id)
+      else continue
+      clean = clean.slice(0, at) + '#'.repeat(w.length) + clean.slice(at + w.length)
+    }
   }
   if (
     /(?:без|не бери|виключи|не додавай)\s+[\p{L}]/u.test(
@@ -624,7 +642,7 @@ export function modelPrompt(text: string, b: Build, roster: Supporter[], default
     'Для пачки замість job,level,role дай members до 9 учасників включно з сапортами, напр. [[90,78,"tank",2],[92,78],[98,78]] (ID,рівень,роль?,вага 1–3?). Можна об’єкт з job,level,role,weight,focus,free,music. goal dps для максимуму сумарної шкоди бійців або balanced для балансу ролей. У пачці limit — скільки додаткових сапортів добрати. Для повної пачки mode fixed і без team.',
     'Професії ' +
       jobs.map((j) => j + ' ' + profession(j)).join(', ') +
-      '. Лучник 92, танк 90, маг 94, якщо тип не уточнений і поточний не підходить. БД 107 СвС/SVS 100 ПП 98 варк 116. Хіли 97/105/112, бафери 98/116/115. Якщо названо альтернативи, залиш лише їх у candidates.',
+      '. Лучник 92, танк 90, маг 94, якщо тип не уточнений і поточний не підходить. БД 107 СвС/SVS 100 ПП 98 варк 116 спойлер 117 коваль 118. Хіли 97/105/112, бафери 98/116/115. Якщо названо альтернативи, залиш лише їх у candidates. Ранги, спільні ритми, окремі слоти й зняття берса танком розраховуються локально.',
     'Зараз ' +
       JSON.stringify({
         job: b.job,

@@ -6,11 +6,15 @@ import {
   normalize,
   operations,
   overlaps,
+  castFamily,
+  hasShield,
   slots,
   orderedBuffs,
   supportPool,
   meets,
   buffBlocker,
+  takesNoSlot,
+  uptimeFor,
   tankCycle,
   type Build,
   type Supporter,
@@ -24,7 +28,7 @@ export const healers = [97, 105, 112]
 export const buffers = [116, 98, 115]
 export const bards = [107, 100]
 export const tanks = [90, 91, 99, 106]
-export const regularParty = [...buffers, ...healers, ...bards, 96, 104]
+export const regularParty = [...buffers, ...healers, ...bards, 96, 104, 117, 118]
 export const roleNames = {
   damage: 'Шкода',
   tank: 'Танк',
@@ -94,7 +98,12 @@ export function prepareHero(b: Build, request: Request, example = false) {
   const { job = b.job, level = b.level } = request
   if (!example && job === b.job) return normalize({ ...b, level, ...equipmentAtLevel(b, level) })
   const equipment = exampleEquipment({ job, level })
-  const spell = ({ 94: 1230, 95: 1148, 103: 1235, 110: 1239 } as Record<number, number>)[job]
+  const spell = (
+    { 94: 1230, 95: 1148, 103: 1235, 110: 1239, 97: 11220, 98: 11290, 105: 11220, 112: 11220 } as Record<
+      number,
+      number
+    >
+  )[job]
   return normalize({
     ...initial,
     job,
@@ -103,6 +112,7 @@ export function prepareHero(b: Build, request: Request, example = false) {
     enchant: db.weapons[equipment.weapon].grade === 'NONE' ? 0 : initial.enchant,
     spell: spell ?? 0,
     target: b.target,
+    targetLowHp: !!b.targetLowHp,
     custom: b.custom,
     position: db.weapons[equipment.weapon].kind === 'DAGGER' ? 'back' : b.position,
     night: b.night,
@@ -243,8 +253,7 @@ function utilityOf(b: Build, id: number, rank: number, role: Role, focus: Focus[
   const caster = role === 'healer' || role === 'support'
   const gains = new Map<Focus, number>()
   const melee = !b.spell && db.weapons[b.weapon].kind !== 'BOW'
-  const shield =
-    ['SWORD', 'BLUNT', 'DAGGER'].includes(db.weapons[b.weapon].kind) && !db.weapons[b.weapon].two
+  const shield = hasShield(b)
   function add(key: Focus, amount: number) {
     const n = focus.indexOf(key)
     const weight = (weights[key] ?? 0) + (n < 0 ? 0 : 3 / (1 + n * 0.35))
@@ -257,10 +266,13 @@ function utilityOf(b: Build, id: number, rank: number, role: Role, focus: Focus[
     const n = op === 'mul' ? (value - 1) * 100 : op === 'sub' ? -value : value
     switch (stat) {
       case 'pDef':
-        add('pdef', n)
+        add('pdef', op === 'mul' ? n : n / 10)
         break
       case 'mDef':
-        add('mdef', n)
+        add('mdef', op === 'mul' ? n : n / 10)
+        break
+      case 'defCritDamage':
+        add('pdef', -n * 0.45)
         break
       case 'rEvas':
         add('pdef', n * 1.2)
@@ -274,6 +286,9 @@ function utilityOf(b: Build, id: number, rank: number, role: Role, focus: Focus[
         break
       case 'maxCp':
         add('cp', op === 'mul' ? n : n / 25)
+        break
+      case 'regCp':
+        add('cp', n * 0.2)
         break
       case 'maxMp':
         add('mp', n)
@@ -346,11 +361,6 @@ function utilityOf(b: Build, id: number, rank: number, role: Role, focus: Focus[
   return { utility: all.reduce((sum, [, v]) => sum + v, 0), reasons }
 }
 
-const uptimeFor = (id: number, rank: number) => {
-  const e = effects[id]
-  return e.tank && e.duration ? e.duration / e.tank.reuse[rank - 1] : 1
-}
-
 function sourceName(id: number, pool: SupportPool, hero: Build, team: Supporter[]) {
   if (effects[id].category === 'self') return 'Своє'
   const item = pool[id]
@@ -360,7 +370,9 @@ function sourceName(id: number, pool: SupportPool, hero: Build, team: Supporter[
     .filter((job) => item.sources[job] >= item.max)
   return names
     .map((job) =>
-      job === hero.job && learned(hero, 'gives')[id] >= item.max ? 'Своє' : casterName(job, team),
+      !effects[id].other && job === hero.job && learned(hero, 'gives')[id] >= item.max
+        ? 'Своє'
+        : casterName(job, team),
     )
     .join(' / ')
 }
@@ -371,12 +383,8 @@ function matches(id: number, old: number) {
   const e = effects[id]
   const base = effects[old].massOf ?? old
   // Single and mass forms, the actual upgrades of a shortcut, and the two
-  // names of Berserker Spirit. Do not conflate different prophecies.
-  return (
-    (e.massOf ?? id) === base ||
-    effects[e.massOf ?? id].pair?.replaces.includes(base) ||
-    (e.group === 'BERSERKER' && effects[old].group === e.group)
-  )
+  // equivalent chants. Do not conflate different prophecies.
+  return castFamily(id) === castFamily(old) || effects[e.massOf ?? id].pair?.replaces.includes(base)
 }
 function availableIds(pool: SupportPool) {
   return Object.keys(pool)
@@ -413,6 +421,7 @@ export function makeAdvisor(hero: Build, r: Request) {
     const e = effects[id]
     if (
       locked.some((old) => overlaps(old, id)) ||
+      (e.situational && !r.require?.some((wanted) => matches(id, wanted))) ||
       original.debuffs.some((d) => d.side === 'player' && overlaps(d.id, id)) ||
       r.exclude?.some((no) => matches(id, no)) ||
       !meets(hero, e.requires) ||
@@ -431,10 +440,20 @@ export function makeAdvisor(hero: Build, r: Request) {
             'mCritRate',
             'mCritPower',
             'mReuse',
+            'castTime',
             'holyPower',
+            'darkPower',
             'pveMagicalDmg',
           ].includes(m.stat)
-        : !['mAtk', 'mAtkSpd', 'mCritRate', 'mCritPower', 'mReuse', 'pveMagicalDmg'].includes(m.stat),
+        : ![
+            'mAtk',
+            'mAtkSpd',
+            'mCritRate',
+            'mCritPower',
+            'mReuse',
+            'castTime',
+            'pveMagicalDmg',
+          ].includes(m.stat),
     )
     let attack = ''
     if (mods.length) {
@@ -446,7 +465,7 @@ export function makeAdvisor(hero: Build, r: Request) {
       id,
       rank,
       uptime,
-      slot: e.toggle ? 'toggle' : e.category === 'music' ? 'music' : 'normal',
+      slot: takesNoSlot(e) ? 'toggle' : e.category === 'music' ? 'music' : 'normal',
       attack,
       ...utilityOf(hero, id, rank, role, focus, uptime),
     }
@@ -559,8 +578,14 @@ export function makeAdvisor(hero: Build, r: Request) {
       )
     )
       notes.push('СвС і БД знають спільні ритми. Кожен ритм врахований один раз.')
-    if (picked.some((p) => p.uptime < 1))
-      notes.push('Короткий баф танка враховано в середньому за повний відкат.')
+    if (picked.some((p) => p.uptime < 1 && p.id !== 11061))
+      notes.push(
+        'Короткі бафи враховано в середньому за базовий відкат. Фази їхньої дії вважаються незалежними.',
+      )
+    if (picked.some((p) => p.id === 11061))
+      notes.push(
+        'Один кидок монетки для всієї пачки. Показано атаку для орла і середній DPS за обома результатами 50/50.',
+      )
     if (picked.some((p) => p.id === 313)) notes.push('Snipe передбачає стрільбу без руху.')
     if (priorities.some((p) => p.source === 'Поза складом'))
       notes.push(
@@ -620,12 +645,19 @@ export function* soloSearch(b: Build, roster: Supporter[], r: Request): Search<A
     for (const id of r.require ?? []) {
       if (locked.some((old) => matches(old, id))) continue
       // Use an actual replacement, including merged buffs learned at this level.
-      const exact = all.find((p) => p.id === id)
+      // A generic Berserker request should not lock the Bishop's low rank
+      // when the Warcryer or Overlord has a stronger chant.
+      const exact = id === 1062 ? undefined : all.find((p) => p.id === id)
       const p =
         exact ??
         all
           .filter((p) => matches(p.id, id))
-          .sort((a, b) => value([b]).score - value([a]).score || b.utility - a.utility)[0]
+          .sort(
+            (a, b) =>
+              (id === 1062 ? b.rank - a.rank : 0) ||
+              value([b]).score - value([a]).score ||
+              b.utility - a.utility,
+          )[0]
       if (!p) return
       if (forced.has(p.id)) continue
       if (!left[p.slot] || picked.some((q) => overlaps(q.id, p.id))) return

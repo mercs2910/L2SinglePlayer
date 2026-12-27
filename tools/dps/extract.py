@@ -32,8 +32,13 @@ def overlay(path):
 
 
 def rows(pattern, tag):
-    for path in sorted(DATA.glob(pattern)):
-        yield from ET.parse(path).iter(tag)
+    # The new profession trees replace individual stock files, in addition
+    # to the root-level trees that extend them. Never read both copies.
+    paths = {p.relative_to(DATA) for p in DATA.glob(pattern)}
+    overrides = {p.relative_to(OVERLAY) for p in OVERLAY.glob(pattern)}
+    for path in sorted(paths | overrides):
+        root = overlay(path) if path in overrides else ET.parse(DATA / path)
+        yield from root.iter(tag)
 
 
 def settings(name):
@@ -56,6 +61,12 @@ def datapack(folder, tag, option):
 
 
 cfg = settings("Player.ini")
+durations = {}
+if cfg.get("EnableModifySkillDuration", "").lower() == "true":
+    durations = {
+        int(i): int(seconds)
+        for i, seconds in re.findall(r"(\d+),(\d+)", cfg["SkillDurationList"])
+    }
 limits = {
     k: int(cfg[k])
     for k in (
@@ -95,18 +106,18 @@ hit = {
     s.tag: int(s.get("val")) for s in ET.parse(DATA / "hitConditionBonus.xml").getroot()
 }
 skills = {int(s.get("id")): s for s in datapack("skills", "skill", "CustomSkillsLoad")}
-additional_trees = []
-mass_versions = {}
+additional_trees = [
+    overlay(path.relative_to(OVERLAY))
+    for path in sorted((OVERLAY / "players/skillTrees").glob("*.xml"))
+]
+mass_versions = {
+    i: i - combined_buffs.MASS
+    for tree in additional_trees
+    for row in tree.iter("skill")
+    if (i := int(row.get("skillId"))) >= combined_buffs.MASS
+}
 combined = {s.id: s for s in combined_buffs.skills()}
 tanks = {s.id: s for s in combined_buffs.tank_skills()}
-for name, tree in (("mass_buffs", "MassBuffs"), ("combined_buffs", "CombinedBuffs")):
-    extra = overlay(f"skills/custom/{name}.xml")
-    additional_trees.append(overlay(f"players/skillTrees/{tree}.xml"))
-    for node in extra.iter("skill"):
-        i = int(node.get("id"))
-        skills[i] = node
-        if i >= combined_buffs.MASS:
-            mass_versions[i] = i - combined_buffs.MASS
 items = {int(s.get("id")): s for s in datapack("items", "item", "CustomItemsLoad")}
 kinds = ["BOW", "DAGGER", "DUAL", "DUALFIST", "BLUNT", "SWORD", "POLE"]
 elements = ["fire", "water", "wind", "earth", "holy", "dark"]
@@ -128,6 +139,7 @@ attack = {
     "pveBowDmg",
     "pveMagicalDmg",
     "holyPower",
+    "darkPower",
 }
 defence = {
     "pDef",
@@ -149,9 +161,18 @@ utility = defence | {
     "maxCp",
     "regHp",
     "regMp",
+    "regCp",
+    "physicalSkillPower",
+    "pAtkRange",
+    "transDamToPlayer",
+    "vengeanceMdam",
+    "reflectSkillPhysic",
+    "reflectSkillMagic",
+    "manaCharge",
     "runSpd",
     "rShld",
     "sDef",
+    "shieldDefAngle",
     "cancel",
     "reflectDam",
     "absorbDam",
@@ -192,7 +213,12 @@ def conditions(node):
     result = {}
     for part in node.iter():
         if part.tag in ("using", "game", "player"):
-            result.update(part.attrib)
+            for k, v in part.attrib.items():
+                if k == "kind" and k in result:
+                    # Potential Ability requires BOTH a dagger and light armor.
+                    result.setdefault("also", []).append(v)
+                else:
+                    result[k] = v
         elif part.tag == "not":
             result["invert"] = True
         elif part is not node and part.tag not in ("value", "and"):
@@ -326,11 +352,73 @@ support += [
     364,
     366,
 ]
+# Persistent, short and triggered effects that can be supplied by the new
+# professions. Only actual learned ranks go into a player's support pool.
+support += [
+    11061,
+    11071,
+    11072,
+    11106,
+    11107,
+    11155,
+    11156,
+    11157,
+    341,
+    11226,
+    11229,
+    11230,
+    11232,
+    11234,
+    1410,
+    1418,
+    11300,
+    11301,
+    11305,
+    11306,
+    11307,
+    1411,
+    11350,
+    11351,
+    11352,
+    11353,
+    11354,
+    11355,
+    11361,
+    11362,
+    11363,
+    1427,
+]
+# Effects granted by another skill, for manual "while active" comparisons.
+# 11112–11118 share one abnormal effect at identical ranks (Counter Rhythm).
+triggered_by = {11173: 11172, 11315: 11305, 11359: 11358, 11365: 11364}
+self_triggers = {
+    11075: 11074,
+    11077: 11076,
+    11102: 11101,
+    11112: 11103,
+    11160: 11159,
+    11162: 11161,
+    11168: 11164,
+    11169: 11165,
+    11170: 11166,
+    11171: 11167,
+    11175: 11174,
+}
+support += list(triggered_by)
 # Keep the original spells for low-level casters and saved builds. Each caster
 # hides only those for which they learned a replacement, as in AiCombined.
 support = list(dict.fromkeys([*combined, *support, *mass_versions]))
 support += [i for i in tanks if skills[i].findtext("isDebuff") != "true"]
 spells = [
+    49,
+    11220,
+    11221,
+    11222,
+    11290,
+    11296,
+    11366,
+    11367,
+    11368,
     1230,
     1235,
     1239,
@@ -356,6 +444,143 @@ spells = [
 ]
 effects = {}
 magic = {}
+
+# AiSmith.separate delegates to the corresponding AiFamily. "Separate" also
+# covers the short song/dance (isMagic=0), neither is one of the 12 rhythms.
+separate = {
+    11071,
+    11072,
+    *self_triggers,
+    *triggered_by,
+    11106,
+    11107,
+    11155,
+    11156,
+    11157,
+    11223,
+    11224,
+    11226,
+    11229,
+    11230,
+    11232,
+    11234,
+    11300,
+    11301,
+    11361,
+    1284,
+}
+# A situational skill is valid in a manual build but is not part of a routine
+# rebuff. In particular AiBattleSet deliberately no longer casts 1284.
+situational = {
+    1284,
+    1410,
+    1411,
+    1418,
+    1427,
+    341,
+    11156,
+    11157,
+    11163,
+    11223,
+    11224,
+    11226,
+    11229,
+    11230,
+    11232,
+    11234,
+    11300,
+    11301,
+    11361,
+    11063,
+    11083,
+    438,
+    *triggered_by,
+    *self_triggers,
+}
+knight_casts = {11155, 11156, 11157, 11173, 341, *tanks}
+personal = {
+    *self_triggers,
+    121,
+    291,
+    318,
+    335,
+    428,
+    438,
+    11063,
+    11083,
+    11151,
+    91,
+    11074,
+    11084,
+    11085,
+    11086,
+    11108,
+    11109,
+    11158,
+    11163,
+    11179,
+    11180,
+    11181,
+    11182,
+    11223,
+    11224,
+    350,
+    351,
+    288,
+    322,
+    112,
+    196,
+}
+
+
+def combat_values(group, array):
+    """Values applied by game hooks instead of a Buff stat function."""
+    source = (ROOT / f"src/aibots/Ai{group}Data.java").read_text()
+    return list(
+        map(
+            int, re.search(r"\b" + array + r" = \{ ([0-9, ]+) \}", source)[1].split(",")
+        )
+    )
+
+
+special = {
+    1284: ("allDamage", combat_values("Orcs", "REFLECTED")),
+    11361: ("barrier", combat_values("Orcs", "BARRIER")),
+    11234: ("vampireAll", combat_values("Healers", "VAMPIRE_PART")),
+    11224: ("healPower", combat_values("Healers", "DIVINE_HEAL")),
+    11223: ("healPowerPercent", [40]),
+    11226: ("damageToMp", [10]),
+}
+
+
+def timing(e, skill):
+    i = e["id"]
+    times = by_rank(skill, "abnormalTime", "0")
+    if i in durations:
+        times = [durations[i]]
+    if max(times):
+        e["duration"] = int(times[-1])
+        if len(set(times)) > 1:
+            e["durations"] = list(map(int, times))
+    delay = by_rank(skill, "reuseDelay", "0")
+    if max(delay):
+        e["reuse"] = [n / 1000 for n in delay]
+    if skill.findtext("itemConsumeId") == "3031":
+        e["ore"] = by_rank(skill, "itemConsumeCount", "0")
+    initial = by_rank(skill, "mpInitialConsume", "0")
+    e["mp"] = [int(a + b) for a, b in zip(initial, by_rank(skill, "mpConsume", "0"))]
+    if skill.findtext("hpConsume"):
+        e["hp"] = by_rank(skill, "hpConsume")
+    if i in separate:
+        e["separate"] = True
+    if i in situational:
+        e["situational"] = True
+    if i in knight_casts:
+        e["knight"] = True
+    if i in triggered_by or i in self_triggers:
+        e["trigger"] = triggered_by.get(i) or self_triggers[i]
+    if skill.findtext("targetType") == "PARTY_OTHER":
+        e["other"] = True
 
 
 def effect(i, category, changes):
@@ -396,26 +621,81 @@ def register(i):
             "element": int(s.findtext("element", "-1")),
             "elementPower": int(s.findtext("elementPower", "0")),
             "cast": int(s.findtext("hitTime")) + int(s.findtext("coolTime", "0")),
-            "reuse": int(s.findtext("reuseDelay", "0")),
+            "reuse": by_rank(s, "reuseDelay", "0"),
+            "fixed": s.findtext("staticReuse") == "true",
         }
         return True
     passive = s.findtext("operateType") == "P"
-    personal = not passive and i not in support
-    if personal and (
-        s.findtext("targetType") != "SELF" or s.findtext("isDebuff") == "true"
+    if (
+        not passive
+        and i not in support
+        and (s.findtext("targetType") != "SELF" or s.findtext("isDebuff") == "true")
     ):
         return False
-    changes = mods(s, attack)
+    # AiSpoiler.toss uses the first four ranks of 11068 for heads and
+    # the last four for tails. The learned skill and client icon are 11061.
+    applied = skills[11068] if i == 11061 else s
+    changes = mods(applied, attack)
     if i in support:
         category = "music" if s.findtext("isMagic") == "3" else "support"
-    elif changes:
+    elif changes or i in personal or i in (11152, 11153, 429, 11070, 11110, 232):
         category = "passive" if passive else "self"
     else:
         return False
     effects[i] = effect(i, category, changes)
-    if i in support:
+    if passive and (details := support_details(s)):
+        effects[i]["details"] = details
+    if not passive:
         e = effects[i]
-        details = support_details(s)
+        timing(e, s)
+        details = support_details(applied)
+        if i == 11173:
+            # Ready to Fight's parent targets PARTY despite the hidden
+            # buff using ONE for each party member.
+            e["party"] = True
+        if i == 11083:
+            for stat, name in [
+                ("instantCp", "CpHeal"),
+                ("cpPerSecond", "CpHealOverTime"),
+            ]:
+                details.append(
+                    [
+                        stat,
+                        "add",
+                        values(s, s.findtext(f"effects/effect[@name='{name}']/power")),
+                        {},
+                    ]
+                )
+        if i == 11061:
+            e["party"] = True
+            e["group"] = applied.findtext("abnormalType")
+            e["duration"] = int(applied.findtext("abnormalTime"))
+            for op in changes:
+                op[2] = op[2][: e["max"]]
+            for op in details:
+                op[2] = op[2][e["max"] :]
+        if i in special:
+            stat, numbers = special[i]
+            assert len(numbers) in (1, e["max"]), (i, numbers)
+            details.append([stat, "add", numbers, {}])
+        if i == 11230:
+            details.append(
+                [
+                    "manaPerSecond",
+                    "add",
+                    values(
+                        s, s.findtext("effects/effect[@name='ManaHealOverTime']/power")
+                    ),
+                    {},
+                ]
+            )
+        if i == 11361:
+            # AiOrcs.castTime modifies skillTime itself before calcAtkSpd
+            # rounds it. It changes neither casting speed nor skill reuse.
+            changes.append(["castTime", "mul", [0.85], {}])
+            details.append(["manaBurn", "add", [50], {}])
+        if i in (11305, 31305):
+            e["counter"] = mods(skills[11315], attack)
         if i in combined:
             spec = combined[i]
             assert spec.name == e["name"] and spec.types[0] == e["group"]
@@ -432,7 +712,7 @@ def register(i):
                 details.append(["allDamage", "add", spec.stats["allDamage"], {}])
         if details:
             e["details"] = details
-        if not changes and not details:
+        if not changes and not details and i not in situational:
             raise ValueError(f"Missing skill description for {i}")
         if i in mass_versions:
             e["massOf"] = mass_versions[i]
@@ -452,22 +732,11 @@ def register(i):
             raise ValueError(f"Review non-party music skill {i}")
         if target == "PARTY_CLAN":
             e["clan"] = True
-        if (
-            i in combined
-            or i in mass_versions
-            or i + combined_buffs.MASS in mass_versions
-        ):
-            e["duration"] = int(s.findtext("abnormalTime"))
-            # MP is paid in two stages, once at cast start and again on completion.
-            initial = by_rank(s, "mpInitialConsume", "0")
-            e["mp"] = [
-                int(a + b) for a, b in zip(initial, by_rank(s, "mpConsume", "0"))
+        if i in combined:
+            assert tuple(e["mp"]) == spec.mp and spec.duration == e["duration"]
+            e["pair"]["tooltip"] = [
+                combined_buffs.description(spec, n) for n in range(e["max"])
             ]
-            if i in combined:
-                assert tuple(e["mp"]) == spec.mp and spec.duration == e["duration"]
-                e["pair"]["tooltip"] = [
-                    combined_buffs.description(spec, n) for n in range(e["max"])
-                ]
     return True
 
 
@@ -522,18 +791,54 @@ for root in rows("players/templates/*/*.xml", "list"):
     }
 class_skills = set()
 summons = {}
-for tree in rows("players/skillTrees/*/*.xml", "skillTree"):
+class_trees = list(rows("players/skillTrees/*/*.xml", "skillTree"))
+for tree in class_trees:
     c = classes[int(tree.get("classId"))]
     # SkillTreeData uses this parent. The display list disagrees for
     # Bladedancer and Elemental Master (it skips Elemental Summoner).
     c["parent"] = int(tree.get("parentClassId", "-1"))
-    c["learn"] = []
-    c["gives"] = []
+    c["learn"], c["gives"], c["inflicts"] = [], [], []
+for extension in additional_trees:
+    # A new grant can otherwise disappear without changing any compiled
+    # rows. Review its stacking, activation and slot rules before publishing.
+    for grant in extension.iter("skill"):
+        i = int(grant.get("skillId"))
+        skill = skills[i]
+        if (
+            skill.findtext("targetType")
+            in ("PARTY", "PARTY_CLAN", "PARTY_OTHER", "ONE")
+            and skill.find("effects/effect[@name='Buff']") is not None
+            and i not in support
+        ):
+            raise ValueError(f"Review new support grant {i} {skill.get('name')}")
+        if (
+            skill.find("effects/effect[@name='MagicalDamage']") is not None
+            and i not in spells
+        ):
+            raise ValueError(f"Review new direct spell {i} {skill.get('name')}")
+    class_trees.extend(extension.iter("skillTree"))
+for tree in class_trees:
+    c = classes[int(tree.get("classId"))]
     for t in tree.findall("skill"):
         i = int(t.get("skillId"))
         class_skills.add(i)
         level, rank = int(t.get("getLevel")), int(t.get("skillLevel"))
-        if i in support:
+        for trigger, parent in triggered_by.items():
+            if i == parent:
+                c["gives"].append([level, trigger, rank])
+        for trigger, parent in self_triggers.items():
+            if i == parent:
+                if not register(trigger):
+                    raise ValueError(f"Missing triggered effect {trigger} of {i}")
+                # Forge Guardian always builds up to five stacks. Endurance
+                # is capped by the passive rank (AiSmith.next/AiKnights.next).
+                cap = effects[trigger]["max"] if trigger == 11077 else rank
+                assert 1 <= cap <= effects[trigger]["max"]
+                c["learn"].append([level, trigger, cap])
+        if i in support or i in tanks:
+            assert 1 <= rank <= effects[i]["max"], t.attrib
+            if i in tanks:
+                assert level == tanks[i].grades[rank - 1]
             c["gives"].append([level, i, rank])
         elif i in (1331, 1332):  # Summon Feline Queen / Unicorn Seraphim
             npc = skills[i].findtext("effects/effect[@name='Summon']/npcId")
@@ -543,38 +848,48 @@ for tree in rows("players/skillTrees/*/*.xml", "skillTree"):
 for c in classes.values():
     assert "base" in c and "learn" in c, c
 
-# Class extensions live at the root of skillTrees, outside the profession
-# folders. Append them without resetting the stock parent or learned skills.
-for extension in additional_trees:
-    for tree in extension.iter("skillTree"):
-        c = classes[int(tree.get("classId"))]
-        for t in tree.findall("skill"):
-            i = int(t.get("skillId"))
-            rank = int(t.get("skillLevel"))
-            assert (i in support or i in tanks) and 1 <= rank <= effects[i]["max"], (
-                t.attrib
-            )
-            if i in tanks:
-                assert int(t.get("getLevel")) == tanks[i].grades[rank - 1]
-            c["gives"].append([int(t.get("getLevel")), i, rank])
-
-
 # Debuffs are assumed landed. Vortices are available both as direct spells
 # and as persistent debuffs, hence this separate pass over the class skills.
-for i in sorted(class_skills):
+for i in sorted(class_skills | {11079, 11184, 11185, 11310, 11311, 11312, 11313}):
     skill = skills[i]
-    if skill.findtext("isDebuff") != "true":
+    if skill.findtext("isDebuff") != "true" or i in tanks:
         continue
     outgoing = mods(skill, attack)
     incoming = mods(skill, defence)
+    if i == 11235:
+        # Stigma modifies the defender's melee weapon traits, including
+        # existing monster resistances. It never modifies a bow or a spell.
+        for trait in skill.findall("effects/effect[@name='DefenceTrait']/*"):
+            incoming.append(
+                [trait.tag, "mul", [1 + x / 100 for x in values(skill, trait.text)], {}]
+            )
     # Block Wind Walk has no direct damage modifier, but also blocks the
     # combined Movement spell. The same lock applies to Block Shield / Combat.
-    if outgoing or incoming or skill.findtext("abnormalType") == "SPEED_UP":
+    if (
+        outgoing
+        or incoming
+        or skill.findtext("abnormalType") == "SPEED_UP"
+        or i in (342, 11178, 1367, 11298)
+    ):
         effects[i] = effect(i, "debuff", outgoing)
         effects[i]["defence"] = incoming
-        if not outgoing and not incoming:
-            effects[i]["details"] = support_details(skill)
+        effects[i]["details"] = [
+            op
+            for op in support_details(skill)
+            if op[0] not in defence and op[0] not in {*kinds, "FIST", "DUALDAGGER"}
+        ]
+        if skill.findtext("abnormalTime"):
+            timing(effects[i], skill)
         debuffs.append(i)
+
+# Keep target debuffs separate from the buff pool. They are never cast as
+# part of the routine rebuff and can also come from outside the party.
+for tree in class_trees:
+    c = classes[int(tree.get("classId"))]
+    for t in tree.findall("skill"):
+        i = int(t.get("skillId"))
+        if i in debuffs:
+            c["inflicts"].append([int(t.get("getLevel")), i, int(t.get("skillLevel"))])
 
 
 def client_rgb565(value):
@@ -792,6 +1107,8 @@ def monster(npc):
         "rEvas": 6 * int(st.get("dex")) ** 0.5 + lvl + (lvl - 67 if lvl > 69 else 0),
     }
     res = st.find("attribute/defence")
+    if npc.findtext("race") == "UNDEAD":
+        stats["undead"] = 1
     if res is not None:
         for e in elements:
             stats[e + "Res"] = int(res.get(e, "0"))
@@ -858,15 +1175,39 @@ data = {
     "hit": hit,
     "support": support,
     "debuffs": debuffs,
-    "icons": client_icons(),
 }
+output = HERE / "src/server.json"
+if sys.argv[1:] == ["--check"]:
+    # Recompute the XML and Java-derived data without building the native
+    # texture reader. Client art itself is regenerated on a full build.
+    if not output.is_file():
+        sys.exit("Немає даних калькулятора. Виконай npm run build.")
+    saved = json.loads(output.read_text(encoding="utf-8"))
+    previous = json.loads(gzip.decompress(base64.b64decode(saved["tables"])))
+    previous["limits"] = saved["limits"]
+    current = json.loads(json.dumps(data))
+    outdated = [key for key in current if current[key] != previous.get(key)]
+    if any(
+        str(i) not in saved["icons"]
+        for i, e in effects.items()
+        if e["category"] != "passive"
+    ):
+        outdated.append("icons")
+    if outdated:
+        sys.exit(f"Потрібно оновити {', '.join(outdated)}. Виконай npm run build.")
+    html = HERE / "dist/index.html"
+    if not html.is_file() or saved["tables"] not in html.read_text(encoding="utf-8"):
+        sys.exit("HTML не відповідає даним команди. Виконай npm run build.")
+    print("Дані сервера, команди й HTML збігаються.")
+    sys.exit(0)
+if sys.argv[1:]:
+    sys.exit("python3 extract.py [--check]")
+data["icons"] = client_icons()
 print(" · ".join(f"{k} {len(v)}" for k, v in data.items()))
-# The standalone exporter embeds the data twice (runtime and editable sources).
-# Compress the repetitive tables, keeping already compressed PNGs byte-exact
-# and the limits available to the TypeScript compiler.
-snapshot = {"limits": data.pop("limits"), "icons": data.pop("icons")}
+# Compress the repetitive tables and keep the PNGs byte-exact. Limits are
+# also exposed to TypeScript. Including them in the compressed payload lets
+# --check catch an old HTML page even when only server limits changed.
+snapshot = {"limits": limits, "icons": data.pop("icons")}
 tables = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 snapshot["tables"] = base64.b64encode(gzip.compress(tables, mtime=0)).decode("ascii")
-(HERE / "src/server.json").write_text(
-    json.dumps(snapshot, separators=(",", ":")), encoding="utf-8"
-)
+output.write_text(json.dumps(snapshot, separators=(",", ":")), encoding="utf-8")

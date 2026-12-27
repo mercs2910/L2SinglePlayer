@@ -6,10 +6,25 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { db, initial, slots, supportPool, supportJobs } from './src/engine.ts'
-import { description, profession } from './src/format.ts'
-import { modelPrompt, parseRequest, readCode, toCode, isCode } from './src/advisor-request.ts'
-import { battleText, fighterDps, memberText, planFor, reportText } from './src/advisor-report.ts'
+import { db, initial, slots, lineage, takesNoSlot } from './src/engine.ts'
+import { description, effectNote, skillLabel } from './src/format.ts'
+import {
+  modelPrompt,
+  parseRequest,
+  readCode,
+  toCode,
+  isCode,
+  skillNames,
+} from './src/advisor-request.ts'
+import {
+  actionSummary,
+  battleText,
+  fighterDps,
+  memberText,
+  planFor,
+  removalLines,
+  reportText,
+} from './src/advisor-report.ts'
 import { makeLink } from './link.mjs'
 
 const usage = [
@@ -18,6 +33,7 @@ const usage = [
   'node advise.mjs --open "Пачка, танк 78, лучник 78, маг 78, ПП, бішоп, БД"',
   'node advise.mjs --brief \'ADEN1 {"job":92,"team":[[98,78],97,107,100]}\'',
   'node advise.mjs --skill "Chant of Victory"',
+  'node advise.mjs --skill "берс варка" --level 48',
   'Без параметрів працює локально. Замість тексту можна передати - і подати запит на стандартний вхід.',
   '--link друкує посилання для чату, яке відкриває калькулятор із заповненим білдом. Додай --open для відкриття на Mac.',
   '--open відкриває попередній перегляд на Mac. --brief скорочує план для чату. --json повертає структуровану відповідь.',
@@ -146,29 +162,118 @@ function openPreview(code, link) {
   if (!link) target.hash = 'aden=' + encodeURIComponent(code)
   call('/usr/bin/open', [target.href], fileURLToPath(new URL('.', import.meta.url)), '', 10000)
 }
-function lookup(text) {
-  const pool = supportPool(supportJobs.map((job) => ({ job, level: 80 })))
-  const list = Object.values(db.effects).filter(
-    (e) => db.support.includes(e.id) || e.category === 'self',
-  )
+// Use the grants themselves. A class may receive several ranks at once, and
+// a replacement tree can repeat inherited ranks before its class transfer.
+function teaching(e) {
+  const tree =
+    e.category === 'debuff'
+      ? 'inflicts'
+      : e.category === 'support' || e.category === 'music'
+        ? 'gives'
+        : 'learn'
+  const result = []
+  for (const [key, c] of Object.entries(db.classes)) {
+    const first = [1, 20, 40, 76][lineage(+key).length - 1]
+    const grants = new Map()
+    for (const [level, id, rank] of c[tree]) {
+      if (id !== e.id) continue
+      const at = Math.max(level, first)
+      grants.set(at, Math.max(rank, grants.get(at) ?? 0))
+    }
+    if (grants.size)
+      result.push({ job: +key, name: c.name, levels: [...grants].sort(([a], [b]) => a - b) })
+  }
+  return result
+}
+function lookup(text, level, json) {
+  const list = [
+    ...Object.values(db.effects),
+    ...Object.entries(db.magic)
+      .filter(([id]) => !db.effects[id])
+      .map(([id, spell]) => ({
+        id: +id,
+        name: spell.name,
+        category: 'spell',
+        max: spell.reuse.length,
+      })),
+  ]
   const q = text.toLowerCase()
   const exact = list.filter((e) => String(e.id) === q || e.name.toLowerCase() === q)
-  const rows = exact.length ? exact : list.filter((e) => e.name.toLowerCase().includes(q) && !e.massOf)
-  if (!rows.length) throw new Error('Баф не знайдено.')
-  for (const e of rows.slice(0, 12)) {
-    const rank = pool[e.id]?.max ?? e.max
-    const sources = Object.entries(pool[e.id]?.sources ?? {}).map(
-      ([job, r]) => profession(+job) + ' ' + r,
-    )
+  const rows = exact.length
+    ? exact
+    : skillNames.has(q)
+      ? [db.effects[skillNames.get(q)]]
+      : list.filter((e) => e.name.toLowerCase().includes(q) && !e.massOf)
+  if (!rows.length) throw new Error('Уміння не знайдено.')
+  const results = rows.slice(0, 12).map((e) => {
+    const sources = teaching(e)
+    const rank = sources.length
+      ? Math.max(0, ...sources.flatMap((s) => s.levels.filter(([l]) => l <= level).map(([, n]) => n)))
+      : e.max
+    const missing = 'Ще недоступне на рівні ' + level
+    if (e.category === 'spell') {
+      const spell = db.magic[e.id]
+      const power = spell.power.length === 1 ? spell.power[0] : spell.power[rank - 1]
+      const details = rank
+        ? 'Сила удару ' + power + ' · Базовий відкат ' + spell.reuse[rank - 1] / 1000 + ' с'
+        : missing
+      return {
+        id: e.id,
+        name: e.name,
+        rank,
+        slot: 'Магічна атака',
+        details,
+        sources,
+        replaced: [],
+        note:
+          e.id === 49
+            ? 'Лише проти нежиті.'
+            : e.id === 11296
+              ? 'При HP цілі понад 30% сила −30%. При HP до 30% включно під Seal of Judgment сила +15%.'
+              : 'Пряма шкода по одному монстру.',
+      }
+    }
+    const slot =
+      e.category === 'debuff'
+        ? 'Дебаф'
+        : e.category === 'passive'
+          ? 'Пасивне'
+          : e.category === 'self'
+            ? 'Власне'
+            : e.category === 'music'
+              ? 'Ритм'
+              : takesNoSlot(e)
+                ? 'Окремий ефект'
+                : 'Баф'
+    const details = rank ? description(null, e.id, rank) : missing
+    const note = rank ? effectNote(e.id, rank) : ''
+    const replaced = (e.pair?.replaces ?? []).map((id) => db.effects[id].name)
+    return {
+      id: e.id,
+      name: skillLabel(e.id),
+      rank,
+      slot,
+      details,
+      note,
+      sources,
+      replaced,
+      group: e.group,
+    }
+  })
+  if (json) return console.log(JSON.stringify(results))
+  for (const e of results) {
+    const sources = e.sources
+      .map((s) => s.name + ' ' + s.levels.map(([l, n]) => l + '→' + n).join(', '))
+      .join(' / ')
     console.log(
       [
-        e.id + ' ' + e.name + ' · ' + rank,
-        e.party ? 'Груповий' : e.category === 'self' ? 'Власний' : 'На одного',
-        description(initial, e.id, rank),
-        sources.join(', '),
-        e.pair?.replaces.length
-          ? 'Замінює ' + e.pair.replaces.map((id) => db.effects[id].name).join(' + ')
-          : '',
+        e.id + ' ' + e.name,
+        e.rank && 'ранг ' + e.rank,
+        e.slot,
+        e.details,
+        e.note,
+        sources && 'Рівень→ранг · ' + sources,
+        e.replaced.length && 'Замінює ' + e.replaced.join(' + '),
         e.group,
       ]
         .filter(Boolean)
@@ -180,7 +285,15 @@ async function main(words) {
   const flags = new Set()
   let rest = false,
     parts = []
-  for (const arg of words) {
+  let level
+  for (let i = 0; i < words.length; i++) {
+    const arg = words[i]
+    if (!rest && arg === '--level') {
+      level = Number(words[++i])
+      if (!Number.isInteger(level) || level < 1 || level > db.limits.MaximumPlayerLevel)
+        throw new Error('Перевір рівень персонажа.')
+      continue
+    }
     if (!rest && arg === '--') {
       rest = true
       continue
@@ -211,7 +324,9 @@ async function main(words) {
   const text = (raw === '-' ? readFileSync(0, 'utf8') : raw).trim()
   if (!text || text.length > 6000) throw new Error('Потрібен запит довжиною до 6000 символів.')
   if (flags.has('--codex') && flags.has('--claude')) throw new Error('Вибери один клієнт.')
-  if (flags.has('--skill')) return lookup(text)
+  if (flags.has('--skill'))
+    return lookup(text, level ?? db.limits.MaximumPlayerLevel, flags.has('--json'))
+  if (level !== undefined) throw new Error('Параметр --level працює лише з --skill.')
   if (flags.has('--prompt')) {
     console.log(modelPrompt(text, initial, []))
     return
@@ -270,6 +385,7 @@ async function main(words) {
           dps.toLocaleString('uk-UA', { maximumFractionDigits: 1 }),
       )
     if (flags.has('--brief')) console.log(reportText(report, 0, true))
+    else if (top.actions) console.log([actionSummary(top), ...removalLines(top)].join('\n'))
   } else {
     console.log(reportText(report, 0, flags.has('--brief')))
     console.log('\n' + code)

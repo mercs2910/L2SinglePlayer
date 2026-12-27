@@ -4,6 +4,8 @@ import {
   db,
   initial,
   calculate,
+  averageDps,
+  takesNoSlot,
   normalize,
   supportPool,
   orderedBuffs,
@@ -66,7 +68,8 @@ function checkParty(plan) {
       assert.ok(db.effects[cast.id].party)
       if (cast.removeFrom?.includes(i + 1)) {
         assert.equal(c.role, 'tank')
-        assert.equal(db.effects[cast.id].group, 'BERSERKER')
+        assert.ok([21062, 1261, 11350, 11107].includes(cast.id))
+        assert.notEqual(db.effects[cast.id].category, 'music')
         assert.ok(db.effects[cast.id].removable)
         assert.equal(c.result.build.buffs[cast.id], undefined)
       } else assert.equal(c.result.build.buffs[cast.id], cast.rank)
@@ -84,14 +87,14 @@ test('fixed archer uses exactly named casters, real marginal DPS and one instanc
   assert.equal(a.compared, 1)
   const v = a.variants[0]
   assert.deepEqual(v.roster, list(98, 97, 100, 107))
-  assert.ok(v.build.buffs[1356])
+  assert.equal(v.build.buffs[11307], 2)
   assert.ok(!v.build.buffs[1363])
   assert.equal(v.priorities[0].id, 11033)
   assert.ok(v.priorities[0].source.includes('Spectral Dancer'))
   assert.ok(v.priorities[0].source.includes('Sword Muse'))
-  assert.equal(v.average.toFixed(1), '1844.9')
+  assert.equal(v.average.toFixed(1), '1771.3')
   for (const p of v.priorities)
-    assert.ok(Math.abs(v.dps - calculate(withBuff(v.build, p.id, 0)).dps - p.gain) < 1e-6)
+    assert.ok(Math.abs(v.average - averageDps(withBuff(v.build, p.id, 0)) - p.gain) < 1e-6)
   verify(v)
 })
 
@@ -100,8 +103,10 @@ test('one healer plus one buffer with both named bards compares all nine and sur
     'Лучник 78, BD, SVS, один хіл і один якийсь бафер, типу варк, ПП чи ще якийсь, до чотирьох сапортів',
   )
   assert.equal(a.compared, 9)
-  assert.deepEqual(a.variants[0].roster, list(107, 100, 97, 116))
-  assert.equal(a.variants[0].average.toFixed(1), '2033.4')
+  assert.deepEqual(a.variants[0].roster, list(107, 100, 105, 98))
+  assert.equal(a.variants[0].average.toFixed(1), '1771.3')
+  assert.deepEqual(a.variants[1].roster, list(107, 100, 105, 116))
+  assert.equal(a.variants[0].average, a.variants[1].average)
   assert.equal(new Set(a.variants.map((v) => v.roster.find((s) => buffers.includes(s.job)).job)).size, 3)
   for (const v of a.variants) {
     assert.equal(v.roster.length, 4)
@@ -118,7 +123,7 @@ test('one healer plus one buffer with both named bards compares all nine and sur
   )
 })
 test('independent support levels, learned upgrades, and no implicit level-80 override', () => {
-  const early = solve('Лучник 78, варк 77 чи ПП 78')
+  const early = solve('Лучник 78, варк 69 чи ПП 78')
   assert.equal(early.compared, 2)
   assert.deepEqual(early.variants[0].roster, [member(98, 78)])
   assert.ok(!early.variants[1].build.buffs[1363])
@@ -145,7 +150,7 @@ test('tank values HP, CP, MP, defence over attack and chooses shield instead of 
   assert.deepEqual(r.focus, ['hp', 'cp', 'mp', 'pdef'])
   const v = advise(initial, [], r).variants[0]
   assert.equal(v.build.job, 90)
-  assert.ok(v.build.buffs[1416] && v.build.buffs[1389])
+  assert.ok(v.build.buffs[1416] && v.build.buffs[11363] && !v.build.buffs[1389])
   assert.ok(!v.build.buffs[1388] && !v.build.buffs[1062] && !v.build.buffs[1261])
   assert.ok([11005, 11025].includes(v.priorities[0].id))
   assert.ok(v.priorities.slice(0, 6).some((p) => p.id === 1416))
@@ -155,7 +160,8 @@ test('tank values HP, CP, MP, defence over attack and chooses shield instead of 
 test('magic, healer and support goals use appropriate equipment and cast bonuses', () => {
   const mage = solve('Маг вогню 78, ЕЕ, варк, ПП, БД').variants[0]
   assert.equal(mage.build.spell, 1230)
-  assert.equal(mage.priorities[0].id, 1355)
+  assert.equal(mage.priorities[0].id, 11002)
+  assert.equal(mage.build.buffs[1303], 3)
   assert.ok(!mage.build.buffs[11033])
   verify(mage)
   for (const job of [97, 105, 112, 98, 116]) {
@@ -181,7 +187,8 @@ test('keeps ordered active buffs, respects open slots, toggles and both debuff a
   assert.ok(v.priorities.some((p) => db.effects[p.id].toggle))
   verify(v, { free: 3, music: 1 })
   const zero = advise(b, list(116, 100), { free: 0, music: 0, keep: true }).variants[0]
-  assert.deepEqual(zero.build, b)
+  assert.deepEqual(zero.build, withBuff(b, 11106, 3))
+  assert.equal(slots(zero.build).music, 0)
   assert.ok(zero.notes.some((n) => n.includes('недоступна')))
 })
 test('strict constraints do not silently remove a requirement or reintroduce a mass variant', () => {
@@ -251,7 +258,7 @@ test('reconsiders weak single buffs, handles one elemental rhythm, one knight au
   assert.ok(!low.common.some((p) => p.id === 11051))
   assert.equal(low.common.find((p) => p.id === 11033).source, 'Spectral Dancer')
 })
-test('one mass cast and one tank removal preserve roles, saved instructions and final defence', () => {
+test('two simultaneous berserker casts preserve roles, saved instructions and final defence', () => {
   const r = request('Конста, два лучники 78, танк 78, ПП 78, БД 78, з берцем')
   assert.deepEqual(r.require, [1062])
   const report = planFor(initial, [], r)
@@ -259,18 +266,22 @@ test('one mass cast and one tank removal preserve roles, saved instructions and 
   checkParty(p)
   assert.ok(p.common.some((c) => c.id === 11033))
   assert.deepEqual(p.common.find((c) => c.id === 21062).removeFrom, [3])
-  assert.equal(p.actions.removals, 1)
+  assert.deepEqual(p.common.find((c) => c.id === 11107).removeFrom, [3])
+  assert.equal(p.actions.removals, 2)
   for (const [i, c] of p.characters.entries()) {
-    assert.equal(c.result.build.buffs[21062], i === 2 ? undefined : 2)
+    assert.equal(c.result.build.buffs[21062], i === 2 ? undefined : 5)
     assert.ok(!c.result.build.buffs[1062])
     assert.ok(!c.result.priorities.some((x) => x.id === 21062 && i === 2))
   }
   const text = reportText(report, 0, true)
-  assert.match(text, /Танк №3 .*зняти Mass Berserker Spirit 2.*−8% P.Def та −16% M.Def/)
+  assert.match(text, /Танк №3 .*зняти Mass Berserker Spirit 5.*−8% P.Def та −16% M.Def/)
   const items = readSets(JSON.stringify(captureParty(p, [])))
-  assert.deepEqual(items[2].party.remove, [{ id: 21062, rank: 2 }])
+  assert.deepEqual(items[2].party.remove, [
+    { id: 21062, rank: 5 },
+    { id: 11107, rank: 3 },
+  ])
   assert.equal(items[0].party.remove, undefined)
-  assert.match(forAI(items), /зняти Mass Berserker Spirit 2/)
+  assert.match(forAI(items), /зняти Mass Berserker Spirit 5/)
   items[2].party.remove = [{ id: 11033, rank: 7 }]
   assert.throws(() => readSets(JSON.stringify(items)))
 })
@@ -278,9 +289,10 @@ test('party-only rage lands on the tank even in the first seat and never lets a 
   const p = group(list(90, 92, 92, 115, 107), { goal: 'dps' })
   checkParty(p)
   assert.deepEqual(p.common.find((c) => c.id === 1261).removeFrom, [1])
-  assert.equal(p.actions.removals, 1)
+  assert.deepEqual(p.common.find((c) => c.id === 11107).removeFrom, [1])
+  assert.equal(p.actions.removals, 2)
   assert.ok(!p.characters[0].result.build.buffs[1261])
-  assert.ok(p.characters.slice(1).every((c) => c.result.build.buffs[1261] === 2))
+  assert.ok(p.characters.slice(1).every((c) => c.result.build.buffs[1261] === 5))
   assert.ok(p.common.some((c) => c.id === 11033))
   assert.ok(
     db.support
@@ -289,11 +301,12 @@ test('party-only rage lands on the tank even in the first seat and never lets a 
   )
   const blocked = group([{ ...member(90), free: 0 }, ...list(92, 92, 115, 107)], { goal: 'dps' })
   assert.ok(blocked.characters.every((c) => !c.result.build.buffs[1261]))
-  assert.equal(blocked.actions.removals, 0)
+  assert.equal(blocked.actions.removals, 1)
+  assert.deepEqual(blocked.common.find((p) => p.id === 11107).removeFrom, [1])
 })
 test('only tanks remove Berserker, a lone DD gets a single cast, all restrictions still apply', () => {
   const one = group(list(90, 92, 98))
-  assert.equal(one.characters[1].result.build.buffs[1062], 2)
+  assert.equal(one.characters[1].result.build.buffs[1062], 5)
   assert.ok(!one.common.some((p) => p.id === 21062))
   assert.equal(one.actions.removals, 0)
   const mixed = group(
@@ -301,7 +314,7 @@ test('only tanks remove Berserker, a lone DD gets a single cast, all restriction
     { require: [1062] },
   )
   assert.deepEqual(mixed.common.find((c) => c.id === 21062).removeFrom, [2, 4])
-  assert.equal(mixed.characters[0].result.build.buffs[21062], 2)
+  assert.equal(mixed.characters[0].result.build.buffs[21062], 5)
   assert.equal(mixed.actions.removals, 2)
   checkParty(mixed)
   const ban = group(list(90, 92, 92, 98, 115), { exclude: [1062] })
@@ -312,7 +325,7 @@ test('only tanks remove Berserker, a lone DD gets a single cast, all restriction
     ),
   )
   const scarce = group([{ ...member(90), free: 0 }, ...list(92, 92, 98)])
-  assert.ok(scarce.characters.slice(1, 3).every((c) => c.result.build.buffs[1062] === 2))
+  assert.ok(scarce.characters.slice(1, 3).every((c) => c.result.build.buffs[1062] === 5))
   assert.ok(!scarce.common.some((c) => c.id === 21062))
 })
 test('locked music must be shared at the same rank or the party cannot be performed', () => {
@@ -355,12 +368,21 @@ test('scarce slots and party-only skills never create a fictional selective cast
   ])
   checkParty(p)
   assert.ok(p.common.filter((p) => db.effects[p.id].category === 'music').length <= 1)
-  assert.ok(p.common.filter((p) => db.effects[p.id].category !== 'music').length <= 1)
+  assert.ok(
+    p.common.filter((p) => db.effects[p.id].category !== 'music' && !takesNoSlot(db.effects[p.id]))
+      .length <= 1,
+  )
   verify(p.characters[0].result, { music: 1, free: 2 })
   verify(p.characters[1].result, { music: 1, free: 1 })
   const notEnough = group([{ ...member(92), music: 0, free: 0 }, member(116), member(107)])
-  assert.equal(notEnough.common.length, 0)
-  assert.equal(notEnough.characters[0].result.priorities.length, 0)
+  assert.deepEqual(
+    notEnough.common.map((p) => p.id),
+    [11107],
+  )
+  assert.deepEqual(
+    notEnough.characters[0].result.priorities.map((p) => p.id),
+    [11107],
+  )
   const requested = group(list(92, 94, 107, 98), { require: [11033, 1389] })
   assert.ok(requested.common.some((c) => c.id === 21389))
   assert.ok(requested.characters.every((c) => c.result.priorities.slice(0, 2).every((p) => p.locked)))
@@ -368,13 +390,14 @@ test('scarce slots and party-only skills never create a fictional selective cast
 })
 test('fighter DPS compares the same attackers, weights change common buffs without multiplying their DPS', () => {
   const r = request('Пак, 2 лучники 78, танк 76, БД 77, ЕЕ 80, варк 80')
+  r.music = 1
   const base = adviseParty(initial, r).variants[0]
   const d = fighterDps(base)
   assert.equal(d.count, 2)
   assert.equal(d.before, calculate(initial).dps * 2)
   assert.equal(d.after, base.characters[0].result.average + base.characters[1].result.average)
   assert.equal(d.gain, d.after - d.before)
-  assert.ok(base.common.some((c) => c.id === 1391))
+  assert.ok(base.common.some((c) => c.id === 11032))
   r.members[0].weight = r.members[1].weight = 3
   const focus = adviseParty(initial, r).variants[0]
   const next = fighterDps(focus)
@@ -382,7 +405,7 @@ test('fighter DPS compares the same attackers, weights change common buffs witho
   assert.equal(next.before, d.before)
   assert.equal(next.after, focus.characters[0].result.average * 2)
   assert.ok(next.after > d.after)
-  assert.ok(focus.common.some((c) => c.id === 1390))
+  assert.ok(focus.common.some((c) => c.id === 11033))
   assert.equal(fighterDps(group(list(90, 98, 97))), undefined)
   const saved = withBuff(initial, 1356, 1)
   const kept = adviseParty(initial, { members: [member(92, saved.level), member(98)], keep: true }, [
@@ -397,7 +420,7 @@ test('repeated classes and optional supporters all count toward nine, a named pr
     [92, 92, 90, 107],
   )
   const a = adviseParty(initial, r)
-  assert.equal(a.compared, 21)
+  assert.equal(a.compared, 27)
   for (const p of a.variants) {
     assert.equal(p.characters.length, 6)
     assert.ok(!p.extra.some((s) => s.job === 107))
@@ -532,7 +555,16 @@ test('party compares alternatives as candidates for the requested roles and resp
     assert.equal(p.characters.length, 7)
     assert.ok(p.extra.some((s) => s.level === 76 && healers.includes(s.job)))
     assert.ok(p.extra.some((s) => (s.level === 77 && s.job === 116) || (s.job === 98 && s.level === 78)))
-    assert.ok(p.characters.every((c) => !c.result.build.buffs[1363]))
+    const hasWarcryer = p.extra.some((s) => s.job === 116)
+    assert.ok(
+      p.characters.every(
+        (c) => hasWarcryer || (!c.result.build.buffs[1363] && !c.result.build.buffs[11355]),
+      ),
+    )
+    if (hasWarcryer)
+      assert.ok(
+        p.characters.some((c) => (c.result.build.buffs[1363] ?? c.result.build.buffs[11355]) === 2),
+      )
     checkParty(p)
   }
   const dual = request('Пачка, паладин 78, бішоп 76 чи ЕЕ 79, варк 77 або ПП 78')
@@ -563,26 +595,38 @@ test('party DPS is a separate goal that changes actual casts before ranking line
   const query = 'Пак, 2 лучники 78, танк 76, БД 77, добери до 2 сапортів, один хіл'
   const base = request(query)
   const balanced = adviseParty(initial, base).variants[0]
-  assert.deepEqual(balanced.extra, list(105, 115))
-  assert.deepEqual(balanced.common.find((p) => p.id === 1261).removeFrom, [3])
-  assert.equal(fighterDps(balanced).after.toFixed(1), '4060.9')
+  assert.deepEqual(balanced.extra, list(105, 98))
+  assert.deepEqual(balanced.common.find((p) => p.id === 11107).removeFrom, [3])
+  assert.equal(fighterDps(balanced).after.toFixed(1), '3937.1')
+  // Before Lu4 the default party chose different lineups. With one rhythm
+  // left, a defensive song and a critical song still compete for that slot.
+  const music = (goal) => adviseParty(initial, { ...base, music: 1, goal }).variants[0]
+  assert.ok(music('balanced').common.some((c) => c.id === 11032))
+  assert.ok(music('dps').common.some((c) => c.id === 11033))
+  assert.ok(fighterDps(music('dps')).after > fighterDps(music('balanced')).after)
   const r = request('$dps ' + query + ', максимум DPS')
   assert.equal(r.goal, 'dps')
   assert.deepEqual(r, readCode(toCode(r)))
   const report = planFor(initial, [], r)
   const p = report.variants[0]
-  assert.equal(report.compared, 21)
-  assert.deepEqual(p.extra, list(97, 116))
-  assert.equal(p.fighterDamage.toFixed(1), '4134.8')
-  assert.ok(p.common.some((c) => c.id === 1390) && !p.common.some((c) => c.id === 1391))
-  assert.ok(p.characters.slice(0, 2).every((c) => c.result.build.buffs[21062] === 1))
-  assert.deepEqual(p.common.find((c) => c.id === 21062).removeFrom, [3])
-  assert.equal(p.characters[2].result.build.buffs[21062], undefined)
-  assert.ok(p.common.some((c) => c.id === 1363 && c.dpsGain > 0))
+  assert.equal(report.compared, 27)
+  assert.deepEqual(p.extra, list(105, 98))
+  assert.equal(p.fighterDamage.toFixed(1), '3937.1')
+  assert.ok(
+    p.characters
+      .slice(0, 2)
+      .every((c) => c.result.build.buffs[1062] === 5 && c.result.build.buffs[1388]),
+  )
+  assert.deepEqual(p.common.find((c) => c.id === 11107).removeFrom, [3])
+  assert.equal(p.characters[2].result.build.buffs[1062], undefined)
+  const warcryer = report.variants[1]
+  assert.deepEqual(warcryer.extra, list(105, 116))
+  assert.equal(warcryer.fighterDamage, p.fighterDamage)
+  assert.ok(warcryer.common.some((c) => c.id === 11350 && c.rank === 5 && c.dpsGain > 0))
   assert.equal(p.characters[0].role, 'damage')
   assert.equal(p.characters[2].role, 'tank')
   assert.match(reportText(report), /Максимум DPS бійців/)
-  assert.match(reportText(report), /Cardinal 80, Doom Cryer 80 · 4\s134,8 DPS бійців/)
+  assert.match(reportText(report), /Eva's Saint 80, Doom Cryer 80 · 3\s937,1 DPS бійців/)
   for (const [index, v] of report.variants.entries()) {
     checkParty(v)
     assert.ok(Math.abs(v.fighterDamage - fighterDps(v).after) < 1e-6)

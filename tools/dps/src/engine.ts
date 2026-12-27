@@ -5,8 +5,10 @@ export const attrs = ['STR', 'DEX', 'INT', 'WIT'] as const
 type Attr = (typeof attrs)[number]
 type Base = Record<Attr, number>
 type Ranks = Record<number, number>
-type Condition = {
+export type Condition = {
   kind?: string
+  also?: string[]
+  active_effect_id?: string
   hp?: string
   slot?: string
   behind?: string
@@ -22,10 +24,20 @@ export type Effect = {
   group: string
   pair?: { types: string[]; replaces: number[]; strength: number[]; note: string; tooltip: string[] }
   massOf?: number
+  separate?: boolean
+  situational?: boolean
+  other?: boolean
+  trigger?: number
+  counter?: Modifier[]
+  knight?: boolean
+  ore?: number[]
+  durations?: number[]
+  reuse?: number[]
   party?: boolean
   removable?: boolean
   clan?: boolean
   mp?: number[]
+  hp?: number[]
   duration?: number
   tank?: {
     job: number
@@ -57,7 +69,14 @@ type Weapon = Equipment & {
 }
 type Armor = Equipment & { kind: string; base: Partial<Base> }
 type SkillTree = [level: number, skill: number, rank: number][]
-type Job = { name: string; base: Base; parent: number; learn: SkillTree; gives: SkillTree }
+type Job = {
+  name: string
+  base: Base
+  parent: number
+  learn: SkillTree
+  gives: SkillTree
+  inflicts: SkillTree
+}
 type Spell = {
   name: string
   power: number[]
@@ -65,7 +84,8 @@ type Spell = {
   element: number
   elementPower: number
   cast: number
-  reuse: number
+  reuse: number[]
+  fixed: boolean
 }
 type Monster = { name: string; level: number; pDef: number; mDef: number; rEvas: number } & Partial<
   Record<string, number>
@@ -98,6 +118,7 @@ export type Build = {
   level: number
   weapon: number
   armor: number
+  shield?: boolean
   enchant: number
   jewelry: number[]
   tattoos: Base
@@ -108,7 +129,8 @@ export type Build = {
   spell: number
   spellshot: 0 | 1 | 2
   target: number
-  custom: { level: number; pDef: number; mDef: number; rEvas: number }
+  custom: { level: number; pDef: number; mDef: number; rEvas: number; undead?: number }
+  targetLowHp?: boolean
   buffs: Ranks
   buffOrder: number[]
   debuffs: Debuff[]
@@ -129,6 +151,7 @@ export const initial: Build = {
   spell: 0,
   spellshot: 2,
   target: 21327,
+  targetLowHp: false,
   custom: { level: 78, pDef: 500, mDef: 400, rEvas: 116 },
   buffs: {},
   buffOrder: [],
@@ -142,7 +165,7 @@ const at = (a: number[], rank: number) => (a.length === 1 ? a[0] : a[rank - 1])
 export type Supporter = Pick<Build, 'job' | 'level'>
 export type SupportPool = Record<number, { max: number; sources: Ranks }>
 
-export function learned(b: Supporter, tree: 'learn' | 'gives' = 'learn') {
+export function learned(b: Supporter, tree: 'learn' | 'gives' | 'inflicts' = 'learn') {
   const ranks: Ranks = {}
   // job remembers the chosen branch. Only the class attained at this level
   // and its ancestors can contribute skills, even for early custom grants.
@@ -177,10 +200,32 @@ export function restoreSupporters(saved: Supporter[] = []) {
   return roster
 }
 
-export const tankSkills = [...db.support, ...db.debuffs].filter((id) => effects[id].tank)
+export const tankSkills = [...db.support, ...db.debuffs].filter(
+  (id) => effects[id].tank || effects[id].knight,
+)
 export function ownTankSkills(b: Supporter): Ranks {
   const known = learned(b, 'gives')
-  return Object.fromEntries(tankSkills.filter((id) => known[id]).map((id) => [id, known[id]]))
+  return Object.fromEntries(
+    tankSkills.filter((id) => known[id] && !effects[id].other).map((id) => [id, known[id]]),
+  )
+}
+
+export function ownPartySkills(b: Supporter) {
+  return b.job === 117 || b.job === 118 ? learned(b, 'gives') : ownTankSkills(b)
+}
+
+function addSource(pool: SupportPool, job: number, id: number, rank: number) {
+  const item = (pool[id] ??= { max: 0, sources: {} })
+  item.sources[job] = Math.max(item.sources[job] ?? 0, rank)
+  item.max = Math.max(item.max, rank)
+}
+
+export function targetDebuffs(roster: Supporter[]) {
+  const pool: SupportPool = {}
+  for (const member of roster)
+    for (const [id, rank] of Object.entries(learned(member, 'inflicts')))
+      addSource(pool, member.job, +id, rank)
+  return pool
 }
 
 // null means no filter. An empty pool means the selected casters know no buffs yet.
@@ -192,14 +237,10 @@ export function supportPool(roster: Supporter[], player?: Supporter): SupportPoo
     // already have the upgrade while another party member still knows a half.
     for (const id of Object.keys(known).map(Number))
       for (const old of effects[id].pair?.replaces ?? []) delete known[old]
-    for (const [id, rank] of Object.entries(known)) {
-      const item = (pool[+id] ??= { max: 0, sources: {} })
-      item.sources[member.job] = Math.max(item.sources[member.job] ?? 0, rank)
-      item.max = Math.max(item.max, rank)
-    }
+    for (const [id, rank] of Object.entries(known)) addSource(pool, member.job, +id, rank)
   }
   for (const member of roster) include(member, learned(member, 'gives'))
-  if (player) include(player, ownTankSkills(player))
+  if (player) include(player, ownPartySkills(player))
   return pool
 }
 
@@ -220,7 +261,27 @@ export function effectTypes(id: number) {
   // Angelic Icon supersedes Flame Icon only on the paladin using it.
   // It can coexist with Touch of Eva and Spirit of Shillien.
   if (id === 406 || id === 11051) return [e.group, '406/11051']
+  // AiOrcs.apart applies both ways, independently of the XML abnormal
+  // types. Protection Shield conflicts with the defensive half only.
+  if (id === 11363) return [e.group, 'orc/counter', 'orc/shield']
+  if (id === 11352 || e.group === 'COUNTER_CRITICAL') return [e.group, 'orc/counter']
+  if ([1391, 11354, 1389, 21389].includes(id)) return [e.group, 'orc/shield']
   return e.pair?.types ?? [e.group]
+}
+
+export const takesNoSlot = (e: Effect) => !!(e.toggle || e.separate)
+export const removableBerserker = (e: Effect) =>
+  !!(e.party && e.removable && (e.group === 'BERSERKER' || e.id === 11107))
+
+export const durationAt = (e: Effect, rank: number) => e.durations?.[rank - 1] ?? e.duration ?? 0
+export const reuseAt = (e: Effect, rank: number) => (e.reuse ? at(e.reuse, rank) : 0)
+export function uptimeFor(id: number, rank: number) {
+  const e = effects[id]
+  if (id === 11061) return 0.5
+  if (!(e.tank || id === 11107 || id === 11106 || id === 406 || e.situational)) return 1
+  const duration = durationAt(e, rank),
+    reuse = reuseAt(e, rank)
+  return duration && duration < reuse ? duration / reuse : 1
 }
 
 export function overlaps(a: number, b: number) {
@@ -232,18 +293,34 @@ function strength(id: number, rank: number) {
   return pair ? at(pair.strength, rank) : 0
 }
 
+// The same effect can be learned under a different skill ID. An abnormal
+// type alone would also equate unrelated choices such as Fire and Water.
+const equivalents: Record<number, number> = {
+  1261: 1062,
+  11350: 1062,
+  11353: 1390,
+  11354: 1391,
+  11355: 1363,
+}
+export function castFamily(id: number) {
+  const base = effects[id].massOf ?? id
+  return equivalents[base] ?? base
+}
+
 // A saved shortcut has a specific upgrade. Do not replace unrelated effects
 // just because they also use the same slot (e.g. two different prophecies).
 function supportReplacement(b: Build, id: number, pool: SupportPool) {
   if (pool[id]) return { id, rank: Math.min(b.buffs[id], pool[id].max) }
   const base = effects[id].massOf ?? id
   const sameCast = (e: Effect) =>
-    !!e.massOf === !!effects[id].massOf && e.party === effects[id].party && e.clan === effects[id].clan
+    e.party === effects[id].party &&
+    e.clan === effects[id].clan &&
+    (castFamily(e.id) === castFamily(id) || !!e.massOf === !!effects[id].massOf)
   const options = Object.keys(pool)
     .map(Number)
     .filter((next) => {
       const candidate = effects[next]
-      if ((candidate.massOf ?? next) === base) return true
+      if (castFamily(next) === castFamily(id)) return true
       const replaces =
         candidate.pair?.replaces.includes(id) ||
         effects[candidate.massOf ?? next].pair?.replaces.includes(base)
@@ -252,6 +329,7 @@ function supportReplacement(b: Build, id: number, pool: SupportPool) {
   const [next] = options.sort(
     (a, b) =>
       strength(b, pool[b].max) - strength(a, pool[a].max) ||
+      (castFamily(a) === castFamily(b) ? pool[b].max - pool[a].max : 0) ||
       Number(sameCast(effects[b])) - Number(sameCast(effects[a])),
   )
   if (!next) return null
@@ -303,10 +381,24 @@ export function actualClass(b: Supporter) {
   return path[Math.min(path.length - 1, b.level >= 76 ? 3 : b.level >= 40 ? 2 : b.level >= 20 ? 1 : 0)]
 }
 
-export function meets(b: Build, c: Condition) {
+export function canEquipShield(b: Build) {
+  const weapon = weapons[b.weapon]
+  return !weapon.two && ['SWORD', 'BLUNT', 'DAGGER'].includes(weapon.kind)
+}
+
+export const hasShield = (b: Build) => canEquipShield(b) && (b.shield ?? true)
+
+export function meets(b: Build, c: Condition, side: Side = 'player') {
   const w = weapons[b.weapon]
+  const matches = (kind: string) =>
+    kind
+      .split(',')
+      .some((k) => k === w.kind || k === sets[b.armor]?.kind || (k === 'SHIELD' && hasShield(b)))
   const ok =
-    (!c.kind || c.kind.split(',').some((k) => k === w.kind || k === sets[b.armor]?.kind)) &&
+    (!c.kind || matches(c.kind)) &&
+    (!c.also || c.also.every(matches)) &&
+    (!c.active_effect_id ||
+      b.debuffs.some((d) => d.side === side && d.id === Number(c.active_effect_id))) &&
     (!c.slot || (c.slot === 'lrhand' && w.two)) &&
     (!c.hp || b.hp <= Number(c.hp)) &&
     (!c.night || b.night === (c.night === 'true')) &&
@@ -326,7 +418,7 @@ export function slots(b: Build) {
   const active = orderedBuffs(b).map((i) => effects[i])
   const max = limits.MaxBuffAmount
   const music = active.filter((e) => e.category === 'music').length
-  const used = active.filter((e) => !e.toggle && e.category !== 'music').length
+  const used = active.filter((e) => !takesNoSlot(e) && e.category !== 'music').length
   const debuffs = b.debuffs.length
   return {
     max,
@@ -334,10 +426,12 @@ export function slots(b: Build) {
     used,
     debuffs,
     canAdd: (e: Effect) => {
-      if (e.toggle) return true
+      if (takesNoSlot(e)) return true
       if (e.category === 'debuff') return debuffs < limits.MaxDebuffAmount
       const song = e.category === 'music'
-      if (active.some((v) => !v.toggle && overlaps(v.id, e.id) && (v.category === 'music') === song))
+      if (
+        active.some((v) => !takesNoSlot(v) && overlaps(v.id, e.id) && (v.category === 'music') === song)
+      )
         return true
       return song ? music < limits.MaxDanceAmount : used < max
     },
@@ -402,11 +496,23 @@ export function withDebuff(b: Build, id: number, rank: number, side: Side): Buil
   return { ...(conflict ? withBuff(b, conflict, 0) : b), debuffs }
 }
 
+export function validSpellTarget(b: Build, id: number) {
+  return id !== 49 || !!(db.monsters[b.target] ?? b.custom).undead
+}
+
+// AiProphet.judged reads the target's health and Seal, never the caster's.
+export function spellPower(b: Build, rank: number) {
+  const power = at(magic[b.spell].power, rank)
+  if (b.spell !== 11296) return power
+  if (!b.targetLowHp) return power * 0.7
+  return b.debuffs.some((d) => d.side === 'target' && d.id === 11291) ? power * 1.15 : power
+}
+
 export function normalize(b: Build) {
   const ranks = learned(b)
   let clean: Build = {
     ...b,
-    spell: magic[b.spell] && ranks[b.spell] ? b.spell : 0,
+    spell: magic[b.spell] && ranks[b.spell] && validSpellTarget(b, b.spell) ? b.spell : 0,
     buffs: {},
     buffOrder: [],
     debuffs: [],
@@ -443,10 +549,11 @@ export function operations(
   b: Build,
   id: number,
   rank: number,
-  field: 'mods' | 'defence' | 'details' = 'mods',
+  field: 'mods' | 'defence' | 'details' | 'counter' = 'mods',
+  side: Side = 'player',
 ) {
   return (effects[id][field] ?? [])
-    .filter((m) => meets(b, m[3]))
+    .filter((m) => meets(b, m[3], side))
     .map(([stat, op, vals]) => ({ stat, op, value: at(vals, rank) }))
 }
 
@@ -474,7 +581,10 @@ export function targetStats(b: Build) {
   const t: Monster = { ...(db.monsters[b.target] ?? { ...b.custom, name: 'Власна ціль' }) }
   const ops = b.debuffs
     .filter((d) => d.side === 'target')
-    .flatMap((d) => operations(b, d.id, d.rank, 'defence'))
+    .flatMap((d) => operations(b, d.id, d.rank, 'defence', 'target'))
+  // A missing weapon resistance is neutral (1), not zero. DefenceTrait
+  // multiplies existing monster resistances before calcWeaponTraitBonus.
+  for (const { stat } of ops) if (/^[A-Z]+$/.test(stat)) t[stat] ??= 1
   applyOperations(t, ops)
   return t
 }
@@ -524,8 +634,10 @@ export function stats(b: Build) {
     critDmgAdd: 0,
     mCritRate: wit,
     mCritPower: 1,
+    castTime: 1,
     mReuse: 1,
     holyPower: 0,
+    darkPower: 0,
     pveBowDmg: 1,
     pvePhysDmg: 1,
     pveMagicalDmg: 1,
@@ -540,7 +652,8 @@ export function stats(b: Build) {
   a.pAtkSpd = Math.min(limits.MaxPAtkSpeed, Math.round(a.pAtkSpd))
   a.mAtkSpd = Math.min(limits.MaxMAtkSpeed, Math.trunc(a.mAtkSpd))
   a.critRate = Math.round(Math.min(limits.MaxPCritRate, a.critRate))
-  a.mCritRate = Math.min(limits.MaxMCritRate, Math.trunc(a.mCritRate) * 10)
+  // CreatureStat H30 preserves tenths, e.g. +1.5 is +15 per thousand.
+  a.mCritRate = Math.min(limits.MaxMCritRate, Math.trunc(a.mCritRate * 10))
   return { a, base, penalty, ranks, active }
 }
 
@@ -585,6 +698,7 @@ export function calculate(b: Build) {
   const w = weapons[b.weapon],
     t = targetStats(b)
   const spell = magic[b.spell]
+  const weaponElement = a.darkPower > a.holyPower ? 'dark' : a.holyPower ? 'holy' : ''
   let regular: number, critical: number, crit: number, hit: number, cycle: number, average: number
   let dual = false,
     reuse = 0,
@@ -606,7 +720,9 @@ export function calculate(b: Build) {
       (a.critDmgAdd * 77) / t.pDef +
       (t.defCritDamageAdd ?? 0)
     const trait = clamp(2 - Math.fround(t[w.kind] ?? 1), 0.05, 2)
-    const element = a.holyPower ? attribute(a.holyPower - (t.holyRes ?? 0)) : 1
+    const element = weaponElement
+      ? attribute(a[weaponElement + 'Power'] - (t[weaponElement + 'Res'] ?? 0))
+      : 1
     const after = element * (w.kind === 'BOW' ? a.pveBowDmg : a.pvePhysDmg)
     dual = w.kind === 'DUAL' || w.kind === 'DUALFIST'
     const roll = (d: number) =>
@@ -632,12 +748,11 @@ export function calculate(b: Build) {
         ) / 100
       : 1
     crit = a.mCritRate / 1000
-    const element =
-      ['fire', 'water', 'wind', 'earth', 'holy', 'dark'][spell.element] ?? (a.holyPower ? 'holy' : '')
+    const element = ['fire', 'water', 'wind', 'earth', 'holy', 'dark'][spell.element] ?? weaponElement
     const diff = element
-      ? spell.elementPower + (element === 'holy' ? a.holyPower : 0) - (t[element + 'Res'] ?? 0)
+      ? spell.elementPower + (a[element + 'Power'] ?? 0) - (t[element + 'Res'] ?? 0)
       : 0
-    const damage = ((91 * Math.sqrt(a.mAtk * shot)) / t.mDef) * at(spell.power, rank)
+    const damage = ((91 * Math.sqrt(a.mAtk * shot)) / t.mDef) * spellPower(b, rank)
     const roll = (d: number) =>
       mean(d, w.rand, limits.RandomizeMagicalSkillDamage ? 1 : 0, attribute(diff) * a.pveMagicalDmg)
     regular = roll(damage)
@@ -648,9 +763,12 @@ export function calculate(b: Build) {
       (1 - hit) * (half * roll(damage / 2) + (1 - half) * roll(1))
     cast = Math.max(
       550,
-      Math.trunc(Math.trunc((spell.cast / a.mAtkSpd) * 333) * (b.spellshot ? 0.7 : 1)),
+      Math.trunc(Math.trunc(((spell.cast * a.castTime) / a.mAtkSpd) * 333) * (b.spellshot ? 0.7 : 1)),
     )
-    reuse = Math.trunc(Math.fround(Math.trunc(spell.reuse * a.mReuse) * Math.fround(333 / a.mAtkSpd)))
+    const delay = at(spell.reuse, rank)
+    reuse = spell.fixed
+      ? delay
+      : Math.trunc(Math.fround(Math.trunc(delay * a.mReuse) * Math.fround(333 / a.mAtkSpd)))
     cycle = Math.max(cast, reuse)
   }
   return {
@@ -669,22 +787,59 @@ export function calculate(b: Build) {
   }
 }
 
-// The selected build represents the active window. The cycle estimate assumes
-// an ally refreshes the same aura on cooldown and all other effects stay up.
-export function tankCycle(b: Build, activeDps: number) {
-  const id = orderedBuffs(b).find((id) => effects[id].group === 'KNIGHT_AURA')
-  if (!id) return null
-  const { tank, duration, name } = effects[id]
-  if (!tank || !duration) return null
-  const reuse = at(tank.reuse, b.buffs[id])
-  const baseline = calculate(withBuff(b, id, 0)).dps
-  return {
-    name,
-    duration,
-    reuse,
-    baseline,
-    average: baseline + ((activeDps - baseline) * duration) / reuse,
+// Short effects can coexist. Use the actual damage in each combination so
+// hitting a cap during one window does not also cap the other windows.
+// Assume independent phases, base cooldowns for external casters and a
+// single fair coin flip shared by the whole group. Tails only gives defence.
+export function buffCycle(b: Build, activeDps: number) {
+  const windows: { id: number; name: string; duration: number; reuse: number; part: number }[] = []
+  for (const key of Object.keys(b.buffs)) {
+    const id = +key,
+      rank = b.buffs[id],
+      e = effects[id]
+    if (!e?.mods.length) continue
+    const part = uptimeFor(id, rank)
+    if (part >= 1) continue
+    windows.push({ id, name: e.name, duration: durationAt(e, rank), reuse: reuseAt(e, rank), part })
   }
+  if (!windows.length) return null
+  const buffs = { ...b.buffs }
+  let average = 0,
+    baseline = 0
+  function sample(i: number, probability: number, n: number) {
+    if (i === windows.length) {
+      const dps = n === i ? activeDps : calculate({ ...b, buffs }).dps
+      if (!n) baseline = dps
+      average += dps * probability
+      return
+    }
+    const { id, part } = windows[i]
+    sample(i + 1, probability * part, n + 1)
+    delete buffs[id]
+    sample(i + 1, probability * (1 - part), n)
+    buffs[id] = b.buffs[id]
+  }
+  sample(0, 1, 0)
+  return {
+    ...windows[0],
+    windows,
+    baseline,
+    average,
+    summary: windows
+      .map((w) =>
+        w.id === 11061
+          ? 'Монетка · орел 50%, решка 50%'
+          : w.name + ' · ' + w.duration + ' с кожні ' + w.reuse + ' с',
+      )
+      .join(' · '),
+  }
+}
+
+export const tankCycle = buffCycle
+
+export function averageDps(b: Build) {
+  const dps = calculate(b).dps
+  return buffCycle(b, dps)?.average ?? dps
 }
 
 // Recalculate marginal DPS after each addition: a buff can lose its benefit
@@ -696,13 +851,14 @@ export function suggest(b: Build, count: number, pool: SupportPool | null = null
     .filter((i) => effects[i]?.category === 'self')
   const available = pool ?? endgame
   const ids = db.support.filter(
-    (i) => available[i] && (!effects[i].massOf || !available[effects[i].massOf!]),
+    (i) =>
+      available[i] && !effects[i].situational && (!effects[i].massOf || !available[effects[i].massOf!]),
   )
   if (!pool) ids.push(...own.filter((i) => meets(b, effects[i].requires)))
   const groups = new Set(orderedBuffs(b).flatMap(effectTypes))
   for (const d of b.debuffs) if (d.side === 'player') groups.add(effects[d.id].group)
   let best = b,
-    score = calculate(b).dps
+    score = averageDps(b)
   for (let k = 0; k < count; k++) {
     const base = best,
       space = slots(base)
@@ -711,12 +867,13 @@ export function suggest(b: Build, count: number, pool: SupportPool | null = null
       const effect = effects[id]
       if (
         !effect.mods.length ||
+        effect.situational ||
         effectTypes(id).some((type) => groups.has(type)) ||
         !space.canAdd(effect)
       )
         continue
       const trial = withBuff(base, id, available[id]?.max ?? ranks[id] ?? effect.max)
-      const damage = calculate(trial).dps
+      const damage = averageDps(trial)
       if (damage > score + 1e-8) {
         best = trial
         added = id

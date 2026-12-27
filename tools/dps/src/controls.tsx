@@ -7,7 +7,19 @@ import { Grid } from '@astryxdesign/core/Grid'
 import { Switch } from '@astryxdesign/core/Switch'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { ChevronDown, Crosshair, UserRound } from 'lucide-react'
-import { db, attrs, actualClass, grades, lineage, learned, clamp, type Build } from './engine.ts'
+import {
+  db,
+  attrs,
+  actualClass,
+  grades,
+  lineage,
+  learned,
+  clamp,
+  canEquipShield,
+  hasShield,
+  validSpellTarget,
+  type Build,
+} from './engine.ts'
 import { gradeName } from './equipment.ts'
 import { s } from './styles.ts'
 import { fmt } from './format.ts'
@@ -180,7 +192,7 @@ export function Sidebar({
   const ranks = learned(b)
   const spells = ids(ranks)
     .filter((i) => magic[i])
-    .sort((i, j) => magic[i].reuse - magic[j].reuse)
+    .sort((i, j) => magic[i].reuse[ranks[i] - 1] - magic[j].reuse[ranks[j] - 1])
   const target = monsters[b.target] ?? b.custom
   const actual = actualClass(b)
   function toggleJewelry(id: number) {
@@ -255,6 +267,14 @@ export function Sidebar({
               onChange={(enchant) => patch({ enchant })}
             />
           </section>
+          {canEquipShield(b) && (
+            <Switch
+              label="Щит у лівій руці"
+              value={hasShield(b)}
+              onChange={(shield) => patch({ shield })}
+              size="sm"
+            />
+          )}
           <label {...stylex.props(s.field)}>
             Комплект броні
             <select
@@ -283,8 +303,9 @@ export function Sidebar({
             >
               <option value="0">Фізична автоатака</option>
               {spells.map((i) => (
-                <option value={i} key={i}>
+                <option value={i} key={i} disabled={!validSpellTarget(b, i)}>
                   {magic[i].name} · рів. {ranks[i]}
+                  {i === 49 && ' · лише проти нежиті'}
                 </option>
               ))}
             </select>
@@ -375,6 +396,7 @@ export function Sidebar({
                       pDef: Math.round(target.pDef),
                       mDef: Math.round(target.mDef),
                       rEvas: target.rEvas,
+                      undead: target.undead ?? 0,
                     },
                   })
                 }
@@ -393,6 +415,31 @@ export function Sidebar({
                 />
               ))}
             </Grid>
+          )}
+          {!!ranks[49] && !b.target && (
+            <Switch
+              label="Ціль належить до нежиті"
+              value={!!b.custom.undead}
+              size="sm"
+              onChange={(undead) => patch({ custom: { ...b.custom, undead: Number(undead) } })}
+            />
+          )}
+          {b.spell === 11296 && (
+            <>
+              <Switch
+                label="HP цілі не більше 30%"
+                value={!!b.targetLowHp}
+                onChange={(targetLowHp) => patch({ targetLowHp })}
+                size="sm"
+              />
+              <Text type="supporting" size="sm">
+                {!b.targetLowHp
+                  ? 'Final Verdict завдає на 30% менше шкоди.'
+                  : b.debuffs.some((d) => d.id === 11291 && d.side === 'target')
+                    ? 'Seal of Judgment дає +15% до сили Final Verdict.'
+                    : 'Для додаткових 15% потрібна Seal of Judgment на цілі.'}
+              </Text>
+            </>
           )}
           {b.debuffs.some((d) => d.side === 'target') && (
             <Text size="sm" xstyle={s.gold}>

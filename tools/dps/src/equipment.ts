@@ -1,4 +1,4 @@
-import { db, grades, initial, learned, type Build, type Supporter } from './engine.ts'
+import { db, grades, initial, learned, hasShield, type Build, type Supporter } from './engine.ts'
 
 // Columns match the server's Expertise skill (239), from NG through S.
 // Pick ordinary player items explicitly. Ranking all item IDs by attack also
@@ -27,13 +27,13 @@ export const gradeName = (grade: string) => (grade === 'NONE' ? 'NG' : grade)
 
 function professionWeapon(job: number): keyof typeof weapons {
   if ([92, 102, 109].includes(job)) return 'bow'
-  if ([93, 101, 108].includes(job)) return 'dagger'
+  if ([93, 101, 108, 117].includes(job)) return 'dagger'
   if ([94, 95, 96, 97, 98, 103, 104, 105, 110, 111, 112, 115, 116].includes(job)) return 'magic'
   if (job === 89) return 'pole'
   if (job === 113) return 'greatsword'
   if (job === 114) return 'fists'
   if (job === 88 || job === 107) return 'dual'
-  if (job === 117 || job === 118) return 'blunt'
+  if (job === 118) return 'blunt'
   return 'sword'
 }
 
@@ -108,6 +108,7 @@ export function sameEquipment(a: Build, b: Build) {
   return (
     a.weapon === b.weapon &&
     a.armor === b.armor &&
+    hasShield(a) === hasShield(b) &&
     a.enchant === b.enchant &&
     a.jewelry.length === b.jewelry.length &&
     a.jewelry.every((id, i) => id === b.jewelry[i])
@@ -122,7 +123,7 @@ export function equipmentText(b: Build, before?: Build) {
   const armorGrade = set && set.grade !== weapon.grade ? gradeName(set.grade) + ' · ' : ''
   return [
     from + gradeName(weapon.grade),
-    weapon.name + (b.enchant ? ' +' + b.enchant : ''),
+    weapon.name + (b.enchant ? ' +' + b.enchant : '') + (hasShield(b) ? ' зі щитом' : ''),
     set ? armorGrade + set.name : 'Без комплекту',
   ].join(' · ')
 }
