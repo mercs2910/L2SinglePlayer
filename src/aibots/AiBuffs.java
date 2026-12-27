@@ -284,6 +284,14 @@ final class AiBuffs
 		add(276, "Dance of Concentration", For.MAGE, 2, true, false, Kind.DANCE, false);
 		add(365, "Siren's Dance", For.MAGE, 2, true, false, Kind.DANCE, false);
 		add(277, "Dance of Light", For.FIGHTER, 1, true, false, Kind.DANCE, false);
+		// Mass twins are selected at cast time. Stealth and party-bound wards are never sold.
+		for (AiCombinedData d : AiCombinedData.SKILLS)
+		{
+			int id = d.id();
+			if (id >= 20000 || id == AiRhythms.SHADOWS || AiRhythms.ward(id)) continue;
+			Kind kind = AiRhythms.rhythm(id) ? Kind.SONG : id >= 11011 ? Kind.CHANT : Kind.BUFF;
+			add(id, d.name(), For.BOTH, 3, kind != Kind.BUFF, id == 11006, kind, false);
+		}
 		// Core 07.12b (user quiz 07.12): the buffs of a summoner's buffer (Feline Queen / Unicorn Seraphim; party, 2 h by setup\10) - cast
 		// by the summon, not the seller (AiPetBuffs); Blessing and Gift of one summon replace each other (one abnormal type).
 		add(AiPetBuffs.BLESSING_OF_QUEEN, "Blessing of Queen", For.FIGHTER, 2, true, false, Kind.BUFF, false);
@@ -370,7 +378,7 @@ final class AiBuffs
 
 		Slot(int... ids)
 		{
-			this.ids = ids;
+			this.ids = AiCombined.alternatives(ids);
 		}
 
 		/** The first catalog buff of the slot: its name, kind, priority, consent. */
@@ -393,7 +401,7 @@ final class AiBuffs
 		{
 			for (int id : slot.ids)
 			{
-				SLOT_OF.put(id, slot);
+				SLOT_OF.putIfAbsent(id, slot);
 			}
 		}
 	}
@@ -550,7 +558,11 @@ final class AiBuffs
 		Skill best = null;
 		for (int id : ids)
 		{
-			Skill s = seller.getKnownSkill(id);
+			// Situational requests (e.g. Magic Barrier against casters) may list only the old ids.
+			Skill s = AiCombined.replacement(seller, id);
+			if (s != null) id = s.getId();
+			else s = seller.getKnownSkill(id);
+			if (AiRhythms.ward(id) || id == AiRhythms.SHADOWS) continue;
 			if (s == null)
 			{
 				s = AiPetBuffs.offered(seller, id); // Core 07.12b: a buff of the summoner's buffer (its template's level), if the swap may run now.
@@ -597,7 +609,7 @@ final class AiBuffs
 			{
 				continue;
 			}
-			if ((k.getId() != s.getId()) && (type.isNone() || (k.getAbnormalType() != type)))
+			if ((k.getId() != s.getId()) && !AiCombined.covers(k, type))
 			{
 				continue;
 			}
@@ -644,7 +656,7 @@ final class AiBuffs
 		for (BuffInfo info : p.getEffectList().getEffects())
 		{
 			final Skill k = info.getSkill();
-			if ((k != null) && !k.isDebuff() && ((k.getId() == s.getId()) || (!type.isNone() && (k.getAbnormalType() == type))))
+			if ((k != null) && !k.isDebuff() && ((k.getId() == s.getId()) || AiCombined.covers(k, type)))
 			{
 				return true;
 			}
@@ -663,7 +675,7 @@ final class AiBuffs
 			{
 				continue;
 			}
-			if (((k.getId() == slot.ids[0]) || (!type.isNone() && (k.getAbnormalType() == type))) && (info.getTime() >= refreshLeft(k)))
+			if (((k.getId() == slot.ids[0]) || AiCombined.covers(k, type)) && (info.getTime() >= refreshLeft(k)))
 			{
 				return true;
 			}
@@ -723,7 +735,7 @@ final class AiBuffs
 		for (BuffInfo info : pet.getEffectList().getEffects())
 		{
 			final Skill k = info.getSkill();
-			if ((k == null) || k.isDebuff() || ((k.getId() != s.getId()) && (type.isNone() || (k.getAbnormalType() != type))))
+			if ((k == null) || k.isDebuff() || ((k.getId() != s.getId()) && !AiCombined.covers(k, type)))
 			{
 				continue;
 			}
@@ -746,7 +758,7 @@ final class AiBuffs
 		for (BuffInfo info : pet.getEffectList().getEffects())
 		{
 			final Skill k = info.getSkill();
-			if ((k != null) && !k.isDebuff() && ((k.getId() == slot.ids[0]) || (!type.isNone() && (k.getAbnormalType() == type))) && (info.getTime() >= refreshLeft(k)))
+			if ((k != null) && !k.isDebuff() && ((k.getId() == slot.ids[0]) || AiCombined.covers(k, type)) && (info.getTime() >= refreshLeft(k)))
 			{
 				return true;
 			}
@@ -1386,7 +1398,7 @@ final class AiBuffs
 		int n = 0;
 		for (Buff b : CATALOG.values())
 		{
-			if (!b.songOrDance() && (p.getKnownSkill(b.id()) != null))
+			if (!b.songOrDance() && (p.getKnownSkill(b.id()) != null) && AiCombined.replacement(p, b.id()) == null)
 			{
 				n++;
 			}
@@ -5973,6 +5985,10 @@ final class AiBuffs
 		// stands nearly naked (risen after a resurrection) first, then the healers, the damage dealers, the tanks, the buffers; a live
 		// player before a bot of the same rank; the siege allies after the party, by the same order.
 		members.sort(java.util.Comparator.comparingInt(AiBuffs::buffRank).thenComparing(m -> AiBotManager.getInstance().isBot(m)));
+		if (me.isInParty() && allies.isEmpty() && isDancer(me) && me.getKnownSkill(AiRhythms.POWER) != null)
+		{
+			return AiRhythms.next(me, members, blocked);
+		}
 		final List<Player> others = new ArrayList<>();
 		for (Player a : allies)
 		{
@@ -6008,7 +6024,8 @@ final class AiBuffs
 				{
 					continue;
 				}
-				return new Cast(s, castOnSelf(s) ? me : m);
+				Skill chosen = mate ? AiCombined.partyCast(me, s, members, blocked, mpKeep) : s;
+				return new Cast(chosen, castOnSelf(chosen) ? me : m);
 			}
 		}
 		// Core 15.11e (user: "buffs for the pet"): then the members' servitors (chants already cover them - only the ONE buffs).

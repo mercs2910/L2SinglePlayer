@@ -346,31 +346,29 @@ public final class CombatArena
 	void prebuff(Player who)
 	{
 		// Existing pre-pull effects from this party only, at the highest learned rank and with real slot limits.
-		int songs = 0, dances = 0, buffs = 0;
-		for (int id : new int[]{1040, 1204, 1036, 1085, 1059, 1068, 1086, 1077, 1242, 1240, 1062, 1035, 1045,
-			267, 268, 269, 264, 274, 275, 271, 273, 276})
+		for (int id : new int[]{11001, 11002, 11003, 11004, 11005, 11007, 1085, 1240, 1062, 1035,
+			11031, 11032, 11033, 11034, 11035, 11036})
 		{
-			int best = 0;
+			Skill best = null;
 			Player caster = null;
 			for (AiBot b : bots)
 			{
 				Player p = b.getPlayer();
-				var known = p.getKnownSkill(id);
-				if (known != null && known.getLevel() > best)
+				Skill known = p.getKnownSkill(id);
+				if (known != null && (best == null || known.getLevel() > best.getLevel()))
 				{
-					best = known.getLevel();
+					best = known;
 					caster = p;
 				}
 			}
-			if (caster == null) continue;
-			var skill = caster.getKnownSkill(id);
-			if (!who.isAffectedBySkill(id)) skill.applyEffects(caster, who);
-			check(who.isAffectedBySkill(id), "missing " + skill.getName());
-			if (id < 270) songs++; else if (id < 300) dances++; else buffs++;
+			if (best == null) continue;
+			if (!who.isAffectedBySkill(id)) best.applyEffects(caster, who);
+			check(who.isAffectedBySkill(id), "missing " + best.getName());
 		}
-		check(songs > 0 && dances > 0 && buffs >= 6 && who.isAffectedBySkill(267) && who.isAffectedBySkill(274), "buff setup");
+		int buffs = who.getEffectList().getBuffCount();
+		check(buffs >= 6 && who.isAffectedBySkill(11031) && who.isAffectedBySkill(11032), "buff setup");
 		check(who.getAutoSoulShot().contains(shotIds.get(who)), "shots disabled");
-		if (who == bots.getFirst().getPlayer()) System.out.printf("ARENA READY grade=%s buffs=%d songs=%d dances=%d%n", tier() == 1 ? "D" : tier() == 2 ? "C" : "B", buffs, songs, dances);
+		if (who == bots.getFirst().getPlayer()) System.out.printf("ARENA READY grade=%s buffs=%d rhythms=%d%n", tier() == 1 ? "D" : tier() == 2 ? "C" : "B", buffs, who.getDanceCount());
 	}
 
 	void prepare() throws Exception
@@ -444,13 +442,15 @@ public final class CombatArena
 		long begin = System.currentTimeMillis();
 		while (System.currentTimeMillis() - begin < 80_000)
 		{
-			if (leader.isAffectedBySkill(267) && leader.isAffectedBySkill(274) && leader.getEffectList().getBuffCount() >= 4) break;
+			if (leader.isAffectedBySkill(11031) && leader.isAffectedBySkill(11032) && leader.getEffectList().getBuffCount() >= 4
+				&& leader.getEffectList().getBuffs().stream().anyMatch(e -> e.getSkill().getId() >= 31001 && e.getSkill().getId() <= 31007)) break;
 			Thread.sleep(500);
 		}
 		var active = leader.getEffectList();
-		System.out.printf("ARENA FIELD buffs=%d music=%d song=%b dance=%b elapsed=%d%n", active.getBuffCount(),
-			active.getDanceCount(), leader.isAffectedBySkill(267), leader.isAffectedBySkill(274), System.currentTimeMillis() - begin);
-		check(leader.isAffectedBySkill(267) && leader.isAffectedBySkill(274) && active.getBuffCount() >= 4, "missing live party buffs");
+		System.out.printf("ARENA FIELD buffs=%d rhythms=%d power=%b defense=%b elapsed=%d%n", active.getBuffCount(),
+			active.getDanceCount(), leader.isAffectedBySkill(11031), leader.isAffectedBySkill(11032), System.currentTimeMillis() - begin);
+		check(leader.isAffectedBySkill(11031) && leader.isAffectedBySkill(11032) && active.getBuffCount() >= 4
+			&& active.getBuffs().stream().anyMatch(e -> e.getSkill().getId() >= 31001 && e.getSkill().getId() <= 31007), "missing live party buffs");
 		for (AiBot b : bots) mp.put(b.getPlayer().getObjectId(), b.getPlayer().getCurrentMp());
 	}
 

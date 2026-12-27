@@ -1,6 +1,6 @@
 # Optional module callbacks. An unmodified AutoUse rotation and skill handling remain valid
 # when the bot module is absent. Keep the same anchors on the Windows and Mac installers.
-param([Parameter(Mandatory=$true)][string]$GameSources)
+param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs)
 $ErrorActionPreference = "Stop"
 
 function Add-CombatHook([string]$File, [string]$Id, [string]$Anchor, [string]$Inserted) {
@@ -16,6 +16,10 @@ function Add-CombatHook([string]$File, [string]$Id, [string]$Anchor, [string]$In
     if ($matchesAt.Count -ne 1) { throw "[$Id] expected one anchor in $path" }
     $at = $matchesAt[0].Index + $matchesAt[0].Length
     [IO.File]::WriteAllText($path, $body.Insert($at, $newline + $insert), [Text.UTF8Encoding]::new($false))
+}
+
+if (!$BeforeCombinedBuffs) {
+    & (Join-Path $PSScriptRoot '../combined_buffs/hooks.ps1') -GameSources $GameSources
 }
 
 $skill = 'mechanics/skill/Skill.java'

@@ -21,13 +21,19 @@ CORE = ('mechanics/skill/Skill.java', 'taskmanagers/AutoUseTaskManager.java', 'e
 MODIFIED = {'AiBot', 'AiBotManager', 'AiCombat', 'AiCrewFight', 'AiCrewPack', 'AiHunt', 'AiNames', 'AiReflex', 'AiTacticsFight', 'AiTacticsKite', 'AiTacticsOdds', 'AiTacticsPlan'}
 
 
+CORE = tuple(dict.fromkeys((*CORE, 'entity/actor/holders/creature/EffectList.java', 'entity/actor/Player.java',
+                            'entity/actor/stat/CreatureStat.java', 'entity/groups/Party.java', 'network/serverpackets/ShortcutInit.java',
+                            'mechanics/stats/functions/FuncTemplate.java', 'mechanics/stats/Formulas.java')))
+MODIFIED.update(('AiBuffs', 'AiCombined', 'AiCombinedData', 'AiRhythms', 'AiPartyEffects', 'AiTanks'))
+
+
 def compile_java(destination, sources, cp=None):
     sp.run([JDK / 'javac', '-g', '-proc:none', '-encoding', 'UTF-8', '-cp', cp or str(LIB / '*'),
             '-d', destination, *sources], check=True)
     return {p.relative_to(destination).as_posix(): p.read_bytes() for p in destination.rglob('*.class')}
 
 
-def combat_sources(folder):
+def combat_sources(folder, *, before_combined=False):
     paths = []
     for name in CORE:
         source = VENDOR / name
@@ -36,6 +42,8 @@ def combat_sources(folder):
         shutil.copyfile(source, target)
         paths.append(target)
     apply = ['pwsh', '-NoProfile', '-File', HERE / 'hooks.ps1', '-GameSources', folder]
+    if before_combined:
+        apply.append('-BeforeCombinedBuffs')
     sp.run(apply, check=True)
     first = [p.read_bytes() for p in paths]
     sp.run(apply, check=True)
@@ -58,6 +66,7 @@ def offline(work, runtime):
 
 def build(work):
     original = compile_java(work / 'original', [VENDOR / name for name in CORE])
+    previous = compile_java(work / 'previous', combat_sources(work / 'before', before_combined=True))
     sources = combat_sources(work / 'engine')
     rebuilt = compile_java(work / 'classes', [*sorted((ROOT / 'src/aibots').glob('*.java')), *sources])
     with ZipFile(JAR) as installed:
@@ -69,7 +78,7 @@ def build(work):
                 continue
             actor = Path(name).stem.partition('$')[0]
             if name in original:
-                if data != original[name]:
+                if data != original[name] and data != previous.get(name):
                     raise RuntimeError(f'Core does not match installed sources: {name}')
             elif '/aibots/' not in name or (actor not in MODIFIED and not actor.startswith('AiBattle')):
                 raise RuntimeError(f'Unexpected unrelated change: {name}')

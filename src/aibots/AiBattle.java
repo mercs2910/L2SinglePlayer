@@ -432,6 +432,13 @@ final class AiBattle
 		// Tank first. A claimed target remains reserved through the cast and the hate update.
 		AiBattleLine.expire(taunted, now);
 		for (Player p : actors) if (AiGroup.isTank(p)) peel(p, now);
+		for (Player p : actors)
+		{
+			if (p.getLevel() < 68 || !AiGroup.isTank(p) || !free(p, now) || !AiBattleSkills.ready(p)) continue;
+			Skill skill = AiTanks.choose(this, p, now);
+			if (skill != null && (!AiTanks.support(skill.getId()) || claimBuff(p, new AiBuffs.Cast(skill, p), now)))
+				cast(p, p, skill, now);
+		}
 		for (Player p : actors) if (AiBattleLine.bard(p)) peel(p, now);
 		AiBattleSkills.assign(this, actors, now);
 		for (Player p : actors) AiBattleThrift.hex(this, p, now);

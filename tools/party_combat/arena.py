@@ -103,10 +103,17 @@ def run(args, work):
         assert len(tables) > 80
         sp.run(sql, input=schema + b'\n'.join(p.read_bytes() for p in tables), check=True)
         prepare(game, port, password)
+        if args.source_buffs:
+            for relative in ('skills/custom/combined_buffs.xml', 'players/skillTrees/CombinedBuffs.xml'):
+                dest = game / 'data/stats' / relative
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / 'src/datapack/stats' / relative, dest)
         jars = [str(Path(path).resolve()) for path in args.classpath]
         jars.append(str(SERVER / 'libs/*'))
         classpath = os.pathsep.join(jars)
         checks = [HERE / 'CombatChecks.java'] if args.contracts else []
+        if args.combined:
+            checks.extend(sorted((HERE.parent / 'combined_buffs').glob('*Checks.java')))
         sp.run([JDK / 'javac', '-g', '-proc:none', '-encoding', 'UTF-8', '-cp', classpath,
                 '-d', work / 'classes', HERE / 'CombatArena.java', *checks], check=True)
         env = {k: v for k, v in os.environ.items() if k in ('PATH', 'USER', 'LANG', 'TMPDIR', 'LC_ALL')}
@@ -130,7 +137,8 @@ def run(args, work):
                          '-Dorg.slf4j.simpleLogger.log.com.zaxxer.hikari=warn', f'-Duser.home={work}',
                          f'-Dl2.mac.home={work}', f'-Dl2.mac.claude={work}/disabled', f'-Dl2.mac.codex={work}/disabled',
                          '-cp', str(work / 'classes') + os.pathsep + classpath,
-                         'org.l2jmobius.gameserver.aibots.CombatArena', *args.scenario],
+                         'org.l2jmobius.gameserver.aibots.' + ('CombinedChecks' if args.combined else 'CombatArena'),
+                         *args.scenario],
                         cwd=game, env=env, timeout=args.timeout)
         if args.logs:
             shutil.copytree(game / 'log', Path(args.logs).resolve(), dirs_exist_ok=True)
@@ -150,7 +158,9 @@ if __name__ == '__main__':
     parser.add_argument('--classpath', action='append', default=[], help='override jar or directory, first wins')
     parser.add_argument('--logs')
     parser.add_argument('--strict', action='store_true', help='require a clear, no deaths, shared control cap and 90 percent focus')
+    parser.add_argument('--source-buffs', action='store_true', help='test new buff XML in the disposable copy before installation')
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--combined', action='store_true', help='check skill books, shortcuts, buffs, rhythms and tanks with real characters')
     mode.add_argument('--parallel', action='store_true', help='three real parties simultaneously in the same world')
     mode.add_argument('--contracts', action='store_true', help='check callbacks, crew handover and a real summon on Cruma 1')
     mode.add_argument('--jev', action='store_true', help='opt in to up to five paid decisions for synthetic fights')
