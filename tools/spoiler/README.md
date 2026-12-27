@@ -84,7 +84,7 @@ python3 -B tools/party_combat/arena.py --classpath "$trial/GameServer.jar" --sou
 
 Умова мінімальної відстані (`minDistance`) є в сервері, але не описана в його `skills.xsd`. Сервер цю схему до вмінь не застосовує.
 
-Для встановлення зупиніть сервер і виконайте `python3 -B tools/party_combat/check.py --install`. Потім скопіюйте в `server/game/data`: `stats/skills/custom/spoiler.xml` і `stats/players/skillTrees` (`Spoiler.xml`, `1stClass/Scavenger.xml`, `2ndClass/BountyHunter.xml`) з `src/datapack` та `kb/class_combat.json` і `kb/class_gear.json` у `aibots/kb`. Клієнт збирається окремо:
+Для встановлення зупиніть сервер і виконайте `python3 -B tools/party_combat/check.py --install`. Потім скопіюйте в `server/game/data`: `stats/skills/custom/spoiler.xml` і `stats/players/skillTrees` (`Spoiler.xml`, `3rdClass/FortuneSeeker.xml`, `1stClass/Scavenger.xml`, `2ndClass/BountyHunter.xml`) з `src/datapack` та `kb/class_combat.json` і `kb/class_gear.json` у `aibots/kb`. Клієнт збирається окремо:
 
 ```sh
 KILLER_CLIENT_DIR="$PWD/../repo/client" ./build.sh test -p killer-assets --lib spoiler:: -- --include-ignored

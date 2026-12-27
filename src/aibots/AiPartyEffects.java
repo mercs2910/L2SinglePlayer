@@ -1,5 +1,6 @@
 package org.l2jmobius.gameserver.aibots;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -8,7 +9,6 @@ import java.util.WeakHashMap;
 import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.groups.Party;
-import org.l2jmobius.gameserver.mechanics.skill.AbnormalType;
 import org.l2jmobius.gameserver.mechanics.skill.BuffInfo;
 import org.l2jmobius.gameserver.mechanics.skill.Skill;
 import org.l2jmobius.gameserver.mechanics.skill.enums.SkillFinishType;
@@ -19,15 +19,13 @@ public final class AiPartyEffects
 {
 	private static final int[] BOUND = { AiRhythms.DIVINE, AiRhythms.CYCLONIC, AiRhythms.MAGMATIC,
 		AiRhythms.RESISTANCE, AiTanks.FLAME, AiTanks.EVA, AiTanks.SPIRIT, AiSmithData.WEAPON, AiSmithData.ARMOR };
-	private static final List<AbnormalType> TYPES = List.of(AbnormalType.SONG_OF_ELEMENTAL, AbnormalType.KNIGHT_AURA, AbnormalType.DWARF_ATTACK_BUFF,
-		AbnormalType.DWARF_DEFENCE_BUFF);
 	private static final Map<Player, Long> JOIN_DELAY = Collections.synchronizedMap(new WeakHashMap<>());
 
 	private AiPartyEffects() {}
 
 	public static boolean bound(int id)
 	{
-		return AiRhythms.ward(id) || AiTanks.support(id) || id == AiSpoilerData.TOSS || AiSmith.party(id);
+		return AiRhythms.ward(id) || AiTanks.support(id) || id == AiSpoilerData.TOSS || AiSmith.party(id) || AiFamily.anyBound(id);
 	}
 
 	/** Checked once on the request and again immediately before instant healing or buffs. */
@@ -47,10 +45,9 @@ public final class AiPartyEffects
 		remove(player, null);
 		JOIN_DELAY.put(player, System.currentTimeMillis() + 30000);
 		boolean changed = false;
-		for (int id : BOUND)
+		for (Skill s : player.getAllSkills())
 		{
-			Skill s = player.getKnownSkill(id);
-			if (s != null && player.getSkillRemainingReuseTime(s.getReuseHashCode()) < 30000)
+			if ((Arrays.stream(BOUND).anyMatch(id -> id == s.getId()) || AiFamily.anyBound(s.getId())) && player.getSkillRemainingReuseTime(s.getReuseHashCode()) < 30000)
 			{
 				player.addTimeStamp(s, 30000);
 				changed = true;
@@ -92,10 +89,9 @@ public final class AiPartyEffects
 		var list = member.getEffectList();
 		synchronized (list)
 		{
-			for (AbnormalType type : TYPES)
+			for (BuffInfo on : List.copyOf(list.getEffects()))
 			{
-				BuffInfo on = list.getBuffInfoByAbnormalType(type);
-				if (on != null && bound(on.getSkill().getId()) && (source == null || source == on.getEffector()))
+				if (bound(on.getSkill().getId()) && (source == null || source == on.getEffector()))
 					list.stopSkillEffects(SkillFinishType.REMOVED, on.getSkill().getId());
 			}
 		}

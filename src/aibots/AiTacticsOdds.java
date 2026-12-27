@@ -29,7 +29,7 @@ import org.l2jmobius.gameserver.mechanics.stats.Stat;
  * <ul>
  * <li><b>Landing chance</b> of an effect skill, as {@code Formulas#calcEffectSuccess} counts it (checked 19.11):
  * {@code ((magic level - target level + 3) x lvlBonusRate + activateRate + 30 - target's base stat) x element x trait x M.Atk/M.Def x
- * debuff vulnerability}, clamped to the skill's / server's min and max ({@code Player.ini} 0 / 25 %).</li>
+ * debuff vulnerability}, from the minimum to 100 %: the limit of 25 % in {@code Player.ini} is left to monsters (owner 27.12).</li>
  * <li><b>Hit chance</b> of a damage spell, as {@code Formulas#calcMagicSuccess}: a miss of 1.3^(target level - magic level) %.</li>
  * <li><b>Tries</b> (user 19.11): below {@value #MIN_LAND} % never; a control skill below {@value #GOOD_LAND} % once a fight ("Anchor, Doom,
  * Root - once a fight is worth it"), {@value #GOOD_LAND}-{@value #GREAT_LAND} % twice, above three times; other debuffs twice; a spell
@@ -121,7 +121,7 @@ final class AiTacticsOdds
 			mAtkMod = (Math.sqrt(val) / Math.max(1, target.getMDef(null, null))) * 11.0;
 		}
 		final double rate = base * element * trait * mAtkMod * vuln;
-		return Math.max(s.getMinChance(), Math.min(s.getMaxChance(), rate));
+		return Math.max(s.getMinChance(), Math.min(100, rate));
 	}
 
 	/** The expected hit chance in % of a damage spell (the miss "resisted" of the core; 100 for physical skills). */

@@ -55,7 +55,7 @@ public final class AiSmith
 	public static boolean separate(Skill skill)
 	{
 		int id = skill.getId();
-		return party(id) || id == HEAT || id == FORCE || id == AiSpoilerData.SWIFT;
+		return party(id) || id == HEAT || id == FORCE || id == AiSpoilerData.SWIFT || AiFamily.anySeparate(id);
 	}
 
 	public static int separate(Collection<BuffInfo> buffs)

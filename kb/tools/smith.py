@@ -15,7 +15,7 @@ NAMES = ('WEAPON ARMOR STUN SPIRIT FORCE FORGE HEAT EXPOSE EXPOSED CRUSH QUAKE W
          'MIGHT').split()
 HIDDEN = (STUN, FORCE, HEAT, EXPOSED, CANNON, NATURE)  # Effects and skills of the golem, nobody learns them.
 GOLEM, ORE, HAMMER = 25, 3031, 260
-REPLACED = {'2ndClass/Warsmith.xml': (320,), '3rdClass/Maestro.xml': (339, 340, 347, 362, 430, 440)}
+REPLACED = {'2ndClass/Warsmith.xml': (320,), '3rdClass/Maestro.xml': (339, 340, 347, 362, 430, 440, 328, 329)}  # 328 and 329 come from knights.py, three ranks.
 FIRST = 40
 
 HARDENED_AT, HARDENED_MP = (FIRST, 55, 62, 70), (45, 58, 66, 74)

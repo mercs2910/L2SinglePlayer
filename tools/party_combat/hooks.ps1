@@ -1,6 +1,6 @@
 # Optional module callbacks. An unmodified AutoUse rotation and skill handling remain valid
 # when the bot module is absent. Keep the same anchors on the Windows and Mac installers.
-param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs, [switch]$BeforeSpoiler, [switch]$BeforeSmith)
+param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs, [switch]$BeforeSpoiler, [switch]$BeforeSmith, [switch]$BeforeFamilies, [string]$Family)
 $ErrorActionPreference = "Stop"
 
 function Add-CombatHook([string]$File, [string]$Id, [string]$Anchor, [string]$Inserted) {
@@ -22,7 +22,36 @@ if (!$BeforeCombinedBuffs) {
     & (Join-Path $PSScriptRoot '../combined_buffs/hooks.ps1') -GameSources $GameSources
     if (!$BeforeSpoiler) {
         & (Join-Path $PSScriptRoot '../spoiler/hooks.ps1') -GameSources $GameSources
-        if (!$BeforeSmith) { & (Join-Path $PSScriptRoot '../smith/hooks.ps1') -GameSources $GameSources }
+        if (!$BeforeSmith) {
+            & (Join-Path $PSScriptRoot '../smith/hooks.ps1') -GameSources $GameSources
+            if (!$BeforeFamilies) {
+                # Owner 27.12: no upper limit for the effects of players, bots and their servants, monsters keep MaxAbnormalStateSuccessRate.
+                $formulas = Join-Path $GameSources 'mechanics/stats/Formulas.java'
+                $body = [IO.File]::ReadAllText($formulas)
+                if (!$body.Contains('AIBOTS-HOOK H29')) {
+                    foreach ($pair in @(
+                        @('traitMod > 0 ? Math.clamp(rate, skill.getMinChance(), skill.getMaxChance()) : 0;', 'traitMod > 0 ? Math.clamp(rate, skill.getMinChance(), attacker.isPlayable() ? 100 : skill.getMaxChance()) : 0; // AIBOTS-HOOK H29'),
+                        @('final double finalRate = Math.clamp(rate, skill.getMinChance(), skill.getMaxChance());', 'final double finalRate = Math.clamp(rate, skill.getMinChance(), 100); // A cubic is always of a player.'))) {
+                        if ($body.IndexOf($pair[0]) -lt 0 -or $body.IndexOf($pair[0]) -ne $body.LastIndexOf($pair[0])) { throw "[H29] expected one '$($pair[0])' in $formulas" }
+                        $body = $body.Replace($pair[0], $pair[1])
+                    }
+                    [IO.File]::WriteAllText($formulas, $body, [Text.UTF8Encoding]::new($false))
+                }
+                # The core cut the fraction off before it multiplied by ten: a bonus of 1.5 to the magic critical rate gave 1.
+                $stat = Join-Path $GameSources 'entity/actor/stat/CreatureStat.java'
+                $body = [IO.File]::ReadAllText($stat)
+                $cut = 'int val = (int) calcStat(Stat.MCRITICAL_RATE, 1, target, skill) * 10;'
+                $whole = 'int val = (int) (calcStat(Stat.MCRITICAL_RATE, 1, target, skill) * 10); // AIBOTS-HOOK H30'
+                if (!$body.Contains($whole)) {
+                    if ($body.IndexOf($cut) -lt 0) { throw "[H30] expected '$cut' in $stat" }
+                    [IO.File]::WriteAllText($stat, $body.Replace($cut, $whole), [Text.UTF8Encoding]::new($false))
+                }
+                foreach ($name in @('bards', 'knights', 'healers', 'prophet', 'orcs')) {
+                    $own = Join-Path $PSScriptRoot "../$name/hooks.ps1"
+                    if ((!$Family -or $Family -eq $name) -and (Test-Path $own)) { & $own -GameSources $GameSources }
+                }
+            }
+        }
     }
 }
 

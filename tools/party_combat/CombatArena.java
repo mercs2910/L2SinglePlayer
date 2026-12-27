@@ -399,7 +399,7 @@ public final class CombatArena
 			p.setRunning();
 			if (variant.equals("field")) b.getCombat().freshBuffs();
 			else if (full()) prebuff(p);
-			else for (int[] buff : new int[][]{{1040, 3}, {1068, 3}, {1204, 2}, {1085, 3}, {1059, 3}, {1086, 2}})
+			else for (int[] buff : new int[][]{{1040, 3}, {1068, 3}, {1204, 2}, {1085, 7}, {1059, 3}, {1086, 2}})
 			{
 				SkillData.getInstance().getSkill(buff[0], buff[1]).applyEffects(p, p);
 			}

@@ -12,6 +12,8 @@ import sys
 import tempfile
 import time
 
+from families import FAMILIES, foreign
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SERVER = ROOT / 'server'
@@ -82,7 +84,7 @@ def run(args, work):
     password = secrets.token_hex(16)
     game = work / 'game'
     sql = ['mariadb', '--no-defaults', '--protocol=socket', f'--socket={sock}']
-    sp.run(['mariadb-install-db', '--no-defaults', f'--datadir={datadir}',
+    sp.run(['mariadb-install-db', '--no-defaults', f'--datadir={datadir}', f'--tmpdir={work}',
             '--auth-root-authentication-method=socket', '--skip-test-db'], stdout=sp.DEVNULL, check=True)
     with (work / 'mysql.log').open('wb') as log:
         db = sp.Popen(['mariadbd', '--no-defaults', f'--datadir={datadir}', f'--socket={sock}',
@@ -105,24 +107,26 @@ def run(args, work):
         sp.run(sql, input=schema + b'\n'.join(p.read_bytes() for p in tables), check=True)
         prepare(game, port, password)
         if args.source_buffs:
-            for relative in ('skills/custom/combined_buffs.xml', 'players/skillTrees/CombinedBuffs.xml',
-                             'skills/custom/spoiler.xml', 'players/skillTrees/Spoiler.xml',
-                             'players/skillTrees/1stClass/Scavenger.xml', 'players/skillTrees/2ndClass/BountyHunter.xml',
-                             'skills/custom/smith.xml', 'players/skillTrees/Smith.xml', 'npcs/custom/Golems.xml',
-                             'players/skillTrees/2ndClass/Warsmith.xml', 'players/skillTrees/3rdClass/Maestro.xml'):
-                dest = game / 'data/stats' / relative
+            stats = ROOT / 'src/datapack/stats'
+            for source in stats.rglob('*.xml'):
+                if foreign(args.family, source):
+                    continue
+                dest = game / 'data/stats' / source.relative_to(stats)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(ROOT / 'src/datapack/stats' / relative, dest)
+                shutil.copyfile(source, dest)
             for name in ('class_combat.json', 'class_gear.json', 'class_tactics.json'):
                 shutil.copyfile(ROOT / 'kb' / name, game / 'data/aibots/kb' / name)
         jars = [str(Path(path).resolve()) for path in args.classpath]
         jars.append(str(SERVER / 'libs/*'))
         classpath = os.pathsep.join(jars)
         checks = [HERE / 'CombatChecks.java'] if args.contracts else []
-        if args.combined or args.smith or args.spoiler == 'checks':
+        if args.combined or args.smith or args.family or args.spoiler == 'checks':
             checks.extend(sorted((HERE.parent / 'combined_buffs').glob('*Checks.java')))
         if args.spoiler:
             checks.append(HERE.parent / 'spoiler' / f'{SPOILER[args.spoiler]}.java')
+        if args.family:
+            checks.append(HERE.parent / 'spoiler/SpoilerChecks.java')
+            checks.extend(sorted((HERE.parent / args.family).glob('*Checks.java')))
         if args.smith:
             checks.extend((HERE.parent / 'spoiler/SpoilerChecks.java', HERE.parent / 'smith/SmithChecks.java'))
         sp.run([JDK / 'javac', '-g', '-proc:none', '-encoding', 'UTF-8', '-cp', classpath,
@@ -148,7 +152,7 @@ def run(args, work):
                          '-Dorg.slf4j.simpleLogger.log.com.zaxxer.hikari=warn', f'-Duser.home={work}',
                          f'-Dl2.mac.home={work}', f'-Dl2.mac.claude={work}/disabled', f'-Dl2.mac.codex={work}/disabled',
                          '-cp', str(work / 'classes') + os.pathsep + classpath,
-                         'org.l2jmobius.gameserver.aibots.' + ('CombinedChecks' if args.combined else 'SmithChecks' if args.smith else SPOILER.get(args.spoiler, 'CombatArena')),
+                         'org.l2jmobius.gameserver.aibots.' + ('CombinedChecks' if args.combined else 'SmithChecks' if args.smith else FAMILIES[args.family][0][2:] + 'Checks' if args.family else SPOILER.get(args.spoiler, 'CombatArena')),
                          *args.scenario],
                         cwd=game, env=env, timeout=args.timeout)
         if args.logs:
@@ -174,6 +178,7 @@ if __name__ == '__main__':
     mode.add_argument('--combined', action='store_true', help='check skill books, shortcuts, buffs, rhythms and tanks with real characters')
     mode.add_argument('--spoiler', choices=SPOILER, help='check the skills of the spoiler, or measure one in a party of nine at 61 and 78')
     mode.add_argument('--smith', action='store_true', help='check the skills of the smith and his golem')
+    mode.add_argument('--family', choices=FAMILIES, help='check the own skills of one group of professions, without the others')
     mode.add_argument('--parallel', action='store_true', help='three real parties simultaneously in the same world')
     mode.add_argument('--contracts', action='store_true', help='check callbacks, crew handover and a real summon on Cruma 1')
     mode.add_argument('--jev', action='store_true', help='opt in to up to five paid decisions for synthetic fights')

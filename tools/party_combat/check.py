@@ -6,8 +6,11 @@ import os
 from pathlib import Path
 import shutil
 import subprocess as sp
+import re
 import tempfile
 from zipfile import ZipFile
+
+from families import FAMILIES, foreign
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -25,7 +28,10 @@ CORE = tuple(dict.fromkeys((*CORE, 'entity/actor/holders/creature/EffectList.jav
                             'entity/actor/stat/CreatureStat.java', 'entity/groups/Party.java', 'network/serverpackets/ShortcutInit.java',
                             'mechanics/stats/functions/FuncTemplate.java', 'mechanics/stats/Formulas.java')))
 MODIFIED.update(('AiBuffs', 'AiCombined', 'AiCombinedData', 'AiRhythms', 'AiPartyEffects', 'AiTanks',
-                 'AiCrewTactics', 'AiMana', 'AiSpoiler', 'AiSpoilerData', 'AiBrain', 'AiSmith', 'AiSmithData', 'AiPet'))
+                 'AiCrewTactics', 'AiMana', 'AiSpoiler', 'AiSpoilerData', 'AiBrain', 'AiSmith', 'AiSmithData', 'AiPet', 'AiFamily'))
+# A group that hooks one more file of the core names it in tools/<group>/core.txt.
+CORE = tuple(dict.fromkeys((*CORE, *(line for name in FAMILIES if (HERE.parent / name / 'core.txt').exists()
+                                     for line in (HERE.parent / name / 'core.txt').read_text().split()))))
 
 
 def compile_java(destination, sources, cp=None):
@@ -34,7 +40,18 @@ def compile_java(destination, sources, cp=None):
     return {p.relative_to(destination).as_posix(): p.read_bytes() for p in destination.rglob('*.class')}
 
 
-def combat_sources(folder, *, before=None):
+def bot_sources(work, family):
+    paths = [p for p in sorted((ROOT / 'src/aibots').glob('*.java')) if not foreign(family, p)]
+    if not family:
+        return paths
+    alone = work / 'AiFamily.java'
+    text, n = re.subn(r'ALL = List\.of\(.*\);', f'ALL = List.of(new {FAMILIES[family][0]}());', (ROOT / 'src/aibots/AiFamily.java').read_text())
+    assert n == 1
+    alone.write_text(text)
+    return [p for p in paths if p.name != alone.name] + [alone]
+
+
+def combat_sources(folder, *, before=None, family=None):
     paths = []
     for name in CORE:
         source = VENDOR / name
@@ -45,6 +62,8 @@ def combat_sources(folder, *, before=None):
     apply = ['pwsh', '-NoProfile', '-File', HERE / 'hooks.ps1', '-GameSources', folder]
     if before:
         apply.append(f'-Before{before}')
+    if family:
+        apply += ['-Family', family]
     sp.run(apply, check=True)
     first = [p.read_bytes() for p in paths]
     sp.run(apply, check=True)
@@ -65,13 +84,13 @@ def offline(work, runtime):
            cwd=game, env={'L2_LOCAL_ONLY': '1', 'PATH': os.environ['PATH']}, check=True)
 
 
-def build(work):
+def build(work, family=None):
     original = compile_java(work / 'original', [VENDOR / name for name in CORE])
     # The installed jar may stop at any earlier generation of the hooks.
     earlier = [original, *(compile_java(work / f'previous-{name}', combat_sources(work / f'before-{name}', before=name))
-                           for name in ('CombinedBuffs', 'Spoiler', 'Smith'))]
-    sources = combat_sources(work / 'engine')
-    rebuilt = compile_java(work / 'classes', [*sorted((ROOT / 'src/aibots').glob('*.java')), *sources])
+                           for name in ('CombinedBuffs', 'Spoiler', 'Smith', 'Families'))]
+    sources = combat_sources(work / 'engine', family=family)
+    rebuilt = compile_java(work / 'classes', [*bot_sources(work, family), *sources])
     with ZipFile(JAR) as installed:
         existing = set(installed.namelist())
         updates = {}
@@ -83,7 +102,7 @@ def build(work):
             if name in original:
                 if all(data != classes.get(name) for classes in earlier):
                     raise RuntimeError(f'Core does not match installed sources: {name}')
-            elif '/aibots/' not in name or (actor not in MODIFIED and not actor.startswith('AiBattle')):
+            elif '/aibots/' not in name or (actor not in MODIFIED and not actor.startswith(('AiBattle', *(java for java, _ in FAMILIES.values())))):
                 raise RuntimeError(f'Unexpected unrelated change: {name}')
             updates[name] = binary
         stale = [name for name in existing if name.endswith('.class') and name.startswith(f'{PACKAGE.as_posix()}/aibots/')
@@ -124,10 +143,13 @@ def main():
     output = parser.add_mutually_exclusive_group()
     output.add_argument('--candidate', type=Path, help='save a trial server jar outside the live classpath')
     output.add_argument('--install', action='store_true', help='back up and atomically replace GameServer.jar')
+    parser.add_argument('--family', choices=FAMILIES, help='build this group of professions without the others')
     args = parser.parse_args()
+    if args.family and args.install:
+        parser.error('only all groups together can be installed')
     original = digest(JAR)
     with tempfile.TemporaryDirectory(dir=LIB if args.install else None, prefix='combat-') as tmp:
-        candidate = build(Path(tmp))
+        candidate = build(Path(tmp), args.family)
         if digest(JAR) != original:
             raise RuntimeError('Installed server changed during the build')
         if args.candidate:

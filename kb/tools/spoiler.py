@@ -2,6 +2,7 @@
 """The spoiler (54, 55, 117) as a dagger fighter: one source for the server, the bots and the native client. See tools/spoiler/README.md."""
 import argparse
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -145,10 +146,12 @@ def borrowed():
 
 def without(path, *ids):
     """The stock tree of a profession minus some skills: the overlay can only replace whole files."""
-    lines = path.read_text(encoding='utf-8').splitlines()
-    kept = [line for line in lines if not any(f'skillId="{number}"' in line for number in ids)]
-    assert len(kept) < len(lines), path
-    return '\n'.join([*kept, ''])
+    text = path.read_text(encoding='utf-8')
+    for number in ids:
+        # A row that asks for a spellbook ends some lines below.
+        text, count = re.subn(rf'\n[ \t]*<skill [^>]*skillId="{number}"[^>]*?(?:/>|>.*?</skill>)', '', text, flags=re.S)
+        assert count, (path, number)
+    return text.rstrip('\n') + '\n'
 
 
 def using(parent, kinds):
@@ -242,6 +245,7 @@ def generate(client=None):
              ROOT / 'src/aibots/AiSpoilerData.java': java()}
     files = {path: text.replace('combined_buffs.py', 'spoiler.py') for path, text in files.items()}
     files.update({OUT / 'players/skillTrees' / name: without(STOCK / name, OLD_ARMOR) for name in ('1stClass/Scavenger.xml', '2ndClass/BountyHunter.xml')})
+    files[OUT / 'players/skillTrees/3rdClass/FortuneSeeker.xml'] = without(STOCK / '3rdClass/FortuneSeeker.xml', 328, 329)  # Three ranks of knights.py instead.
     if client:
         files[client] = rust(entries)
     return files

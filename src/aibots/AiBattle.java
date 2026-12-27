@@ -305,6 +305,7 @@ final class AiBattle
 				AiBattleLoot.loot(p, now);
 				AiSpoiler.rest(p);
 				AiSmith.rest(p);
+				AiFamily.between(p);
 				Object key = key(p);
 				if (!visited.add(key)) continue;
 				AiBattle battle = GROUPS.computeIfAbsent(key, id -> new AiBattle());
@@ -435,6 +436,7 @@ final class AiBattle
 			}
 		}
 		ledger.prune(threats, now);
+		for (Player p : actors) family(p, now, true);
 		// Life support comes before a taunt, a disable, an opener or a damage skill.
 		for (Player p : actors) if (AiGroup.isHealer(p)) heal(p, allies, now);
 		for (Player p : actors) if (AiGroup.isBuffer(p) || (actors.size() == 1 && !AiGroup.isHealer(p))) heal(p, allies, now);
@@ -454,9 +456,17 @@ final class AiBattle
 			Skill skill = free(p, now) && AiBattleSkills.ready(p) ? AiSmith.is(p) ? AiSmith.choose(this, p, now) : AiSpoiler.choose(this, p, now) : null;
 			if (skill != null) cast(p, skill.getTargetType() == TargetType.ONE || skill.getTargetType() == TargetType.AREA ? main : p, skill, now);
 		}
+		for (Player p : actors) family(p, now, false);
 		AiBattleSkills.assign(this, actors, now);
 		for (Player p : actors) AiBattleThrift.hex(this, p, now);
 		for (Player p : actors) direct(p, now);
+	}
+
+	private void family(Player p, long now, boolean rescue)
+	{
+		if (!free(p, now) || !AiBattleSkills.ready(p)) return;
+		var next = AiFamily.next(this, p, now, rescue);
+		if (next != null && (next.skill().isDebuff() || next.skill().isDamage() || claimBuff(p, next, now))) cast(p, next.target(), next.skill(), now);
 	}
 
 	private void end(long now)

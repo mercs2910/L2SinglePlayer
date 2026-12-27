@@ -24,7 +24,7 @@ public final class AiTanks
 
 	public static boolean fixed(int id)
 	{
-		return support(id) || id == CRUSHER || AiSpoiler.fixed(id) || AiSmith.fixed(id);
+		return support(id) || id == CRUSHER || AiSpoiler.fixed(id) || AiSmith.fixed(id) || AiFamily.anyFixed(id);
 	}
 
 	public static double manaDamage(Creature victim, double amount)

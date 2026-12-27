@@ -229,6 +229,7 @@ final class AiBuffs
 		add(1062, "Berserker Spirit", For.BOTH, 2, true, false, Kind.BUFF, true);
 		add(1356, "Prophecy of Fire", For.FIGHTER, 3, true, false, Kind.BUFF, true);
 		add(1357, "Prophecy of Wind", For.FIGHTER, 3, true, false, Kind.BUFF, true);
+		add(11307, "Prophecy of Earth", For.FIGHTER, 3, true, false, Kind.BUFF, true);
 		add(1355, "Prophecy of Water", For.MAGE, 3, true, false, Kind.BUFF, true);
 		// Chants of the Warcryer / Overlord (party).
 		add(1007, "Chant of Battle", For.FIGHTER, 3, true, false, Kind.CHANT, false);
@@ -243,10 +244,10 @@ final class AiBuffs
 		add(1009, "Chant of Shielding", For.BOTH, 2, true, false, Kind.CHANT, false);
 		add(1006, "Chant of Fire", For.BOTH, 2, true, false, Kind.CHANT, false);
 		add(1391, "Earth Chant", For.BOTH, 1, true, false, Kind.CHANT, false);
-		add(1284, "Chant of Revenge", For.BOTH, 1, true, false, Kind.CHANT, false);
 		add(1362, "Chant of Spirit", For.BOTH, 1, true, false, Kind.CHANT, false);
 		add(1363, "Chant of Victory", For.FIGHTER, 3, true, false, Kind.CHANT, true);
 		add(1413, "Magnus' Chant", For.MAGE, 3, true, false, Kind.CHANT, true);
+		add(11350, "Chant of Berserker", For.FIGHTER, 2, true, false, Kind.CHANT, true);
 		// Pa'agrio (Overlord: party or clan).
 		add(1003, "Pa'agrian Gift", For.FIGHTER, 3, true, false, Kind.CHANT, false);
 		add(1282, "Pa'agrian Haste", For.BOTH, 3, true, false, Kind.CHANT, false);
@@ -262,6 +263,7 @@ final class AiBuffs
 		add(1416, "Pa'agrio's Fist", For.BOTH, 1, true, false, Kind.CHANT, false);
 		add(1261, "The Rage of Pa'agrio", For.FIGHTER, 2, true, false, Kind.CHANT, true);
 		add(1414, "Victories of Pa'agrio", For.FIGHTER, 3, true, false, Kind.CHANT, true);
+		add(11362, "Legacy of Pa'agrio", For.FIGHTER, 3, true, false, Kind.CHANT, true);
 		// Songs of the Swordsinger (party, 2 h since Core 15.11f).
 		add(268, "Song of Wind", For.BOTH, 3, true, false, Kind.SONG, false);
 		add(264, "Song of Earth", For.BOTH, 2, true, false, Kind.SONG, false);
@@ -341,11 +343,10 @@ final class AiBuffs
 		HOLY_WEAPON(1043),
 		REGENERATION(1044),
 		PRAYER(1307),
-		REVENGE(1284),
 		SPIRIT(1362, 1415),
 		CP(1416),
-		BERSERKER(1062, 1261),
-		VICTORY(1363, 1414, 1356),
+		BERSERKER(1062, 1261, 11350),
+		VICTORY(1363, 1414, 1356, 11307, 11362),
 		PROPHECY_WIND(1357),
 		MAGNUS(1413, 1355),
 		DANCE_WARRIOR(271),
@@ -1051,7 +1052,7 @@ final class AiBuffs
 		PROPHECY_WIND(Choice.SPIRIT, true, false, "заменит часть твоих бафов", new String[] {"prophecy of wind", "pow", "профа ветра", "профу ветра", "пророчество ветра"}, new String[] {"wind", "винд", "ветр"}, 1357),
 		PROPHECY_WATER(Choice.SPIRIT, false, true, "заменит часть твоих бафов", new String[] {"prophecy of water", "powtr", "powater", "профа воды", "профу воды", "пророчество воды"}, new String[] {"water", "вод", "ватер", "вотер"}, 1355),
 		MAGNUS(Choice.SPIRIT, false, true, "заменит часть твоих бафов", new String[] {"magnus", "магнус"}, new String[] {"magn", "магн"}, 1413),
-		BERSERKER(null, true, true, "+атака и скорость, но режет P.Def/M.Def", new String[] {"берс", "bers", "berserk", "rage of", "рейдж"}, new String[] {"rage", "ярост"}, 1062, 1261);
+		BERSERKER(null, true, true, "+атака и скорость, но режет P.Def/M.Def", new String[] {"берс", "bers", "berserk", "rage of", "рейдж"}, new String[] {"rage", "ярост"}, 1062, 1261, 11350);
 
 		final Choice choice;
 		final boolean fighter;

@@ -15,13 +15,16 @@ import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
 import org.l2jmobius.gameserver.entity.actor.enums.player.ShortcutType;
 import org.l2jmobius.gameserver.entity.actor.holders.player.Shortcut;
+import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.actor.instance.Servitor;
 import org.l2jmobius.gameserver.mechanics.effects.EffectFlag;
 import org.l2jmobius.gameserver.mechanics.skill.AbnormalType;
 import org.l2jmobius.gameserver.mechanics.skill.BuffInfo;
 import org.l2jmobius.gameserver.mechanics.skill.Skill;
 import org.l2jmobius.gameserver.mechanics.skill.enums.SkillFinishType;
+import org.l2jmobius.gameserver.mechanics.stats.Formulas;
 import org.l2jmobius.gameserver.mechanics.stats.Stat;
+import org.l2jmobius.gameserver.mechanics.stats.TraitType;
 
 /** Run only through arena.py with the disposable database and an independent game directory. */
 public final class CombinedChecks
@@ -288,6 +291,7 @@ public final class CombinedChecks
 		check(target.getDanceCount() == 1 && target.getEffectList().getBuffInfoBySkillId(11033).getSkill().getLevel() == 7, "old and weaker dances");
 		check(target.getEffectList().getBuffCount() == 0, "separate song places");
 		clear(singer);
+		singer.removeSkill(428, false); // The plain price: BardsChecks has Inner Rhythm.
 		check(singer.getStat().getMpConsume(skill(11031, 1)) == 24, "starting MP");
 		for (int i = 1; i <= 4; i++) skill(11030 + i, 2).applyEffects(singer, singer);
 		check(singer.getStat().getMpConsume(skill(11035, 2)) == 151, "5th rhythm should be 151 MP");
@@ -343,6 +347,42 @@ public final class CombinedChecks
 		System.out.println("COMBINED songs, MP, stealth, reflection, party binding " + checks);
 	}
 
+	private static int landed(Creature from, Creature to, Skill skill)
+	{
+		int n = 0;
+		for (int i = 0; i < 1000; i++) if (Formulas.calcEffectSuccess(from, to, skill)) n++;
+		return n;
+	}
+
+	/** Effects of players land as often as the formula says, those of monsters not over the limit of the server. */
+	static void chances(Player player) throws Exception
+	{
+		// Lu4 gives Wisdom and Health in three ranks: the stock ones of 76 must be gone from every tree made as on Lu4.
+		for (int job : new int[]{90, 91, 97, 98, 99, 100, 105, 106, 107, 112, 115, 116, 117, 118})
+		{
+			List<Integer> ids = SkillTreeData.getInstance().getCompleteClassSkillTree(PlayerClass.getPlayerClass(job)).values().stream().map(s -> s.getSkillId()).toList();
+			check(ids.contains(11152) && ids.contains(11153) && !ids.contains(328) && !ids.contains(329), "Wisdom and Health of " + job);
+		}
+		final Skill arrest = SkillData.getInstance().getSkill(402, SkillData.getInstance().getMaxLevel(402));
+		final Monster mob = new Monster(NpcData.getInstance().getTemplate(21321));
+		final double rate = AiTacticsOdds.landChance(player, mob, arrest);
+		final int n = landed(player, mob, arrest);
+		check((rate > 50) && (Math.abs(n - (rate * 10)) < 70), "Arrest of a player lands " + n + " of 1000, the bots expect " + rate);
+		final int back = landed(mob, player, arrest);
+		check((back > 180) && (back < 330), "Arrest of a monster lands " + back + " of 1000");
+		mob.getStat().getDefenceTraits()[TraitType.HOLD.ordinal()] += 0.6f;
+		mob.getStat().getDefenceTraitsCount()[TraitType.HOLD.ordinal()]++;
+		final int resisted = landed(player, mob, arrest);
+		check((resisted < (n * 0.6)) && (Math.abs(resisted - (AiTacticsOdds.landChance(player, mob, arrest) * 10)) < 70), "with a resistance of 60% it lands " + resisted + " of 1000");
+		clear(player);
+		final int magic = player.getMCriticalHit(null, null);
+		skill(1303, 1).applyEffects(player, player);
+		final double wild = player.calcStat(Stat.MCRITICAL_RATE, 1);
+		check((player.getMCriticalHit(null, null) > magic) && (player.getMCriticalHit(null, null) == (int) (wild * 10)), "the magic critical rate keeps its fraction");
+		clear(player);
+		System.out.println("CHANCES player " + n + ", resisted " + resisted + ", monster " + back + " of 1000");
+	}
+
 	public static void main(String[] args)
 	{
 		try
@@ -355,6 +395,7 @@ public final class CombinedChecks
 			BookChecks.verify(players.get(1), 1068, 1040, 11001);
 			BookChecks.verify(players.get(3), 271, 273, 11031);
 			rhythms(players);
+			chances(players.get(0));
 			TankChecks.verify();
 			progression();
 			System.out.println("COMBINED PASSED " + checks);
