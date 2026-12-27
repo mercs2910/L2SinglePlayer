@@ -28,16 +28,28 @@ import { profession } from './format.ts'
 const { effects } = db
 export const maxParty = 9
 export type CharacterPlan = { member: Member; role: Role; result: Recommendation }
-export type SharedCast = { id: number; rank: number; source: string; gain: number }
+export type SharedCast = { id: number; rank: number; source: string; gain: number; dpsGain?: number }
 export type PartyPlan = {
   characters: CharacterPlan[]
   common: SharedCast[]
   extra: Supporter[]
   score: number
+  fighterDamage?: number
   notes: string[]
 }
 export type PartyAdvice = { compared: number; variants: PartyPlan[] }
 type Slot = Candidate['slot']
+// With the damage goal, compare real DPS first and use role preferences
+// only to break ties. No conversion factor between points and DPS.
+type Score = { dps: number; points: number }
+const zero: Score = { dps: 0, points: 0 }
+const plus = (a: Score, b: Score): Score => ({ dps: a.dps + b.dps, points: a.points + b.points })
+const minus = (a: Score, b: Score): Score => ({ dps: a.dps - b.dps, points: a.points - b.points })
+function compare(a: Score, b: Score) {
+  const dps = a.dps - b.dps
+  return Math.abs(dps) > 1e-7 ? dps : Math.abs(a.points - b.points) > 1e-7 ? a.points - b.points : 0
+}
+export const isFighter = (role: Role) => role === 'damage' || role === 'sustain'
 type Seat = {
   actor: Actor
   member: Member
@@ -45,7 +57,8 @@ type Seat = {
   picks: Candidate[]
   remaining: Actor['available']
   single: Candidate[]
-  score: number
+  score: Score
+  maximize: boolean
 }
 
 const massSpells = new Map(
@@ -62,13 +75,21 @@ function providers(members: Supporter[]) {
 function accepts(seat: Seat, p: Candidate) {
   return seat.remaining[p.slot] > 0 && !seat.picks.some((other) => overlaps(p.id, other.id))
 }
+function evaluate(seat: Seat, picks: Candidate[]): Score {
+  const value = seat.actor.value(picks)
+  return {
+    dps: seat.maximize ? value.average - seat.actor.baseAverage : 0,
+    points: seat.weight * value.partyScore,
+  }
+}
+const total = (seats: Seat[]) => seats.reduce((sum, s) => plus(sum, s.score), zero)
 function include(seat: Seat, p: Candidate) {
   seat.picks.push(p)
   seat.remaining[p.slot]--
-  seat.score = seat.actor.value(seat.picks).partyScore
+  seat.score = evaluate(seat, seat.picks)
 }
 function gain(seat: Seat, p: Candidate) {
-  return seat.weight * (seat.actor.value([...seat.picks, p]).partyScore - seat.score)
+  return minus(evaluate(seat, [...seat.picks, p]), seat.score)
 }
 
 // A weaker single (for instance the Bishop's early rank of Improved
@@ -80,39 +101,39 @@ function refine(seats: Seat[], group: Candidate[][], required: Set<number>) {
     const family = (p: Candidate) => effects[p.id].group === name
     const old = seats.map((s) => s.picks.find(family))
     if (!old.some(Boolean) || old.some((p) => p && required.has(p.id))) continue
-    const oldScore = seats.reduce((n, s) => n + s.weight * s.score, 0)
+    const oldScore = total(seats)
     for (const [i, s] of seats.entries()) {
       const p = old[i]
       if (!p) continue
       s.picks.splice(s.picks.indexOf(p), 1)
       s.remaining[p.slot]++
-      s.score = s.actor.value(s.picks).partyScore
+      s.score = evaluate(s, s.picks)
     }
-    const base = seats.reduce((n, s) => n + s.weight * s.score, 0)
-    let top = 0
+    const base = total(seats)
+    let top = zero
     let next = seats.map((s) => {
-      let value = 0,
+      let value = zero,
         result: Candidate | undefined
       for (const p of s.single) {
         if (!family(p) || !accepts(s, p)) continue
         const n = gain(s, p)
-        if (n > value + 1e-7) {
+        if (compare(n, value) > 0) {
           value = n
           result = p
         }
       }
-      top += value
+      top = plus(top, value)
       return result
     })
     for (const ps of group) {
       if (!family(ps[0]) || !seats.every((s, i) => accepts(s, ps[i]))) continue
-      const n = seats.reduce((sum, s, i) => sum + gain(s, ps[i]), 0)
-      if (n > top + 1e-7) {
+      const n = seats.reduce((sum, s, i) => plus(sum, gain(s, ps[i])), zero)
+      if (compare(n, top) > 0) {
         top = n
         next = ps
       }
     }
-    const winner = top + base > oldScore + 1e-7 ? next : old
+    const winner = compare(plus(top, base), oldScore) > 0 ? next : old
     for (const [i, p] of winner.entries()) if (p) include(seats[i], p)
   }
 }
@@ -156,29 +177,29 @@ function planCasts(seats: Seat[], pool: SupportPool, request: Request) {
   while (progress) {
     progress = false
     for (const slot of slots) {
-      let singleGain = 0
+      let singleGain = zero
       const best = seats.map((s) => {
         let chosen: Candidate | undefined,
-          merit = 1e-7
+          merit = zero
         if (!s.remaining[slot]) return
         for (const p of s.single) {
           if (p.slot !== slot || !accepts(s, p)) continue
           const delta = gain(s, p)
-          if (delta > merit) {
+          if (compare(delta, merit) > 0) {
             merit = delta
             chosen = p
           }
         }
-        if (chosen) singleGain += merit
+        if (chosen) singleGain = plus(singleGain, merit)
         return chosen
       })
       let together: Candidate[] | undefined
-      let max = Math.max(singleGain, 1e-7)
+      let max = singleGain
       for (const ps of group) {
         if (ps[0].slot !== slot || !seats.every((s, i) => accepts(s, ps[i]))) continue
-        const total = seats.reduce((sum, s, i) => sum + gain(s, ps[i]), 0)
-        if (total > max + 1e-7) {
-          max = total
+        const combined = seats.reduce((sum, s, i) => plus(sum, gain(s, ps[i])), zero)
+        if (compare(combined, max) > 0) {
+          max = combined
           together = ps
         }
       }
@@ -218,6 +239,7 @@ function assemble(
   roster: Supporter[],
   pool: SupportPool,
   score: number,
+  fighterDamage?: number,
 ): PartyPlan {
   const characters = seats.map(({ actor, picks, member }) => ({
     member,
@@ -227,24 +249,52 @@ function assemble(
   const common = seats[0].picks
     .filter((p) => effects[p.id].party)
     .map(({ id, rank }) => {
-      let gain = 0
+      let lost = zero
       for (const s of seats)
-        gain += s.weight * (s.score - s.actor.value(s.picks.filter((p) => p.id !== id)).partyScore)
+        lost = plus(
+          lost,
+          minus(
+            s.score,
+            evaluate(
+              s,
+              s.picks.filter((p) => p.id !== id),
+            ),
+          ),
+        )
       const source = Object.entries(pool[id].sources)
         .filter(([, r]) => r >= rank)
         .map(([job]) => profession(+job))
         .join(' / ')
-      return { id, rank, source, gain }
+      return { id, rank, source, gain: lost.points, dpsGain: lost.dps }
     })
-    .sort((a, b) => Number(required.has(b.id)) - Number(required.has(a.id)) || b.gain - a.gain)
+    .sort(
+      (a, b) =>
+        Number(required.has(b.id)) - Number(required.has(a.id)) ||
+        b.dpsGain - a.dpsGain ||
+        b.gain - a.gain,
+    )
   const notes = [...new Set(characters.flatMap((c) => c.result.notes))]
   if (!common.length)
     notes.push(
       'Немає спільного бафа, який ця група може накласти на всіх з урахуванням місць та обмежень.',
     )
   if (characters.some((c) => c.member.weight && c.member.weight > 1))
-    notes.push('Під час вибору спільних ефектів враховано підвищений пріоритет позначених учасників.')
-  return { characters, common, extra, score, notes }
+    notes.push(
+      fighterDamage !== undefined
+        ? 'За однакового DPS враховано пріоритети учасників.'
+        : 'Під час вибору спільних ефектів враховано підвищений пріоритет позначених учасників.',
+    )
+  return { characters, common, extra, score, fighterDamage, notes }
+}
+
+function order(
+  a: Pick<PartyPlan, 'score' | 'fighterDamage'>,
+  b: Pick<PartyPlan, 'score' | 'fighterDamage'>,
+) {
+  return compare(
+    { dps: b.fighterDamage ?? 0, points: b.score },
+    { dps: a.fighterDamage ?? 0, points: a.score },
+  )
 }
 
 export function adviseParty(b: Build, r: Request, equipment: (Build | undefined)[] = []): PartyAdvice {
@@ -258,6 +308,9 @@ export function* partySearch(
   const members = r.members ?? []
   if (members.length < 1 || members.length > maxParty)
     throw new Error('У групі може бути до дев’яти учасників.')
+  const maximize = r.goal === 'dps'
+  if (maximize && !members.some((m) => isFighter(m.role ?? roleFor(m.job))))
+    throw new Error('Для максимуму DPS вибери хоча б одному учаснику роль «Шкода» або «Виживання».')
   const teams = parties(r, [], members).filter((team) => team.length + members.length >= 2)
   if (!teams.length) throw new Error('Додай ще одного учасника або увімкни пошук сапортів.')
   const actors = new Map<Member, Actor>()
@@ -308,7 +361,8 @@ export function* partySearch(
         member,
         picks: [],
         single: [],
-        score: 0,
+        score: zero,
+        maximize: maximize && i < members.length && isFighter(actor.role),
         remaining: { ...actor.available },
         weight: i < members.length ? (member.weight ?? 1) : 0.3 / extra.length,
       }
@@ -318,13 +372,14 @@ export function* partySearch(
     compared++
     // Rank alternatives on the same original players. Counting extra players'
     // own stats here would reward a redundant support just for taking a slot.
-    const score = seats.slice(0, members.length).reduce((sum, s) => sum + s.weight * s.score, 0)
-    if (best.length >= 3 && best[2].score > score + 1e-7) continue
-    const result = assemble(seats, required, extra, roster, pool, score)
+    const score = total(seats.slice(0, members.length)).points
+    const fighterDamage = maximize
+      ? seats.reduce((n, s) => n + (s.maximize ? s.score.dps + s.actor.baseAverage : 0), 0)
+      : undefined
+    if (best.length >= 3 && order(best[2], { score, fighterDamage }) < 0) continue
+    const result = assemble(seats, required, extra, roster, pool, score, fighterDamage)
     best.push(result)
-    best.sort((a, b) =>
-      Math.abs(b.score - a.score) < 1e-7 ? a.extra.length - b.extra.length : b.score - a.score,
-    )
+    best.sort((a, b) => order(a, b) || a.extra.length - b.extra.length)
     best.splice(3)
   }
   if (!best.length)

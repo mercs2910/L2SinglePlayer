@@ -84,7 +84,11 @@ export function AdvisorResults({
   const damage = party && fighterSummary(plan)
   const { member, result, role } = plan.characters[index]
   const ids = new Set(plan.common.map((p) => p.id))
-  const shared = plan.common.map((p) => ({ ...p, reason: '', locked: false }))
+  const shared = plan.common.map((p) => ({
+    ...p,
+    reason: p.dpsGain && p.dpsGain > 0.05 ? '+' + fmt(p.dpsGain, 1) + ' DPS бійців' : '',
+    locked: false,
+  }))
   const individual = splitCasts(plan, index)
   const all = result.priorities.map((p) =>
     ids.has(p.id) ? { ...p, reason: 'На всіх · ' + p.reason } : p,
@@ -206,11 +210,19 @@ export function AdvisorResults({
           </Text>
         </VStack>
       )}
-      {variants.length > 1 && (party || role !== 'damage') && (
+      {plan.fighterDamage !== undefined ? (
         <Text type="supporting" size="sm">
-          Бали показують, як склад відповідає потребам ролей. Фактичну отриману шкоду й обсяг лікування
-          калькулятор не моделює.
+          Склади впорядковано за сумарною шкодою бійців. За однакового DPS перевагу мають бафи, корисні
+          решті пачки.
         </Text>
+      ) : (
+        variants.length > 1 &&
+        (party || role !== 'damage') && (
+          <Text type="supporting" size="sm">
+            Бали показують, як склад відповідає потребам ролей. Фактичну отриману шкоду й обсяг лікування
+            калькулятор не моделює.
+          </Text>
+        )
       )}
       {plan.notes.map((note) => (
         <Text key={note} size="sm" type="supporting">

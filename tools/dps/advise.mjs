@@ -9,14 +9,17 @@ import { fileURLToPath } from 'node:url'
 import { db, initial, slots, supportPool, supportJobs } from './src/engine.ts'
 import { description, profession } from './src/format.ts'
 import { modelPrompt, parseRequest, readCode, toCode, isCode } from './src/advisor-request.ts'
-import { fighterDps, planFor, reportText } from './src/advisor-report.ts'
+import { battleText, fighterDps, memberText, planFor, reportText } from './src/advisor-report.ts'
+import { writeLink } from './link.mjs'
 
 const usage = [
   'node advise.mjs "Лучник 78, БД, СвС, один хіл і один бафер"',
+  'node advise.mjs --link "Пак, 2 лучники 78, танк 76, БД 77, добери до 2 сапортів, один хіл, максимум DPS"',
   'node advise.mjs --open "Пачка, танк 78, лучник 78, маг 78, ПП, бішоп, БД"',
   'node advise.mjs --brief \'ADEN1 {"job":92,"team":[[98,78],97,107,100]}\'',
   'node advise.mjs --skill "Chant of Victory"',
   'Без параметрів працює локально. Замість тексту можна передати - і подати запит на стандартний вхід.',
+  '--link створює локальний HTML із заповненим білдом і друкує посилання для чату. Додай --open для відкриття на Mac.',
   '--open відкриває попередній перегляд на Mac. --brief скорочує план для чату. --json повертає структуровану відповідь.',
   '--prompt показує інструкцію для чату. --codex або --claude викликає вибраний офіційний клієнт із твоїм входом і витрачає його ліміт.',
 ].join('\n')
@@ -130,15 +133,17 @@ function interpret(provider, prompt) {
     rmSync(dir, { recursive: true, force: true })
   }
 }
-function openPreview(code) {
+function openPreview(code, link) {
   if (process.platform !== 'darwin')
     throw new Error('Встав рядок ADEN1 у «Підібрати білд» на сторінці калькулятора.')
-  const target = [
-    new URL('../../../Aden-DPS.html', import.meta.url),
-    new URL('./dist/index.html', import.meta.url),
-  ].find((url) => existsSync(url))
+  const target = link
+    ? new URL(link.url)
+    : [
+        new URL('../../../Aden-DPS.html', import.meta.url),
+        new URL('./dist/index.html', import.meta.url),
+      ].find((url) => existsSync(url))
   if (!target) throw new Error('Не знайдено зібраний HTML.')
-  target.hash = 'aden=' + encodeURIComponent(code)
+  if (!link) target.hash = 'aden=' + encodeURIComponent(code)
   call('/usr/bin/open', [target.href], fileURLToPath(new URL('.', import.meta.url)), '', 10000)
 }
 function lookup(text) {
@@ -184,6 +189,7 @@ function main(words) {
       if (
         ![
           '--open',
+          '--link',
           '--brief',
           '--json',
           '--prompt',
@@ -219,11 +225,13 @@ function main(words) {
   }
   const code = toCode(r)
   const report = planFor(initial, [], r)
+  const link = flags.has('--link') ? writeLink(code, report) : undefined
   if (flags.has('--json')) {
     const { compared, party, conditions, variants } = report
     console.log(
       JSON.stringify({
         code,
+        link,
         party,
         compared,
         conditions,
@@ -245,11 +253,27 @@ function main(words) {
         })),
       }),
     )
+  } else if (link) {
+    console.log(link.markdown)
+    const top = report.variants[0]
+    const dps = report.party ? fighterDps(top)?.after : top.characters[0].result.average
+    console.log(top.characters.map((c) => memberText(c.member)).join(' · '))
+    if (!report.party && top.extra.length) console.log(top.extra.map(memberText).join(' · '))
+    const first = top.characters[0]
+    console.log(memberText(first.member) + ' · ' + battleText(first.result.build))
+    if (report.party) console.log(report.conditions[0] + ' · Перевірено складів · ' + report.compared)
+    if (dps !== undefined)
+      console.log(
+        (report.party ? 'DPS бійців' : 'Середній DPS') +
+          ' · ' +
+          dps.toLocaleString('uk-UA', { maximumFractionDigits: 1 }),
+      )
+    if (flags.has('--brief')) console.log(reportText(report, 0, true))
   } else {
     console.log(reportText(report, 0, flags.has('--brief')))
     console.log('\n' + code)
   }
-  if (flags.has('--open')) openPreview(code)
+  if (flags.has('--open')) openPreview(code, link)
 }
 try {
   main(process.argv.slice(2))

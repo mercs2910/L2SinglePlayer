@@ -11,7 +11,7 @@ import {
   type Request,
   type Priority,
 } from './advisor.ts'
-import { partySearch, type PartyPlan, type PartyAdvice } from './party-advisor.ts'
+import { isFighter, partySearch, type PartyPlan, type PartyAdvice } from './party-advisor.ts'
 
 export type Report = PartyAdvice & { party: boolean; conditions: string[] }
 export const memberText = (s: Supporter) => profession(s.job) + ' ' + s.level
@@ -62,6 +62,7 @@ export function* planSearch(
   equipment: (Build | undefined)[],
 ): Search<Report> {
   const conditions = [
+    r.members ? (r.goal === 'dps' ? 'Максимум DPS бійців' : 'Баланс ролей') : '',
     r.focus?.length ? 'Пріоритети за порядком · ' + r.focus.map((k) => focusNames[k]).join(' → ') : '',
     r.mode === 'search'
       ? 'До ' + (r.limit ?? 4) + (r.members ? ' додаткових сапортів' : ' сапортів')
@@ -95,7 +96,7 @@ export function* planSearch(
 export function fighterDps(plan: PartyPlan) {
   const fighters = plan.characters
     .slice(0, plan.characters.length - plan.extra.length)
-    .filter(({ role }) => role === 'damage' || role === 'sustain')
+    .filter(({ role }) => isFighter(role))
   if (!fighters.length) return
   const before = fighters.reduce((n, c) => n + c.result.baseAverage, 0)
   const after = fighters.reduce((n, c) => n + c.result.average, 0)
@@ -120,7 +121,12 @@ export function variantText(plan: PartyPlan, party: boolean) {
   const damage = party && fighterDps(plan)
   const main =
     !party && role === 'damage' ? fmt(result.average, 1) + ' DPS' : fmt(plan.score, 1) + ' балів'
-  const rating = damage ? main + ' · ' + fmt(damage.after, 1) + ' DPS бійців' : main
+  const rating =
+    plan.fighterDamage !== undefined
+      ? fmt(plan.fighterDamage, 1) + ' DPS бійців'
+      : damage
+        ? main + ' · ' + fmt(damage.after, 1) + ' DPS бійців'
+        : main
   const group = !plan.extra.length ? 'Поточний склад' : rosterText(plan.extra)
   return { rating, group }
 }
@@ -182,7 +188,11 @@ export function reportText(report: Report, index = 0, brief = false) {
     if (brief && rows.length > 8) lines.push('Ще ' + (rows.length - 8) + ' у калькуляторі.')
   }
   lines.push(...plan.notes)
-  if (report.party || plan.characters[0].role !== 'damage')
+  if (plan.fighterDamage !== undefined)
+    lines.push(
+      'Першим іде найбільший сумарний DPS бійців. За однакової шкоди враховано потреби всієї пачки.',
+    )
+  else if (report.party || plan.characters[0].role !== 'damage')
     lines.push(
       'Бали відображають пріоритети ролей. Це оцінка для порівняння складів у цьому розрахунку.',
     )

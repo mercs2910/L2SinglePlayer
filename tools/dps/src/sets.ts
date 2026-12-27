@@ -29,7 +29,7 @@ export type SavedSet = {
   required: number
   build: Build
   roster: Supporter[]
-  party?: { id: number; position: number; member: Member }
+  party?: { id: number; position: number; member: Member; goal?: 'dps' }
 }
 
 export function setTitle(b: Build) {
@@ -61,6 +61,7 @@ export function captureParty(plan: PartyPlan, library: SavedSet[]) {
   for (const [i, { member, role, result }] of plan.characters.entries()) {
     const item = captureSet(result.build, result.roster, next)
     item.party = { id, position: i, member: { ...member, role } }
+    if (plan.fighterDamage !== undefined) item.party.goal = 'dps'
     item.name = 'Пачка ' + id + ' · ' + (i + 1) + ' · ' + setTitle(item.build)
     item.required = result.priorities.filter((p) => p.locked).length
     next.push(item)
@@ -95,6 +96,7 @@ export function readSets(raw: string | null): SavedSet[] {
         !Number.isInteger(position) ||
         position < 0 ||
         position > 8 ||
+        (item.party.goal !== undefined && item.party.goal !== 'dps') ||
         member?.job !== build.job ||
         member?.level !== build.level
       )

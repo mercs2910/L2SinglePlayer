@@ -63,6 +63,7 @@ export type Member = Supporter & {
 }
 export type Request = {
   members?: Member[]
+  goal?: 'balanced' | 'dps'
   job?: number
   level?: number
   role?: Role

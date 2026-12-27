@@ -449,3 +449,42 @@ test('open party roles do not occupy extra seats or exceed the available charact
   assert.deepEqual(add.candidates, [member(116, 77), member(98, 78)])
   assert.throws(() => request('Пак, один хіл і один бафер'), /бійців/)
 })
+
+test('party DPS is a separate goal that changes actual casts before ranking lineups', () => {
+  const query = 'Пак, 2 лучники 78, танк 76, БД 77, добери до 2 сапортів, один хіл'
+  const base = request(query)
+  const balanced = adviseParty(initial, base).variants[0]
+  assert.deepEqual(balanced.extra, list(105, 98))
+  assert.equal(fighterDps(balanced).after.toFixed(1), '3751.3')
+  const r = request('$dps ' + query + ', максимум DPS')
+  assert.equal(r.goal, 'dps')
+  assert.deepEqual(r, readCode(toCode(r)))
+  const report = planFor(initial, [], r)
+  const p = report.variants[0]
+  assert.equal(report.compared, 21)
+  assert.deepEqual(p.extra, list(97, 116))
+  assert.equal(p.fighterDamage.toFixed(1), '4134.8')
+  assert.ok(p.common.some((c) => c.id === 1390) && !p.common.some((c) => c.id === 1391))
+  assert.ok(p.characters.slice(0, 2).every((c) => c.result.build.buffs[1062] === 1))
+  assert.ok(p.common.some((c) => c.id === 1363 && c.dpsGain > 0))
+  assert.equal(p.characters[0].role, 'damage')
+  assert.equal(p.characters[2].role, 'tank')
+  assert.match(reportText(report), /Максимум DPS бійців/)
+  assert.match(reportText(report), /Bishop 80, Warcryer 80 · 4\s134,8 DPS бійців/)
+  for (const [index, v] of report.variants.entries()) {
+    checkParty(v)
+    assert.ok(Math.abs(v.fighterDamage - fighterDps(v).after) < 1e-6)
+    if (index) assert.ok(v.fighterDamage <= report.variants[index - 1].fighterDamage)
+  }
+  const saved = readSets(JSON.stringify(captureParty(p, [])))
+  assert.ok(saved.every((i) => i.party.goal === 'dps'))
+  assert.throws(() => readCode('ADEN1 {"members":[[90,78]],"goal":"invalid"}'), /мету/)
+  assert.throws(() => adviseParty(initial, { members: list(90, 98, 97), goal: 'dps' }), /Шкода/)
+  assert.equal(parseRequest('максимум дпс', initial, [], true).goal, 'dps')
+  assert.equal(request('/dps ' + query + ', максимальна шкода').goal, 'dps')
+  assert.equal(request(query + ', баланс').goal, 'balanced')
+  assert.equal(request('Лучник, ПП, максимум DPS').role, 'damage')
+  const constrained = adviseParty(initial, { ...r, require: [1391] }).variants[0]
+  assert.ok(constrained.common.some((c) => c.id === 1391))
+  assert.ok(constrained.fighterDamage < p.fighterDamage)
+})

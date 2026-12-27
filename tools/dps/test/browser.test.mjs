@@ -2,11 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { pathToFileURL } from 'node:url'
-import { readFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { calculate, db, initial, preset, withDebuff, supportPool, suggest } from '../src/engine.ts'
 import { captureSet, forAI, readSets, setsKey } from '../src/sets.ts'
 
-async function openCalculator(t) {
+async function openCalculator(t, url = pathToFileURL(process.env.DPS_FILE ?? 'dist/index.html').href) {
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ offline: true, viewport: { width: 1440, height: 940 } })
@@ -17,7 +20,7 @@ async function openCalculator(t) {
   page.on('request', (r) => {
     if (/^https?:/.test(r.url())) network.push(r.url())
   })
-  await page.goto(pathToFileURL(process.env.DPS_FILE ?? 'dist/index.html').href)
+  await page.goto(url)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const pick = (name) => page.getByLabel(name, { exact: true })
   const dps = async () =>
@@ -819,4 +822,125 @@ test('advisor can interrupt an open party search without applying its results', 
   assert.match(await query.inputValue(), /добери до 4 сапортів/)
   assert.deepEqual(await currentBuild(page), initial)
   assert.deepEqual(await readLibrary(page), [])
+})
+
+async function openChatPage(t, query) {
+  const dir = await mkdtemp(join(tmpdir(), 'aden-chat-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const output = execFileSync(process.execPath, ['advise.mjs', '--link', '--json', '-'], {
+    input: query,
+    env: { ADEN_DPS_LINK_DIR: dir, DPS_FILE: process.env.DPS_FILE },
+    encoding: 'utf8',
+  })
+  const report = JSON.parse(output)
+  const app = await openCalculator(t, report.link.url)
+  const { page, button } = app
+  await button('План із чату').waitFor()
+  assert.equal(await page.getByRole('dialog').count(), 0)
+  assert.equal(await page.evaluate(() => localStorage.getItem('aden-dps-1')), null)
+  await app.near(report.variants[0].members[0].build)
+  return { ...app, report }
+}
+
+test('advisor chat party opens with actual buffs, keeps draft edits per member and switches alternatives offline', async (t) => {
+  const { page, button, dps, near, report } = await openChatPage(
+    t,
+    '$dps Пак, 2 лучники 78, танк 76, БД 77, добери до 2 сапортів, один хіл, максимум DPS',
+  )
+  const [best, alternative] = report.variants
+  const hero = best.members[0].build
+  const switcher = page.getByRole('combobox', { name: 'Персонаж із пачки' })
+  const select = async (name) => {
+    await switcher.click()
+    await page.getByRole('listbox').getByRole('option', { name }).click()
+  }
+  const total = page.getByText(/Пачка з чату · 6 · 4\s134,8 DPS бійців/)
+  await total.waitFor()
+  await button('Зняти Chant of Victory').waitFor()
+  await button('Зняти War Chant').waitFor()
+  assert.equal(report.compared, 21)
+  assert.deepEqual(
+    best.supports.map((m) => m.job),
+    [97, 116],
+  )
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 855 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    const box = await switcher.boundingBox()
+    assert.ok(box.x >= 0 && box.x + box.width <= width)
+  }
+  const untouched = JSON.stringify({ build: initial, pin: initial, roster: [] })
+  await page.evaluate((value) => localStorage.setItem('aden-dps-1', value), untouched)
+  await button('Зняти War Chant').click()
+  const edited = await dps()
+  assert.ok(edited < best.members[0].activeDps)
+  assert.equal(await total.count(), 0)
+  await select(/3\. Paladin 76/)
+  await near(best.members[2].build)
+  assert.match(await page.title(), /Пачка · 6 · Paladin 76 — Aden DPS/)
+  await select(/2\. Hawkeye 78/)
+  await near(best.members[1].build)
+  await select(/1\. Hawkeye 78/)
+  assert.equal(await dps(), edited)
+  assert.deepEqual(await readLibrary(page), [])
+  await page.reload()
+  await total.waitFor()
+  await near(hero)
+  await button('План із чату').click()
+  const dialog = page.getByRole('dialog')
+  await button('Зберегти пачку').waitFor()
+  assert.match(await dialog.innerText(), /Перевірено складів · 21/)
+  await button('Зберегти пачку').click()
+  await button('Пачку збережено').waitFor()
+  const items = await readLibrary(page)
+  assert.equal(items.length, 6)
+  assert.ok(items.every((item) => item.party.goal === 'dps'))
+  assert.deepEqual(items[0].build, hero)
+  await dialog.getByText(/2\. Додати · Elven Elder 80, Overlord 80/).click()
+  await button('Відкрити · Hawkeye 78').click()
+  await page.getByText(/Додано Elven Elder 80, Overlord 80/).waitFor()
+  await near(alternative.members[0].build)
+  await select(/6\. Overlord 80/)
+  await near(alternative.members[5].build)
+  assert.equal(await page.evaluate(() => localStorage.getItem('aden-dps-1')), untouched)
+})
+
+test('advisor solo links restore the recommended hero after edits and can save independent copies', async (t) => {
+  const { page, button, near, report } = await openChatPage(
+    t,
+    '/dps Лучник 78, ПП 80, бішоп 80, СвС і БД',
+  )
+  const hero = report.variants[0].members[0].build
+  await page.getByText(/Білд із чату · Hawkeye 78/).waitFor()
+  assert.equal(await page.title(), 'Hawkeye 78 — Aden DPS')
+  assert.equal(await page.getByRole('combobox', { name: 'Персонаж із пачки' }).count(), 0)
+  await button('Зняти всі').click()
+  await button('План із чату').click()
+  await button('Застосувати білд').click()
+  await near(hero)
+  await button('Зберегти набір').click()
+  await page.getByRole('dialog').waitFor()
+  assert.deepEqual((await readLibrary(page))[0].build, hero)
+  assert.equal(await page.evaluate(() => localStorage.getItem('aden-dps-1')), null)
+})
+
+test('party advisor can switch the same search between role balance and raw fighter damage', async (t) => {
+  const { page, button } = await openCalculator(t)
+  const dialog = page.getByRole('dialog')
+  await button('Підібрати білд').click()
+  await dialog.getByText('Вся пачка', { exact: true }).click()
+  await button('Добрати сапортів').click()
+  const chooseGoal = async (name) => {
+    await dialog.getByRole('combobox', { name: 'Мета пачки' }).click()
+    await page.getByRole('listbox').getByRole('option', { name }).click()
+    await button('Підібрати').click()
+    await button('Зберегти пачку').waitFor({ timeout: 12000 })
+    assert.match(await dialog.innerText(), /Перевірено складів · 21/)
+  }
+  await chooseGoal('Максимум DPS')
+  assert.match(await dialog.innerText(), /1\. Додати · Bishop 80, Warcryer 80\s+4\s134,8 DPS бійців/)
+  await button('Змінити умови').click()
+  await chooseGoal('Баланс ролей')
+  assert.match(await dialog.innerText(), /1\. Додати · Elven Elder 80, Prophet 80/)
+  assert.deepEqual(await currentBuild(page), initial)
 })

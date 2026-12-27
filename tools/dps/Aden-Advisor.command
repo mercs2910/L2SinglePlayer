@@ -21,4 +21,4 @@ print 'Наприклад «Лучник 78, БД, СвС, один хіл і о
 print 'Або «Пачка, паладин 78, маг 78, лучник 78, варк 80, бішоп 80, БД 78»'
 read -r 'query?Твій запит  '
 [[ -n "$query" ]] || exit 0
-print -r -- "$query" | node advise.mjs "${flags[@]}" --open --brief -
+print -r -- "$query" | node advise.mjs "${flags[@]}" --link --open -

@@ -15,6 +15,13 @@ import { EffectSlots, SkillIcon, sideLabels, tabNames, type EffectTab, type Entr
 import { SupportFilter, SupportLevels, sourceLabel } from '../support-filter.tsx'
 import { SetLibrary } from '../set-library.tsx'
 import { AdvisorWindow } from '../advisor-window.tsx'
+import {
+  ChatHeader,
+  chatState,
+  readChatBuild,
+  type ChatBuild,
+  type CalculatorState as State,
+} from '../chat-build.tsx'
 import { themes } from '../astryx-themes.js'
 import {
   db,
@@ -63,7 +70,6 @@ const physical = [11004, 11033, 11003, 11034, 11001, 11031, 1363, 1062, 1240, 13
 const magical = [11002, 1085, 1303, 1062, 11031, 11034, 11043, 11041, 1355, 4703]
 const tabs = Object.keys(tabNames) as EffectTab[]
 type Result = ReturnType<typeof calculate>
-type State = { build: Build; pin: Build | null; roster: Supporter[] }
 const storageKey = 'aden-dps-1'
 function Summary({ b, r, pin }: { b: Build; r: Result; pin: Build | null }) {
   const unbuffed = calculate({ ...b, buffs: {}, buffOrder: [], debuffs: [] })
@@ -643,10 +649,25 @@ function Breakdown({ b, r }: { b: Build; r: Result }) {
 
 function Content() {
   const [state, setState] = useState<State>({ build: initial, pin: null, roster: [] })
+  const [chat, setChat] = useState<ChatBuild | null>(null)
+  const [brokenLink, flagLink] = useState(false)
   const [showProfile, show] = useState(false)
   const [ready, hydrate] = useState(false)
   const [storage, available] = useState(true)
   useEffect(() => {
+    try {
+      const link = readChatBuild()
+      if (link) {
+        setState(chatState(link))
+        setChat(link)
+        hydrate(true)
+        return
+      }
+    } catch {
+      flagLink(true)
+      hydrate(true)
+      return
+    }
     try {
       const saved = localStorage.getItem(storageKey)
       if (saved) {
@@ -662,13 +683,20 @@ function Content() {
     hydrate(true)
   }, [])
   useEffect(() => {
-    if (ready)
+    if (ready && !chat && !brokenLink)
       try {
         localStorage.setItem(storageKey, JSON.stringify(state))
       } catch {
         available(false)
       }
-  }, [ready, state])
+  }, [ready, state, chat, brokenLink])
+  function selectChat(variant: number, index: number, restore = false) {
+    if (!chat) return
+    const drafts = { ...chat.drafts, [chat.variant + '-' + chat.index]: state }
+    const next = { ...chat, variant, index, drafts }
+    setChat(next)
+    setState((!restore && drafts[variant + '-' + index]) || chatState(next))
+  }
   const { build: b, pin } = state
   const r = calculate(b)
   const ref = pin && calculate(pin)
@@ -727,6 +755,8 @@ function Content() {
                     <AdvisorWindow
                       b={b}
                       roster={state.roster}
+                      chat={chat}
+                      selectChat={(v, i) => selectChat(v, i, true)}
                       apply={({ build, roster }) =>
                         setState({ build: normalize(build), roster, pin: pin ?? b })
                       }
@@ -739,6 +769,13 @@ function Content() {
                   />
                 </HStack>
               </HStack>
+              {brokenLink && (
+                <Text xstyle={s.down}>
+                  Не вдалося прочитати білд із чату. Відкрито початковий приклад. Збережені набори не
+                  змінено.
+                </Text>
+              )}
+              {chat && <ChatHeader chat={chat} current={state} select={selectChat} />}
               <Summary b={b} r={r} pin={pin} />
               {pin && ref && (
                 <HStack xstyle={s.pin} wrap="wrap" hAlign="between" gap={2} vAlign="center">
@@ -812,9 +849,11 @@ function Content() {
               </section>
               <Text type="supporting">
                 Mobius Interlude · PvE ·{' '}
-                {storage
-                  ? 'Збірка зберігається в цьому браузері.'
-                  : 'Сховище браузера недоступне. Збірка діє до закриття сторінки.'}
+                {chat || brokenLink
+                  ? 'Зміни діють у цій вкладці. Щоб залишити їх, натисни «Зберегти набір».'
+                  : storage
+                    ? 'Збірка зберігається в цьому браузері.'
+                    : 'Сховище браузера недоступне. Збірка діє до закриття сторінки.'}
               </Text>
             </VStack>
           </LayoutContent>

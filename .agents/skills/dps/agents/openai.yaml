@@ -1,0 +1,4 @@
+interface:
+  display_name: "Aden DPS"
+  short_description: "Готовий білд або пачка за посиланням із чату"
+  default_prompt: "$dps Пак, 2 лучники 78, танк 76, БД 77, добери до 2 сапортів, один хіл, максимум DPS"

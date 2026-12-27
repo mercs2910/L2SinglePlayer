@@ -172,7 +172,12 @@ function GroupEditor({
                 .sort((a, b) => a.party!.position - b.party!.position)
               if (saved.length)
                 change({
-                  r: { members: saved.map((item) => item.party!.member), mode: 'fixed', keep: false },
+                  r: {
+                    members: saved.map((item) => item.party!.member),
+                    goal: saved[0].party!.goal,
+                    mode: 'fixed',
+                    keep: false,
+                  },
                   gear: saved,
                 })
             }}
@@ -343,7 +348,28 @@ export function AdvisorForm({
   return (
     <VStack gap={3}>
       {party ? (
-        <GroupEditor b={b} items={items} form={form} change={change} />
+        <>
+          <Selector
+            label="Мета пачки"
+            size="sm"
+            width="100%"
+            value={r.goal ?? 'balanced'}
+            onChange={(v) => patch({ goal: v === 'dps' ? 'dps' : 'balanced' })}
+            options={[
+              {
+                value: 'balanced',
+                label: 'Баланс ролей',
+                description: 'Шкода, захист танка й підтримка',
+              },
+              {
+                value: 'dps',
+                label: 'Максимум DPS',
+                description: 'Сумарна шкода бійців, за рівності — користь для решти групи',
+              },
+            ]}
+          />
+          <GroupEditor b={b} items={items} form={form} change={change} />
+        </>
       ) : (
         <VStack gap={2}>
           <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">

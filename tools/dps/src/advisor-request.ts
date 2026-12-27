@@ -156,6 +156,7 @@ export function validateRequest(raw: unknown, roster: Supporter[] = []): Request
   if (!Object.keys(o).length) fail('Запит порожній.')
   const allowed = [
     'members',
+    'goal',
     'role',
     'job',
     'level',
@@ -176,6 +177,10 @@ export function validateRequest(raw: unknown, roster: Supporter[] = []): Request
   ]
   if (Object.keys(o).some((k) => !allowed.includes(k)))
     fail('Невідома умова в ADEN1. Скопіюй новий запит для чату.')
+  if ('goal' in o) {
+    if (o.goal !== 'balanced' && o.goal !== 'dps') fail('Перевір мету пачки.')
+    r.goal = o.goal
+  }
   if ('members' in o) {
     if (!Array.isArray(o.members) || !o.members.length || o.members.length > 9)
       fail('Укажи від 1 до 9 учасників пачки.')
@@ -312,6 +317,7 @@ function readLocal(
   if (text.length > 1200) fail('Скороти опис або скористайся запитом для чату.')
   const q = text
     .toLowerCase()
+    .replace(/^[$/]dps\s+/u, '')
     .replace(/(?<!\p{L})[а-яіїєґ’]+(?!\p{L})/gu, (w) => numberWords[w] ?? w)
     .replace(/(\d+)[ -]?(?:го|й)(?!\p{L})/gu, '$1')
   const r: Request = {}
@@ -459,6 +465,13 @@ function readLocal(
   )
     r.buffer = true
   if (partyInput) {
+    if (
+      /(?:макс(?:им\p{L}*)?\.?|найвищ\p{L}*|найбільш\p{L}*|пріоритет|упор на|max(?:imum)?)\s+(?:сумарн\p{L}*\s+)?(?:дпс|dps|шкод|урон)|(?:дпс|dps)\s+(?:на )?(?:макс|max)|^(?:дпс|dps)$/u.test(
+        clean,
+      )
+    )
+      r.goal = 'dps'
+    else if (/баланс|збалансован|balanced/u.test(clean)) r.goal = 'balanced'
     delete r.role
     delete r.job
     delete r.level
@@ -510,7 +523,8 @@ function readLocal(
       r.mode = 'search'
     } else r.mode = 'fixed'
   } else if (partyInput) {
-    r.mode = r.limit || /добери|додай сапорт|підбери сапорт/u.test(clean) ? 'search' : 'fixed'
+    if (r.limit || /добери|додай сапорт|підбери сапорт/u.test(clean)) r.mode = 'search'
+    else if (r.members) r.mode = 'fixed'
   } else if (supports.length) {
     const options = compare || (!!r.limit && supports.length > r.limit)
     if (options) {
@@ -585,7 +599,7 @@ export function modelPrompt(text: string, b: Build, roster: Supporter[], default
     'Необов’язкові поля: job,level (1–80), role damage|tank|sustain|healer|support, mode fixed (лише team) або search (team обов’язкові + добір до limit 1–4). team,candidates — масиви ID чи пар [ID,рівень]. candidates обмежують добір. healer,buffer — потрібен рівно один хіл/бафер. supportLevel типовий 80. free,music — скільки додати (до 24/12). keep зберегти активні, self додати власні вміння, обидва boolean. focus у порядку важливості [' +
       Object.keys(focusNames).join(',') +
       ']. require,exclude — точні англійські назви конкретних бафів тільки на вимогу. Невиразні або непідтримувані вимоги — {"error":"що уточнити українською"}.',
-    'Для пачки замість job,level,role дай members до 9 учасників включно з сапортами, напр. [[90,78,"tank",2],[92,78],[98,78]] (ID,рівень,роль?,вага 1–3?). Можна об’єкт з job,level,role,weight,focus,free,music. У пачці limit — скільки додаткових сапортів добрати. Для повної пачки mode fixed і без team.',
+    'Для пачки замість job,level,role дай members до 9 учасників включно з сапортами, напр. [[90,78,"tank",2],[92,78],[98,78]] (ID,рівень,роль?,вага 1–3?). Можна об’єкт з job,level,role,weight,focus,free,music. goal dps для максимуму сумарної шкоди бійців або balanced для балансу ролей. У пачці limit — скільки додаткових сапортів добрати. Для повної пачки mode fixed і без team.',
     'Професії ' +
       jobs.map((j) => j + ' ' + profession(j)).join(', ') +
       '. Лучник 92, танк 90, маг 94, якщо тип не уточнений і поточний не підходить. БД 107 СвС/SVS 100 ПП 98 варк 116. Хіли 97/105/112, бафери 98/116/115. Якщо названо альтернативи, залиш лише їх у candidates.',
