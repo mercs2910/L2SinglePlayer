@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -125,35 +126,38 @@ for (const provider of ['codex', 'claude']) {
   )
 }
 
-test('a chat link is stable, local and independent of future commands or raw user text', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'aden link (посилання)-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const env = { ADEN_DPS_LINK_DIR: dir }
+test('a chat link opens one shared local page and carries only the validated request', async (t) => {
+  const env = { ADEN_DPS_PORT: '18798', DPS_FILE: process.env.DPS_FILE ?? '' }
+  const home = 'http://127.0.0.1:18798/'
+  t.after(async () => {
+    const res = await fetch(home, { method: 'HEAD' })
+    process.kill(Number(res.headers.get('x-aden-dps')))
+  })
   const input = 'Лучник 78, ПП, бішоп, СвС, БД'
   const out = run(['--link', '--json', '-'], env, input)
   assert.equal(out.status, 0, out.stderr)
-  const { link, variants, code } = JSON.parse(out.stdout)
-  assert.equal(link.path, join(dir, link.path.split('/').at(-1)))
-  assert.ok(link.url.startsWith('file:///'))
-  assert.equal(decodeURIComponent(link.markdown.split('](')[1].slice(0, -1)), link.path)
-  assert.ok(!link.markdown.includes('link ('))
-  const markup = readFileSync(link.path, 'utf8')
-  const block = markup.match(/<script type="application\/json" id="aden-chat">(.+?)<\/script>/)[1]
-  const data = JSON.parse(block)
-  assert.equal(data.code, code)
-  assert.deepEqual(data.report.variants[0].characters[0].result.build, variants[0].members[0].build)
+  const { link, code } = JSON.parse(out.stdout)
+  assert.equal(link.url, home + '#build=' + encodeURIComponent(code))
+  assert.equal(link.markdown, '[Відкрити білд в Aden DPS](' + link.url + ')')
   assert.equal(run(['--link', input], env).stdout.split('\n')[0], link.markdown)
-  const other = run(['--link', '--json', 'Пак, 2 лучники, БД, бішоп, варк, максимум DPS'], env)
-  assert.equal(other.status, 0, other.stderr)
-  const next = JSON.parse(other.stdout)
-  assert.notEqual(next.link.path, link.path)
-  assert.equal(readFileSync(link.path, 'utf8'), markup)
+  const page = await fetch(link.url)
+  assert.equal(page.status, 200)
+  assert.match(await page.text(), /<html lang="uk"/)
+  assert.equal((await fetch(home + 'advise.mjs')).status, 404)
   assert.equal(run(['--link', 'ADEN1 {"command":"hello"}'], env).status, 1)
-  const privateInput = 'hidden_private_note_001</script><script>throw 99</script>'
-  const x = run(['--link', '--json', '-'], env, input + ' ' + privateInput)
+  const x = run(['--link', '--json', '-'], env, input + ' hidden_private_note_001')
   assert.equal(x.status, 0, x.stderr)
-  assert.ok(!readFileSync(JSON.parse(x.stdout).link.path, 'utf8').includes('hidden_private_note_001'))
-  writeFileSync(link.path, 'manual edits')
-  assert.equal(run(['--link', input], env).status, 1)
-  assert.equal(readFileSync(link.path, 'utf8'), 'manual edits')
+  assert.ok(!x.stdout.includes('hidden_private_note_001'))
+})
+
+test('a port taken by another program is reported instead of linked', async (t) => {
+  const other = spawn(process.execPath, [
+    '-e',
+    "require('http').createServer((q,r)=>r.end()).listen(18797,'127.0.0.1',()=>console.log('ok'))",
+  ])
+  t.after(() => other.kill())
+  await once(other.stdout, 'data')
+  const out = run(['--link', 'Лучник 78, БД'], { ADEN_DPS_PORT: '18797' })
+  assert.equal(out.status, 1)
+  assert.match(out.stderr, /зайнятий/)
 })

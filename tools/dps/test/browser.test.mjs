@@ -3,9 +3,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { pathToFileURL } from 'node:url'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { calculate, db, initial, preset, withDebuff, supportPool, suggest } from '../src/engine.ts'
 import { captureSet, forAI, readSets, setsKey } from '../src/sets.ts'
 
@@ -831,15 +829,13 @@ test('advisor can interrupt an open party search without applying its results', 
 })
 
 async function openChatPage(t, query) {
-  const dir = await mkdtemp(join(tmpdir(), 'aden-chat-'))
-  t.after(() => rm(dir, { recursive: true, force: true }))
-  const output = execFileSync(process.execPath, ['advise.mjs', '--link', '--json', '-'], {
+  const output = execFileSync(process.execPath, ['advise.mjs', '--json', '-'], {
     input: query,
-    env: { ADEN_DPS_LINK_DIR: dir, DPS_FILE: process.env.DPS_FILE },
     encoding: 'utf8',
   })
   const report = JSON.parse(output)
-  const app = await openCalculator(t, report.link.url)
+  const file = pathToFileURL(process.env.DPS_FILE ?? 'dist/index.html').href
+  const app = await openCalculator(t, file + '#build=' + encodeURIComponent(report.code))
   const { page, button } = app
   await button('План із чату').waitFor()
   assert.equal(await page.getByRole('dialog').count(), 0)
@@ -909,6 +905,18 @@ test('advisor chat party opens with actual buffs, keeps draft edits per member a
   await select(/6\. Dominator 80/)
   await near(alternative.members[5].build)
   assert.equal(await page.evaluate(() => localStorage.getItem('aden-dps-1')), untouched)
+})
+
+test('a new link in the same tab replaces the build and a damaged one keeps saved data', async (t) => {
+  const { page, button } = await openChatPage(t, 'Лучник 78, варк 78')
+  await page.evaluate(
+    () => (location.hash = '#build=' + encodeURIComponent('ADEN1 {"job":90,"team":[98]}')),
+  )
+  await page.getByText(/Білд із чату · Phoenix Knight/).waitFor()
+  await page.evaluate(() => (location.hash = '#build=%'))
+  await page.getByText(/Не вдалося прочитати білд із чату/).waitFor()
+  assert.equal(await button('План із чату').count(), 0)
+  assert.equal(await page.evaluate(() => localStorage.getItem('aden-dps-1')), null)
 })
 
 test('advisor solo links restore the recommended hero after edits and can save independent copies', async (t) => {

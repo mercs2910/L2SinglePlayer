@@ -25,6 +25,7 @@ import {
   ChatHeader,
   chatState,
   currentLevels,
+  linkPrefix,
   readChatBuild,
   type ChatBuild,
   type CalculatorState as State,
@@ -667,23 +668,35 @@ function Content() {
     state: State
   } | null>(null)
   const [brokenLink, flagLink] = useState(false)
+  const [opening, wait] = useState(false)
   const [showProfile, show] = useState(false)
   const [ready, hydrate] = useState(false)
   const [storage, available] = useState(true)
   useEffect(() => {
-    try {
-      const link = readChatBuild()
-      if (link) {
-        setLinkedFile(link)
-        setState(chatState(link))
-        setChat(link)
+    const reopen = () => {
+      if (window.location.hash.startsWith(linkPrefix)) window.location.reload()
+    }
+    window.addEventListener('hashchange', reopen)
+    return () => window.removeEventListener('hashchange', reopen)
+  }, [])
+  useEffect(() => {
+    const { hash } = window.location
+    if (hash.startsWith(linkPrefix)) {
+      wait(true)
+      // Let the notice paint before a search that can take a second or two.
+      const timer = window.setTimeout(() => {
+        try {
+          const link = readChatBuild(hash)
+          setLinkedFile(link)
+          setState(chatState(link))
+          setChat(link)
+        } catch {
+          flagLink(true)
+        }
+        wait(false)
         hydrate(true)
-        return
-      }
-    } catch {
-      flagLink(true)
-      hydrate(true)
-      return
+      }, 50)
+      return () => window.clearTimeout(timer)
     }
     try {
       const saved = localStorage.getItem(storageKey)
@@ -906,6 +919,7 @@ function Content() {
                   />
                 </HStack>
               </HStack>
+              {opening && <Text>Рахую білд із посилання…</Text>}
               {brokenLink && (
                 <Text xstyle={s.down}>
                   Не вдалося прочитати білд із чату. Відкрито початковий приклад. Збережені набори не

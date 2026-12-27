@@ -10,7 +10,7 @@ import { db, initial, slots, supportPool, supportJobs } from './src/engine.ts'
 import { description, profession } from './src/format.ts'
 import { modelPrompt, parseRequest, readCode, toCode, isCode } from './src/advisor-request.ts'
 import { battleText, fighterDps, memberText, planFor, reportText } from './src/advisor-report.ts'
-import { writeLink } from './link.mjs'
+import { makeLink } from './link.mjs'
 
 const usage = [
   'node advise.mjs "Лучник 78, БД, СвС, один хіл і один бафер"',
@@ -19,7 +19,7 @@ const usage = [
   'node advise.mjs --brief \'ADEN1 {"job":92,"team":[[98,78],97,107,100]}\'',
   'node advise.mjs --skill "Chant of Victory"',
   'Без параметрів працює локально. Замість тексту можна передати - і подати запит на стандартний вхід.',
-  '--link створює локальний HTML із заповненим білдом і друкує посилання для чату. Додай --open для відкриття на Mac.',
+  '--link друкує посилання для чату, яке відкриває калькулятор із заповненим білдом. Додай --open для відкриття на Mac.',
   '--open відкриває попередній перегляд на Mac. --brief скорочує план для чату. --json повертає структуровану відповідь.',
   '--prompt показує інструкцію для чату. --codex або --claude викликає вибраний офіційний клієнт із твоїм входом і витрачає його ліміт.',
 ].join('\n')
@@ -176,7 +176,7 @@ function lookup(text) {
     )
   }
 }
-function main(words) {
+async function main(words) {
   const flags = new Set()
   let rest = false,
     parts = []
@@ -225,7 +225,7 @@ function main(words) {
   }
   const code = toCode(r)
   const report = planFor(initial, [], r)
-  const link = flags.has('--link') ? writeLink(code, report) : undefined
+  const link = flags.has('--link') ? await makeLink(code, report.party) : undefined
   if (flags.has('--json')) {
     const { compared, party, conditions, variants } = report
     console.log(
@@ -277,7 +277,7 @@ function main(words) {
   if (flags.has('--open')) openPreview(code, link)
 }
 try {
-  main(process.argv.slice(2))
+  await main(process.argv.slice(2))
 } catch (err) {
   console.error(err.message)
   process.exitCode = 1

@@ -4,6 +4,7 @@ import { Selector } from '@astryxdesign/core/Selector'
 import { Text } from '@astryxdesign/core/Text'
 import {
   calculate,
+  initial,
   normalize,
   restoreSupporters,
   tankCycle,
@@ -12,7 +13,7 @@ import {
 } from './engine.ts'
 import { roleNames, type Request } from './advisor.ts'
 import { readCode } from './advisor-request.ts'
-import { memberText, type Report } from './advisor-report.ts'
+import { memberText, planFor, type Report } from './advisor-report.ts'
 import { isFighter } from './party-advisor.ts'
 import { levelSource, rosterSource } from './level-preview.ts'
 import { sameEquipment } from './equipment.ts'
@@ -44,32 +45,12 @@ export function currentLevels(chat: ChatBuild | null, current: CalculatorState, 
   return levelSource(chat.request, plan, builds, original)
 }
 
-// Only the bundled, inert data block contains precomputed results. A URL or
-// pasted chat response can still submit only a validated preview request.
-export function readChatBuild(): ChatBuild | null {
-  const raw = document.getElementById('aden-chat')?.textContent
-  if (!raw || raw === 'null') return null
-  const { code, report }: { code: string; report: Report } = JSON.parse(raw)
-  const request = readCode(code)
-  if (report.party !== !!request.members || !report.variants.length || report.variants.length > 3)
-    throw new Error('Невірний план')
-  for (const plan of report.variants) {
-    if (!plan.characters.length || plan.characters.length > (report.party ? 9 : 1))
-      throw new Error('Невірний склад')
-    for (const { member, result } of plan.characters) {
-      const b = normalize(result.build)
-      const dps = calculate(b).dps
-      if (
-        b.job !== member.job ||
-        b.level !== member.level ||
-        !Number.isFinite(dps) ||
-        Math.abs(dps - result.dps) > 0.00001 ||
-        JSON.stringify(b.buffOrder) !== JSON.stringify(result.build.buffOrder)
-      )
-        throw new Error('Білд не відповідає даним калькулятора')
-    }
-  }
-  return { request, report, variant: 0, index: 0, drafts: {} }
+// A link can submit only a validated request. The page computes the plan with
+// the same defaults as the terminal, so both show the same build.
+export const linkPrefix = '#build='
+export function readChatBuild(hash: string): ChatBuild {
+  const request = readCode(decodeURIComponent(hash.slice(linkPrefix.length)))
+  return { request, report: planFor(initial, [], request), variant: 0, index: 0, drafts: {} }
 }
 export function chatState(chat: ChatBuild): CalculatorState {
   const result = chat.report.variants[chat.variant].characters[chat.index].result
