@@ -1,5 +1,7 @@
 """Compile only public combat data from the installed Mobius datapack. No DB or game process."""
 
+import base64
+import importlib.util
 import json
 import re
 from pathlib import Path
@@ -50,6 +52,8 @@ limits = {
         "MaxEvasion",
     )
 }
+# Four concurrent debuffs across the player and the target in the planner.
+limits["MaxDebuffAmount"] = 4
 for key in (
     "RandomizeAutoAttackDamage",
     "RandomizeMagicalSkillDamage",
@@ -107,6 +111,31 @@ defence = {
 defence.update(e + "Res" for e in elements)
 
 
+# Useful for slot planning, even when the skill does not affect outgoing damage.
+utility = defence | {
+    "maxHp",
+    "maxMp",
+    "maxCp",
+    "regHp",
+    "regMp",
+    "runSpd",
+    "rShld",
+    "sDef",
+    "cancel",
+    "reflectDam",
+    "absorbDam",
+    "healEffect",
+    "cancelVuln",
+    "debuffVuln",
+    "physicalMpConsumeRate",
+    "magicalMpConsumeRate",
+    "pReuse",
+    "damageZoneVuln",
+    "weightPenalty",
+    "breath",
+}
+
+
 def values(s, text):
     text = text.strip()
     if text.startswith("#"):
@@ -141,8 +170,7 @@ def mods(s, stats):
     return result
 
 
-# Only effects that can change outgoing damage. Use the character's actual
-# class tree for learned skills and keep external support independent of it.
+# External support is available independently of the character’s class tree.
 support = [
     1242,
     1077,
@@ -188,6 +216,74 @@ support = [
     1364,
     1365,
 ]
+# Include non-damage party buffs, protections, songs and dances. Mass versions
+# share their single-target effect and icon and do not take a second slot.
+support += [
+    1040,
+    1036,
+    1204,
+    1045,
+    1048,
+    1268,
+    1078,
+    1087,
+    1035,
+    1397,
+    1044,
+    1243,
+    1304,
+    1307,
+    1311,
+    1389,
+    1010,
+    1259,
+    1032,
+    1033,
+    1073,
+    1257,
+    1182,
+    1189,
+    1191,
+    1232,
+    1238,
+    1352,
+    1353,
+    1354,
+    1392,
+    1393,
+    4702,
+    1005,
+    1006,
+    1008,
+    1009,
+    1250,
+    1252,
+    1260,
+    1282,
+    1284,
+    1310,
+    1362,
+    1391,
+    1415,
+    1416,
+    264,
+    265,
+    266,
+    267,
+    268,
+    270,
+    304,
+    305,
+    306,
+    307,
+    308,
+    309,
+    310,
+    311,
+    363,
+    364,
+    366,
+]
 spells = [
     1230,
     1235,
@@ -216,6 +312,31 @@ effects = {}
 magic = {}
 
 
+def effect(i, category, changes):
+    s = skills[i]
+    group = s.findtext("abnormalType", "NONE")
+    return {
+        "id": i,
+        "name": s.get("name"),
+        "max": int(s.get("levels")),
+        "mods": changes,
+        "toggle": s.findtext("operateType") == "T",
+        "group": group if group != "NONE" else str(i),
+        "category": category,
+        "requires": conditions(s.find("conditions")) if category == "self" else {},
+    }
+
+
+def support_details(s):
+    details = mods(s, utility)
+    for trait in s.findall("effects/effect[@name='DefenceTrait']/*"):
+        details.append([trait.tag, "add", values(s, trait.text), {}])
+    power = s.findtext("effects/effect[@name='MaxHp']/power")
+    if power:
+        details.append(["hpPercent", "add", values(s, power), {}])
+    return details
+
+
 def register(i):
     if i in effects or i in magic:
         return True
@@ -239,25 +360,17 @@ def register(i):
     ):
         return False
     changes = mods(s, attack)
-    if not changes:
+    if i in support:
+        category = "music" if s.findtext("isMagic") == "3" else "support"
+    elif changes:
+        category = "passive" if passive else "self"
+    else:
         return False
-    group = s.findtext("abnormalType", "NONE")
-    effects[i] = {
-        "id": i,
-        "name": s.get("name"),
-        "max": int(s.get("levels")),
-        "mods": changes,
-        "toggle": s.findtext("operateType") == "T",
-        "group": group if group != "NONE" else str(i),
-        "category": "passive"
-        if passive
-        else "self"
-        if personal
-        else "music"
-        if s.findtext("isMagic") == "3"
-        else "support",
-        "requires": conditions(s.find("conditions")) if personal else {},
-    }
+    effects[i] = effect(i, category, changes)
+    if not changes:
+        effects[i]["details"] = support_details(s)
+        if not effects[i]["details"]:
+            raise ValueError(f"Missing skill description for {i}")
     return True
 
 
@@ -278,15 +391,71 @@ for root in rows("players/templates/*/*.xml", "list"):
         stat: int(root.findtext("staticData/base" + stat))
         for stat in ("STR", "DEX", "WIT", "INT")
     }
+class_skills = set()
 for tree in rows("players/skillTrees/*/*.xml", "skillTree"):
     c = classes[int(tree.get("classId"))]
     c["learn"] = []
     for t in tree.findall("skill"):
         i = int(t.get("skillId"))
-        if i not in support and (i in (239, 1405) or register(i)):
+        class_skills.add(i)
+        if i not in support and (i == 239 or register(i)):
             c["learn"].append([int(t.get("getLevel")), i, int(t.get("skillLevel"))])
 for c in classes.values():
     assert "base" in c and "learn" in c, c
+
+
+# Debuffs are assumed landed. Vortices are available both as direct spells
+# and as persistent debuffs, hence this separate pass over the class skills.
+debuffs = []
+for i in sorted(class_skills):
+    skill = skills[i]
+    if skill.findtext("isDebuff") != "true":
+        continue
+    outgoing = mods(skill, attack)
+    incoming = mods(skill, defence)
+    if outgoing or incoming:
+        effects[i] = effect(i, "debuff", outgoing)
+        effects[i]["defence"] = incoming
+        debuffs.append(i)
+
+
+def client_rgb565(value):
+    # Match ue2-assets/src/texture.rs exactly, including the rounding to 8 bits.
+    return (
+        ((value >> 11 & 31) * 255 + 15) // 31,
+        ((value >> 5 & 63) * 255 + 31) // 63,
+        ((value & 31) * 255 + 15) // 31,
+    )
+
+
+def client_icons():
+    # Same texture reader as the local crystal calculator. The skill icon
+    # names in the installed XML were checked against Interlude skillgrp.dat.
+    # Load a private copy so the original item converter stays unchanged.
+    path = HERE.parents[1] / "kb/tools/gen_item_icons.py"
+    spec = importlib.util.spec_from_file_location("dps_icons", path)
+    art = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(art)
+    art.rgb565 = client_rgb565
+
+    archive = art.utx_load(str(HERE.parents[1] / "client/systextures/Icon.utx"))
+    names, textures = art.utx_tables(archive)
+    icons = {}
+    for i, e in effects.items():
+        if e["category"] == "passive":
+            continue
+        name = skills[i].findtext("icon", "").lower().removeprefix("icon.")
+        if name not in textures:
+            raise ValueError(f"Missing client icon for {i}: {name}")
+        offset, size = textures[name]
+        props, pos = art.texture_props(archive, names, offset, offset + size)
+        pixels, w, h = art.first_mip(archive, pos, offset + size)
+        fmt = props.get("Format", art.FORMAT_DXT1)
+        if (w, h, fmt, len(pixels)) != (32, 32, art.FORMAT_DXT1, 512):
+            raise ValueError(f"Unexpected client texture format for {name}")
+        png = art.png(art.decode(pixels, w, h, fmt))
+        icons[i] = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    return icons
 
 
 def settings_of(item):
@@ -433,6 +602,8 @@ data = {
     "bonus": bonus,
     "hit": hit,
     "support": support,
+    "debuffs": debuffs,
+    "icons": client_icons(),
 }
 print(" · ".join(f"{k} {len(v)}" for k, v in data.items()))
 (HERE / "src/server.json").write_text(

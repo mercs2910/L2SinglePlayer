@@ -9,31 +9,9 @@ import { Button } from '@astryxdesign/core/Button'
 import { Grid } from '@astryxdesign/core/Grid'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Theme } from '@astryxdesign/core/theme'
-import {
-  Swords,
-  Sword,
-  Skull,
-  Flame,
-  Eye,
-  Music,
-  Sparkles,
-  Wind,
-  Target,
-  Sun,
-  Crown,
-  Zap,
-  Shield,
-  Check,
-  Pin,
-  X,
-  RotateCcw,
-  ArrowDownWideNarrow,
-  WandSparkles,
-  HeartPulse,
-  Crosshair,
-  BowArrow,
-  type LucideIcon,
-} from 'lucide-react'
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
+import { Swords, Sparkles, Check, Pin, RotateCcw, ArrowDownWideNarrow, WandSparkles } from 'lucide-react'
+import { EffectSlots, SkillIcon, sideLabels, tabNames, type EffectTab, type Entry } from '../slots.tsx'
 import { themes } from '../astryx-themes.js'
 import {
   db,
@@ -47,7 +25,9 @@ import {
   attrs,
   slots,
   suggest,
-  type Effect,
+  orderedBuffs,
+  withDebuff,
+  type Side,
   type Build,
 } from '../engine.ts'
 import { Sidebar, fmt, signed, ids } from '../controls.tsx'
@@ -84,51 +64,68 @@ const names: Record<string, string> = {
   mReuse: 'Відкат магії',
   holyPower: 'Святість',
   mCritPower: 'Сила маг. кріта',
+  pDef: 'Фіз. захист',
+  mDef: 'Маг. захист',
+  rEvas: 'Ухилення',
+  regHp: 'Відновлення HP',
+  regMp: 'Відновлення MP',
+  maxHp: 'Макс. HP',
+  maxMp: 'Макс. MP',
+  maxCp: 'Макс. CP',
+  hpPercent: 'Макс. HP',
+  runSpd: 'Швидкість бігу',
+  rShld: 'Шанс блоку',
+  sDef: 'Захист щита',
+  cancel: 'Переривання магії',
+  reflectDam: 'Відбиття шкоди',
+  absorbDam: 'Вампіризм',
+  healEffect: 'Ефект лікування',
+  cancelVuln: 'Вразливість до зняття бафів',
+  debuffVuln: 'Вразливість до дебафів',
+  magicalMpConsumeRate: 'Витрати MP на магію',
+  physicalMpConsumeRate: 'Витрати MP на фіз. уміння',
+  pReuse: 'Відкат фіз. умінь',
+  damageZoneVuln: 'Шкода від зон',
+  weightPenalty: 'Ліміт ваги',
+  breath: 'Запас повітря',
+  waterRes: 'Опір воді',
+  fireRes: 'Опір вогню',
+  windRes: 'Опір вітру',
+  earthRes: 'Опір землі',
+  holyRes: 'Опір святості',
+  darkRes: 'Опір темряві',
+  HOLD: 'Опір утриманню',
+  SLEEP: 'Опір сну',
+  DERANGEMENT: 'Опір ментальним ефектам',
+  BLEED: 'Опір кровотечі',
+  POISON: 'Опір отруєнню',
+  SHOCK: 'Опір оглушенню',
 }
-const icons: Record<number, LucideIcon> = {
-  1242: Skull,
-  1077: Crosshair,
-  1086: Zap,
-  1068: Sword,
-  1062: Swords,
-  1240: Eye,
-  1388: Shield,
-  1043: Sun,
-  274: Flame,
-  275: Wind,
-  271: Swords,
-  269: BowArrow,
-  272: Target,
-  1363: Crown,
-  1356: Flame,
-  1357: Wind,
-  1059: WandSparkles,
-  1303: Sparkles,
-  4699: Crown,
-  4700: Crown,
-  312: Skull,
-  176: HeartPulse,
-}
-const tabs = ['Усі', 'Бафи', 'Пісні й танці', 'Свої', 'Активні']
+const percentStats = new Set(['hpPercent', 'absorbDam', 'reflectDam'])
+const tabs = Object.keys(tabNames) as EffectTab[]
 type Result = ReturnType<typeof calculate>
 type State = { build: Build; pin: Build | null }
 const storageKey = 'aden-dps-1'
 function description(b: Build, id: number, rank: number) {
-  const ops = operations(b, id, rank)
+  const ops = [
+    ...operations(b, id, rank),
+    ...operations(b, id, rank, 'defence'),
+    ...operations(b, id, rank, 'details'),
+  ]
   return ops
     .map(({ stat, op, value }) => {
       const v =
         op === 'mul'
           ? signed(Math.round((value - 1) * 1000) / 10) + '%'
-          : signed(op === 'sub' ? -value : value)
+          : signed(op === 'sub' ? -value : value) + (percentStats.has(stat) ? '%' : '')
       return (names[stat] ?? stat) + ' ' + v
     })
     .join(' · ')
 }
 
 function Summary({ b, r, pin }: { b: Build; r: Result; pin: Build | null }) {
-  const naked = calculate({ ...b, buffs: {} })
-  const base = pin ? calculate(pin) : naked
+  const unbuffed = calculate({ ...b, buffs: {}, buffOrder: [], debuffs: [] })
+  const base = pin ? calculate(pin) : unbuffed
   const delta = r.dps - base.dps
   const metrics = [
     ['Шанс кріта', fmt(r.crit * 100, 1) + '%', b.spell ? 'Магічний' : 'Рейтинг ' + r.a.critRate],
@@ -150,7 +147,7 @@ function Summary({ b, r, pin }: { b: Build; r: Result; pin: Build | null }) {
           </output>
           <small {...stylex.props(s.tiny, delta > 0 ? s.up : delta < 0 ? s.down : s.muted)}>
             {base.dps > 0 ? signed((delta / base.dps) * 100) + '%' : signed(delta) + ' DPS'}{' '}
-            {pin ? 'до бази' : 'від бафів'}
+            {pin ? 'до бази' : 'від ефектів'}
           </small>
         </VStack>
         {metrics.map(([label, value, note], index) => (
@@ -167,7 +164,7 @@ function Summary({ b, r, pin }: { b: Build; r: Result; pin: Build | null }) {
           [b.spell ? 'Casting Spd.' : 'Atk. Spd.', b.spell ? r.a.mAtkSpd : r.a.pAtkSpd],
           ['Без кріта', fmt(r.regular)],
           ['Середня шкода', fmt(r.average)],
-          ['Без бафів', fmt(naked.dps, 1) + ' DPS'],
+          ['Без ефектів', fmt(unbuffed.dps, 1) + ' DPS'],
         ].map(([title, val]) => (
           <small key={title} {...stylex.props(s.tiny)}>
             <em {...stylex.props(s.muted)}>{title}</em>　{val}
@@ -178,43 +175,15 @@ function Summary({ b, r, pin }: { b: Build; r: Result; pin: Build | null }) {
   )
 }
 
-function emblem(e: Effect) {
-  const stat = e.mods[0][0]
-  const Icon =
-    icons[e.id] ??
-    (e.category === 'music'
-      ? Music
-      : stat.startsWith('m')
-        ? Sparkles
-        : stat.startsWith('crit')
-          ? Crosshair
-          : Sword)
-  const color =
-    e.id === 274 || e.id === 1356
-      ? s.flame
-      : e.id === 1242 || stat === 'critDmg'
-        ? s.attack
-        : stat.includes('Spd')
-          ? s.speed
-          : stat.startsWith('m') || stat === 'critRate'
-            ? s.focus
-            : stat === 'accCombat' || e.category === 'music'
-              ? s.tune
-              : s.gold
-  return (
-    <i {...stylex.props(s.icon, color)}>
-      <Icon size={22} strokeWidth={1.7} />
-    </i>
-  )
-}
-
 function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) => void }) {
-  const [tab, setTab] = useState(0),
+  const [tab, setTab] = useState<EffectTab>('all'),
     [query, search] = useState(''),
     [sort, order] = useState(false)
   const [count, setCount] = useState(5)
-  const selected = ids(b.buffs)
-  const space = slots(b, r.ranks)
+  const [side, setSide] = useState<Side>('target')
+  const selected = orderedBuffs(b)
+  const space = slots(b)
+  const activeCount = selected.length + space.debuffs
   const self = ids(r.ranks).filter((id) => effects[id]?.category === 'self')
   const choices = [
     ...new Set([
@@ -224,32 +193,117 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
     ]),
   ]
   const searchable = (value: string) => value.toLowerCase().replaceAll('крі', 'кри').trim()
-  const rows = choices.flatMap((id) => {
-    const e = effects[id],
-      on = !!b.buffs[id],
-      max = r.ranks[id] ?? e.max,
-      rank = b.buffs[id] ?? max
-    if (![true, e.category === 'support', e.category === 'music', e.category === 'self', on][tab])
-      return []
-    const replaces = selected.find((i) => i !== id && effects[i].group === e.group)
-    const full = !on && !replaces && !space.canAdd(e)
-    const blocked = full || !meets(b, e.requires)
-    const effect = description(b, id, rank)
-    const reason = full
-      ? 'Немає вільних місць'
-      : e.requires.hp
-        ? 'Потрібно ≤ ' + e.requires.hp + '% HP'
-        : 'Потрібно ' + e.requires.kind?.split(',')[0]
-    const info = blocked ? reason : effect || 'Не діє за цих умов'
-    if (!searchable(e.name + ' ' + id + ' ' + info).includes(searchable(query))) return []
-    const next = withBuff(b, id, on ? 0 : rank)
-    const change = blocked ? 0 : (calculate(next).dps - r.dps) * (on ? -1 : 1)
-    return [{ id, e, on, max, rank, info, blocked, replaces, next, change }]
-  })
-  if (sort) rows.sort((x, y) => y.change - x.change)
-
-  function resetFilters() {
-    setTab(0)
+  const entries: Entry[] = choices
+    .filter((id) => tab === 'all' || effects[id].category === tab || (tab === 'active' && b.buffs[id]))
+    .map((id) => ({ id }))
+  const debuffEntries: Entry[] =
+    tab === 'active'
+      ? b.debuffs
+      : tab === 'all' || tab === 'debuff'
+        ? db.debuffs.map((id) => ({ id, side }))
+        : []
+  function rowsFor(items: Entry[]) {
+    const rows = items.flatMap(({ id, side: who }) => {
+      const e = effects[id]
+      const active = who ? b.debuffs.find((d) => d.id === id && d.side === who)?.rank : b.buffs[id]
+      const on = !!active
+      const max = who ? e.max : (r.ranks[id] ?? e.max)
+      const rank = active ?? max
+      const label = e.name + (who ? ' ' + sideLabels[who].toLowerCase() : '')
+      const groupDebuff = b.debuffs.find(
+        (d) => d.side === (who ?? 'player') && effects[d.id].group === e.group,
+      )
+      const groupBuff = who !== 'target' && selected.find((i) => effects[i].group === e.group)
+      const replaces = on ? undefined : groupDebuff?.id || groupBuff
+      const full = who ? !groupDebuff && space.debuffs >= limits.MaxDebuffAmount : !space.canAdd(e)
+      const blocked = full || !meets(b, e.requires)
+      const effect = description(b, id, rank)
+      const reason = full
+        ? 'Немає вільних місць'
+        : e.requires.hp
+          ? 'Потрібно ≤ ' + e.requires.hp + '% HP'
+          : 'Потрібно ' + e.requires.kind?.split(',')[0]
+      const info = blocked ? reason : effect || 'Не діє за цих умов'
+      if (!searchable(label + ' ' + id + ' ' + effect).includes(searchable(query))) return []
+      const edit = (level: number) => (who ? withDebuff(b, id, level, who) : withBuff(b, id, level))
+      const next = edit(on ? 0 : rank)
+      const change =
+        blocked || (!who && !e.mods.length && !replaces)
+          ? 0
+          : (calculate(next).dps - r.dps) * (on ? -1 : 1)
+      return [{ id, e, on, max, rank, info, blocked, replaces, next, change, edit, label, who }]
+    })
+    if (sort) rows.sort((x, y) => y.change - x.change)
+    else if (items === debuffEntries && tab !== 'active') {
+      // Put effects relevant to the selected actor and attack mode first.
+      rows.sort((x, y) => Number(!!y.change) - Number(!!x.change))
+    }
+    return rows
+  }
+  const rows = rowsFor(entries),
+    debuffRows = rowsFor(debuffEntries)
+  function cards(list: typeof rows) {
+    return (
+      <Grid columns={{ minWidth: 304, max: 3 }} gap={2}>
+        {list.map(
+          ({ id, e, on, max, rank, info, blocked, replaces, next, change, edit, label, who }) => (
+            <article
+              key={id + '-' + who}
+              {...stylex.props(s.buff, on && s.selected, blocked && s.faint)}
+            >
+              <button
+                {...stylex.props(s.toggle)}
+                aria-label={label}
+                aria-pressed={on}
+                disabled={blocked}
+                onClick={() => apply(next)}
+              >
+                <SkillIcon id={id} />
+                <VStack gap={1}>
+                  <strong {...stylex.props(s.effectName)}>
+                    {on && <Check size={15} {...stylex.props(s.check)} />} {e.name}
+                  </strong>
+                  {who && (
+                    <small {...stylex.props(s.tiny, who === 'target' ? s.gold : s.down)}>
+                      {sideLabels[who]}
+                    </small>
+                  )}
+                  <small {...stylex.props(s.small)}>{info}</small>
+                  {replaces && !blocked && (
+                    <small {...stylex.props(s.gold)}>Замінить {effects[replaces].name}</small>
+                  )}
+                </VStack>
+              </button>
+              <VStack gap={1} hAlign="end" xstyle={s.noShrink}>
+                <strong
+                  {...stylex.props(s.change, change > 0.049 ? s.up : change < -0.049 ? s.down : s.muted)}
+                >
+                  {blocked ? '—' : Math.abs(change) < 0.05 ? '0' : signed(change)}
+                </strong>
+                {max > 1 ? (
+                  <select
+                    aria-label={'Рівень ' + label}
+                    disabled={blocked}
+                    value={rank}
+                    onChange={(ev) => apply(edit(+ev.target.value))}
+                    {...stylex.props(s.rank)}
+                  >
+                    {Array.from({ length: max }, (_, i) => (
+                      <option key={i} value={i + 1}>
+                        Рів. {i + 1}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+              </VStack>
+            </article>
+          ),
+        )}
+      </Grid>
+    )
+  }
+  function filter(tab: EffectTab) {
+    setTab(tab)
     search('')
   }
   return (
@@ -258,10 +312,7 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
         <HStack gap={2} vAlign="center">
           <Sparkles size={19} {...stylex.props(s.gold)} />
           <Text size="lg" weight="semibold">
-            Бафи
-          </Text>
-          <Text type="supporting">
-            {space.used}/{space.max} · пісні й танці {space.music}/{limits.MaxDanceAmount}
+            Ефекти
           </Text>
         </HStack>
         <HStack gap={2} wrap="wrap">
@@ -270,7 +321,7 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
             size="sm"
             onClick={() => {
               apply(preset(b, b.spell ? magical : physical))
-              resetFilters()
+              filter('all')
             }}
           />
           <Button
@@ -278,14 +329,15 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
             icon={<RotateCcw size={14} />}
             variant="ghost"
             size="sm"
-            isDisabled={!selected.length}
+            isDisabled={!activeCount}
             onClick={() => {
-              apply({ ...b, buffs: {} })
-              resetFilters()
+              apply({ ...b, buffs: {}, buffOrder: [], debuffs: [] })
+              filter('all')
             }}
           />
         </HStack>
       </HStack>
+      <EffectSlots b={b} apply={apply} filter={filter} />
       <details>
         <summary {...stylex.props(s.more)}>
           <WandSparkles size={15} />
@@ -314,27 +366,12 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
               label="Додати бафи"
               onClick={() => {
                 apply(suggest(b, count))
-                search('')
-                setTab(4)
+                filter('active')
               }}
             />
           </HStack>
         </VStack>
       </details>
-      {selected.length > 0 && (
-        <HStack gap={1} wrap="wrap">
-          {selected.map((id) => (
-            <button
-              key={id}
-              aria-label={'Зняти ' + effects[id].name}
-              {...stylex.props(s.chip)}
-              onClick={() => apply(withBuff(b, id, 0))}
-            >
-              {effects[id].name} <X size={12} />
-            </button>
-          ))}
-        </HStack>
-      )}
       <HStack gap={2} wrap="wrap" vAlign="center">
         <section {...stylex.props(s.search)}>
           <TextInput
@@ -356,75 +393,53 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
         />
       </HStack>
       <HStack gap={1} wrap="wrap">
-        {tabs.map((name, i) => (
+        {tabs.map((key) => (
           <Button
-            key={name}
-            label={name + (i === 4 ? ' · ' + selected.length : '')}
+            key={key}
+            label={tabNames[key] + (key === 'active' ? ' · ' + activeCount : '')}
             size="sm"
-            variant={tab === i ? 'primary' : 'ghost'}
-            onClick={() => setTab(i)}
+            variant={tab === key ? 'primary' : 'ghost'}
+            onClick={() => setTab(key)}
           />
         ))}
       </HStack>
       <Text type="supporting">
-        Праворуч — приріст DPS від бафа. Якщо баф уже діє, показано його внесок у поточну збірку.
+        Праворуч показано зміну DPS після додавання ефекту. Для активних ефектів видно їхній внесок.
       </Text>
-      {!b.spell && r.a.critRate >= limits.MaxPCritRate && (
+      {tab !== 'debuff' && !b.spell && r.a.critRate >= limits.MaxPCritRate && (
         <Text size="sm" xstyle={s.gold}>
           Досягнуто межі рейтингу кріта ({limits.MaxPCritRate}). Бафи з нульовим внеском можна
           перевірити, знімаючи їх по одному.
         </Text>
       )}
-      <Grid columns={{ minWidth: 304, max: 3 }} gap={2}>
-        {rows.map(({ id, e, on, max, rank, info, blocked, replaces, next, change }) => (
-          <article key={id} {...stylex.props(s.buff, on && s.selected, blocked && s.faint)}>
-            <button
-              {...stylex.props(s.toggle)}
-              aria-label={e.name}
-              aria-pressed={on}
-              disabled={blocked}
-              onClick={() => apply(next)}
+      {rows.length > 0 && cards(rows)}
+      {(tab === 'debuff' || (tab === 'all' && debuffRows.length > 0)) && (
+        <VStack gap={2}>
+          <HStack vAlign="center" wrap="wrap" gap={3} hAlign="between">
+            <Text weight="semibold">
+              Дебафи · {space.debuffs}/{limits.MaxDebuffAmount}
+            </Text>
+            <SegmentedControl
+              size="sm"
+              label="Кому накласти дебаф"
+              value={side}
+              onChange={(v) => setSide(v as Side)}
             >
-              {emblem(e)}
-              <VStack gap={1}>
-                <strong {...stylex.props(s.effectName)}>
-                  {on && <Check size={15} {...stylex.props(s.check)} />} {e.name}
-                </strong>
-                <small {...stylex.props(s.small)}>{info}</small>
-                {replaces && !blocked && (
-                  <small {...stylex.props(s.gold)}>Замінить {effects[replaces].name}</small>
-                )}
-              </VStack>
-            </button>
-            <VStack gap={1} hAlign="end" xstyle={s.noShrink}>
-              <strong
-                {...stylex.props(s.change, change > 0.049 ? s.up : change < -0.049 ? s.down : s.muted)}
-              >
-                {blocked ? '—' : Math.abs(change) < 0.05 ? '0' : signed(change)}
-              </strong>
-              {max > 1 ? (
-                <select
-                  aria-label={'Рівень ' + e.name}
-                  disabled={blocked}
-                  value={rank}
-                  onChange={(ev) => apply(withBuff(b, id, +ev.target.value))}
-                  {...stylex.props(s.rank)}
-                >
-                  {Array.from({ length: max }, (_, i) => (
-                    <option key={i} value={i + 1}>
-                      Рів. {i + 1}
-                    </option>
-                  ))}
-                </select>
-              ) : null}
-            </VStack>
-          </article>
-        ))}
-      </Grid>
-      {!rows.length && (
+              <SegmentedControlItem value="target" label="На цілі" />
+              <SegmentedControlItem value="player" label="На персонажі" />
+            </SegmentedControl>
+          </HStack>
+          <Text type="supporting">
+            Вибери сторону й натисни на дебаф. Обидві сторони ділять чотири місця. Рахуються вже
+            накладені ефекти.
+          </Text>
+        </VStack>
+      )}
+      {debuffRows.length > 0 && cards(debuffRows)}
+      {!rows.length && !debuffRows.length && (
         <VStack gap={2} hAlign="start">
-          <Text>За цим фільтром немає бафів.</Text>
-          <Button label="Показати всі" size="sm" onClick={resetFilters} />
+          <Text>За цим фільтром немає ефектів.</Text>
+          <Button label="Показати всі" size="sm" onClick={() => filter('all')} />
         </VStack>
       )}
     </VStack>
@@ -468,12 +483,19 @@ function Breakdown({ b, r }: { b: Build; r: Result }) {
         </Text>
         <Text type="supporting">
           За рівної висоти, без пауз на рух, відновлення MP чи повторне накладання бафів. Ціль — один
-          звичайний монстр без щита, елітних бонусів і тимчасових ефектів. Додаткова шкода від
-          спрацьовувань предметів не врахована.
+          звичайний монстр без щита й елітних бонусів. Вибрані дебафи вважаються накладеними на весь час
+          бою. Враховано їхній вплив на характеристики, без разової шкоди, зупинок через контроль і
+          випадкових спрацьовувань предметів.
         </Text>
+        {b.debuffs.some((d) => d.side === 'target') && (
+          <Text>
+            Ціль після дебафів · P.Def {fmt(r.target.pDef, 1)} · M.Def {fmt(r.target.mDef, 1)} · Ухилення{' '}
+            {r.target.rEvas}
+          </Text>
+        )}
         <Text weight="semibold">Пасивні бонуси та спорядження</Text>
         {ids(r.active)
-          .filter((i) => !b.buffs[i] && description(b, i, r.active[i]))
+          .filter((i) => effects[i].category === 'passive' && description(b, i, r.active[i]))
           .map((i) => (
             <Text type="supporting" key={i}>
               {effects[i].name} · {r.active[i]} — {description(b, i, r.active[i])}
@@ -578,7 +600,8 @@ function Content() {
                     </Text>
                     <Text type="supporting">
                       {weapons[pin.weapon].name} +{pin.enchant} · {magic[pin.spell]?.name ?? 'Автоатака'}{' '}
-                      · {ids(pin.buffs).length} бафів · {monsters[pin.target]?.name ?? 'Власна ціль'}
+                      · {ids(pin.buffs).length} бафів · {pin.debuffs.length} дебафів ·{' '}
+                      {monsters[pin.target]?.name ?? 'Власна ціль'}
                     </Text>
                     <Text type="supporting">
                       Шанс кріта {signed((r.crit - ref.crit) * 100)} в. п. · Шкода кріта{' '}
@@ -619,7 +642,7 @@ function Content() {
                   </section>
                   <section {...stylex.props(!showProfile && s.hideMobile)}>
                     <VStack gap={3}>
-                      <Sidebar b={b} patch={patch} penalty={r.penalty} />
+                      <Sidebar b={b} patch={patch} penalty={r.penalty} effective={r.target} />
                       <Breakdown b={b} r={r} />
                     </VStack>
                   </section>

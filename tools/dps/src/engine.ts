@@ -20,9 +20,11 @@ export type Effect = {
   max: number
   group: string
   toggle: boolean
-  category: 'music' | 'support' | 'passive' | 'self'
+  category: 'music' | 'support' | 'passive' | 'self' | 'debuff'
   requires: Condition
   mods: Modifier[]
+  details?: Modifier[]
+  defence?: Modifier[]
 }
 type Equipment = { name: string; grade: string; skills: [number, number, number][] }
 type Weapon = Equipment & {
@@ -63,9 +65,13 @@ type Catalog = {
   bonus: Record<Attr, Ranks>
   hit: Record<string, number>
   support: number[]
+  debuffs: number[]
+  icons: Record<number, string>
 }
 export const db = snapshot as unknown as Catalog
 const { classes, weapons, sets, jewels, effects, magic, limits, bonus } = db
+export type Side = 'player' | 'target'
+export type Debuff = { id: number; rank: number; side: Side }
 export type Build = {
   job: number
   level: number
@@ -83,6 +89,8 @@ export type Build = {
   target: number
   custom: { level: number; pDef: number; mDef: number; rEvas: number }
   buffs: Ranks
+  buffOrder: number[]
+  debuffs: Debuff[]
   passives: boolean
 }
 export const initial: Build = {
@@ -102,6 +110,8 @@ export const initial: Build = {
   target: 21327,
   custom: { level: 78, pDef: 500, mDef: 400, rEvas: 116 },
   buffs: {},
+  buffOrder: [],
+  debuffs: [],
   passives: true,
 }
 export const grades = ['NONE', 'D', 'C', 'B', 'A', 'S']
@@ -137,54 +147,106 @@ export function meets(b: Build, c: Condition) {
   return c.invert ? !ok : ok
 }
 
-export function withBuff(b: Build, id: number, rank: number) {
-  const buffs = { ...b.buffs }
-  for (const old of Object.keys(buffs).map(Number)) {
-    if (effects[old].group === effects[id].group) delete buffs[old]
-  }
-  if (rank > 0) buffs[id] = rank
-  return { ...b, buffs }
+// Older saved builds only had the rank map. Keep their effects and remember
+// insertion order for the icon strips (numeric object keys sort by skill ID).
+export function orderedBuffs(b: Build) {
+  const ids = new Set([...(b.buffOrder ?? []), ...Object.keys(b.buffs).map(Number)])
+  return [...ids].filter((i) => b.buffs[i] && effects[i])
 }
 
-export function slots(b: Build, ranks = learned(b)) {
-  const active = Object.keys(b.buffs).map((id) => effects[+id])
-  const max = limits.MaxBuffAmount + (b.passives ? (ranks[1405] ?? 0) : 0)
+export function slots(b: Build) {
+  const active = orderedBuffs(b).map((i) => effects[i])
+  const max = limits.MaxBuffAmount
   const music = active.filter((e) => e.category === 'music').length
-  const used = active.filter((e) => !e.toggle).length
+  const used = active.filter((e) => !e.toggle && e.category !== 'music').length
+  const debuffs = b.debuffs.length
   return {
     max,
     music,
     used,
-    canAdd: (e: Effect) =>
-      e.toggle || (used < max && (e.category !== 'music' || music < limits.MaxDanceAmount)),
+    debuffs,
+    canAdd: (e: Effect) => {
+      if (e.toggle) return true
+      if (e.category === 'debuff') return debuffs < limits.MaxDebuffAmount
+      const song = e.category === 'music'
+      if (active.some((v) => !v.toggle && v.group === e.group && (v.category === 'music') === song))
+        return true
+      return song ? music < limits.MaxDanceAmount : used < max
+    },
   }
+}
+
+export function withBuff(b: Build, id: number, rank: number): Build {
+  const e = effects[id]
+  if (!e || e.category === 'debuff' || e.category === 'passive') return b
+  if (rank > 0 && !slots(b).canAdd(e)) return b
+  const buffs = { ...b.buffs }
+  const buffOrder = orderedBuffs(b).filter((old) => {
+    if (rank > 0 && old === id) return true
+    if (old !== id && (rank <= 0 || effects[old].group !== e.group)) return true
+    delete buffs[old]
+    return false
+  })
+  if (rank <= 0) return { ...b, buffs, buffOrder }
+  if (!buffs[id]) buffOrder.push(id)
+  buffs[id] = Math.min(rank, e.max)
+  const debuffs = b.debuffs.filter((d) => d.side !== 'player' || effects[d.id].group !== e.group)
+  return { ...b, buffs, buffOrder, debuffs }
+}
+
+// A group is exclusive on one actor only. The same spell may be active on
+// both actors. Replacing an existing group also works with four occupied slots.
+export function withDebuff(b: Build, id: number, rank: number, side: Side): Build {
+  const e = effects[id]
+  if (e?.category !== 'debuff' || (side !== 'player' && side !== 'target')) return b
+  const debuffs = [...b.debuffs]
+  const index = debuffs.findIndex((d) => d.side === side && effects[d.id].group === e.group)
+  if (rank <= 0) {
+    if (debuffs[index]?.id !== id) return b
+    debuffs.splice(index, 1)
+    return { ...b, debuffs }
+  }
+  if (index < 0 && debuffs.length >= limits.MaxDebuffAmount) return b
+  debuffs[index < 0 ? debuffs.length : index] = { id, rank: Math.min(rank, e.max), side }
+  const conflict = side === 'player' && orderedBuffs(b).find((i) => effects[i].group === e.group)
+  return { ...(conflict ? withBuff(b, conflict, 0) : b), debuffs }
 }
 
 export function normalize(b: Build) {
   const ranks = learned(b)
-  const clean: Build = { ...b, spell: magic[b.spell] && ranks[b.spell] ? b.spell : 0, buffs: {} }
-  for (const [key, value] of Object.entries(b.buffs)) {
-    const id = Number(key),
-      effect = effects[id]
-    if (!effect || !meets(b, effect.requires)) continue
+  let clean: Build = {
+    ...b,
+    spell: magic[b.spell] && ranks[b.spell] ? b.spell : 0,
+    buffs: {},
+    buffOrder: [],
+    debuffs: [],
+  }
+  for (const id of orderedBuffs(b)) {
+    const effect = effects[id]
+    if (!meets(b, effect.requires)) continue
     const max = db.support.includes(id) ? effect.max : effect.category === 'self' && ranks[id]
-    if (max && value > 0) {
-      const free = withBuff(clean, id, 0)
-      if (slots(free, ranks).canAdd(effect)) clean.buffs = withBuff(free, id, Math.min(max, value)).buffs
-    }
+    if (max && b.buffs[id] > 0) clean = withBuff(clean, id, Math.min(max, b.buffs[id]))
+  }
+  for (const d of b.debuffs ?? []) {
+    if (d.rank > 0) clean = withDebuff(clean, d.id, d.rank, d.side)
   }
   return clean
 }
 
 export function preset(b: Build, ids: number[]) {
   const ranks = learned(b)
-  let next: Build = { ...b, buffs: {} }
+  let next: Build = { ...b, buffs: {}, buffOrder: [] }
   for (const id of ids) next = withBuff(next, id, ranks[id] ?? effects[id].max)
   return normalize(next)
 }
 
-export function operations(b: Build, id: number, rank: number) {
-  return effects[id].mods
+export function operations(
+  b: Build,
+  id: number,
+  rank: number,
+  field: 'mods' | 'defence' | 'details' = 'mods',
+) {
+  return (effects[id][field] ?? [])
     .filter((m) => meets(b, m[3]))
     .map(([stat, op, vals]) => ({ stat, op, value: at(vals, rank) }))
 }
@@ -197,6 +259,27 @@ function enchant(w: Weapon, n: number) {
   return { p: p[i] * units, m: [2, 2, 3, 3, 3, 4][i] * units }
 }
 
+function applyOperations(a: Partial<Record<string, number>>, ops: ReturnType<typeof operations>) {
+  for (const { stat, op, value } of ops) if (op === 'set') a[stat] = value
+  for (const { stat, op, value } of ops) {
+    if (op === 'mul') a[stat] = (a[stat] ?? 0) * value
+    if (op === 'div') a[stat] = (a[stat] ?? 0) / value
+  }
+  for (const { stat, op, value } of ops) {
+    if (op === 'add') a[stat] = (a[stat] ?? 0) + value
+    if (op === 'sub') a[stat] = (a[stat] ?? 0) - value
+  }
+}
+
+export function targetStats(b: Build) {
+  const t: Monster = { ...(db.monsters[b.target] ?? { ...b.custom, name: 'Власна ціль' }) }
+  const ops = b.debuffs
+    .filter((d) => d.side === 'target')
+    .flatMap((d) => operations(b, d.id, d.rank, 'defence'))
+  applyOperations(t, ops)
+  return t
+}
+
 export function stats(b: Build) {
   const ranks = learned(b),
     w = weapons[b.weapon],
@@ -206,6 +289,7 @@ export function stats(b: Build) {
   const penalty =
     limits.ExpertisePenalty && equipment.some((item) => grades.indexOf(item.grade) > (ranks[239] ?? 0))
   const active = { ...b.buffs }
+  for (const d of b.debuffs) if (d.side === 'player') active[d.id] = d.rank
   if (b.passives)
     for (const id of Object.keys(ranks).map(Number)) {
       if (effects[id]?.category === 'passive') active[id] = ranks[id]
@@ -250,15 +334,7 @@ export function stats(b: Build) {
   const ops = Object.keys(active)
     .map(Number)
     .flatMap((i) => operations(b, i, active[i]))
-  for (const { stat, op, value } of ops) if (op === 'set') a[stat] = value
-  for (const { stat, op, value } of ops) {
-    if (op === 'mul') a[stat] *= value
-    if (op === 'div') a[stat] /= value
-  }
-  for (const { stat, op, value } of ops) {
-    if (op === 'add') a[stat] += value
-    if (op === 'sub') a[stat] -= value
-  }
+  applyOperations(a, ops)
   a.accCombat = Math.round(a.accCombat)
   a.pAtk = Math.min(limits.MaxPAtk, a.pAtk)
   a.mAtk = Math.min(limits.MaxMAtk, a.mAtk)
@@ -308,7 +384,7 @@ export function calculate(b: Build) {
   const st = stats(b),
     { a, ranks } = st
   const w = weapons[b.weapon],
-    t: Monster = db.monsters[b.target] ?? { ...b.custom, name: 'Власна ціль' }
+    t = targetStats(b)
   const spell = magic[b.spell]
   let regular: number, critical: number, crit: number, hit: number, cycle: number, average: number
   let dual = false,
@@ -380,6 +456,7 @@ export function calculate(b: Build) {
   }
   return {
     ...st,
+    target: t,
     regular,
     critical,
     crit,
@@ -401,16 +478,17 @@ export function suggest(b: Build, count: number) {
     .map(Number)
     .filter((i) => effects[i]?.category === 'self')
   const ids = [...db.support, ...own].filter((i) => meets(b, effects[i].requires))
-  const groups = new Set(Object.keys(b.buffs).map((i) => effects[+i].group))
+  const groups = new Set(orderedBuffs(b).map((i) => effects[i].group))
+  for (const d of b.debuffs) if (d.side === 'player') groups.add(effects[d.id].group)
   let best = b,
     score = calculate(b).dps
   for (let k = 0; k < count; k++) {
     const base = best,
-      space = slots(base, ranks)
+      space = slots(base)
     let added = 0
     for (const id of ids) {
       const effect = effects[id]
-      if (groups.has(effect.group) || !space.canAdd(effect)) continue
+      if (!effect.mods.length || groups.has(effect.group) || !space.canAdd(effect)) continue
       const trial = withBuff(base, id, ranks[id] ?? effect.max)
       const damage = calculate(trial).dps
       if (damage > score + 1e-8) {

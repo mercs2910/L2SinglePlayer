@@ -172,10 +172,12 @@ export function Sidebar({
   b,
   patch,
   penalty,
+  effective,
 }: {
   b: Build
   patch: (v: Partial<Build>) => void
   penalty: boolean
+  effective: Build['custom']
 }) {
   const ranks = learned(b)
   const spells = ids(ranks)
@@ -359,7 +361,8 @@ export function Sidebar({
           {b.target ? (
             <VStack gap={1}>
               <Text type="supporting">
-                P.Def {fmt(target.pDef, 1)} · M.Def {fmt(target.mDef, 1)} · Ухилення {target.rEvas}
+                P.Def {fmt(effective.pDef, 1)} · M.Def {fmt(effective.mDef, 1)} · Ухилення{' '}
+                {effective.rEvas}
               </Text>
               <Button
                 label="Задати вручну"
@@ -391,6 +394,18 @@ export function Sidebar({
                 />
               ))}
             </Grid>
+          )}
+          {b.debuffs.some((d) => d.side === 'target') && (
+            <Text size="sm" xstyle={s.gold}>
+              {b.target
+                ? 'Показано захист з урахуванням дебафів.'
+                : 'Після дебафів · P.Def ' +
+                  fmt(effective.pDef, 1) +
+                  ' · M.Def ' +
+                  fmt(effective.mDef, 1) +
+                  ' · Ухилення ' +
+                  effective.rEvas}
+            </Text>
           )}
           {!b.spell && (
             <SegmentedControl

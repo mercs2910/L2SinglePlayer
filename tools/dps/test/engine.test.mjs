@@ -8,6 +8,8 @@ import {
   normalize,
   preset,
   withBuff,
+  withDebuff,
+  orderedBuffs,
   actualClass,
   suggest,
   slots,
@@ -137,8 +139,8 @@ test('automatic selection keeps current ranks and respects limits, conditions an
     assert.ok(slots(end).used <= db.limits.MaxBuffAmount)
     assert.ok(slots(end).music <= db.limits.MaxDanceAmount)
   }
-  assert.equal(slots(initial).max, 28)
-  assert.equal(slots(preset(initial, [312, 274, 1077])).used, 2)
+  assert.equal(slots(initial).max, 24)
+  assert.equal(slots(preset(initial, [312, 274, 1077])).used, 1)
   const full = preset({ ...initial, passives: false }, [...db.support, 99, 131, 313])
   assert.equal(slots(full).used, 24)
 })
@@ -149,4 +151,125 @@ test('local data overlays supply Shining Bow Focus and the epic doubles', () => 
   assert.ok(bow.reuse < calculate(initial).reuse)
   assert.match(db.monsters[50200].name, /Queen Ant/)
   assert.ok(db.monsters[50200].BOW > 1)
+})
+
+test('24 regular, 12 music and 4 debuff slots are independent, with or without passives', () => {
+  const normal = db.support.filter((i) => db.effects[i].category === 'support')
+  const music = db.support.filter((i) => db.effects[i].category === 'music')
+  function check(b, n, songs, debuffs) {
+    const s = slots(b)
+    assert.deepEqual([s.max, s.used, s.music, s.debuffs], [24, n, songs, debuffs])
+  }
+  for (const passives of [true, false]) {
+    const start = { ...initial, passives }
+    const allBuffs = preset(start, normal)
+    check(allBuffs, 24, 0, 0)
+    const songs = preset(start, music)
+    check(songs, 0, 12, 0)
+    check(withBuff(allBuffs, 274, 1), 24, 1, 0)
+    check(withBuff(songs, 1242, 3), 1, 12, 0)
+    const filled = preset(start, [...normal, ...music])
+    check(filled, 24, 12, 0)
+    const extra = db.support.filter(
+      (i) => !orderedBuffs(filled).some((j) => db.effects[i].group === db.effects[j].group),
+    )
+    assert.ok(extra.some((i) => music.includes(i)) && extra.some((i) => normal.includes(i)))
+    for (const i of extra) assert.equal(withBuff(filled, i, 1), filled)
+    const toggle = withBuff(filled, 312, 1)
+    assert.equal(toggle.buffs[312], 1)
+    check(toggle, 24, 12, 0)
+    let b = toggle
+    for (const [id, side] of [
+      [122, 'target'],
+      [1263, 'target'],
+      [115, 'player'],
+      [1206, 'player'],
+    ]) {
+      b = withDebuff(b, id, 1, side)
+    }
+    check(b, 24, 12, 4)
+    assert.equal(withDebuff(b, 1337, 1, 'target'), b)
+    assert.deepEqual(normalize(b), b)
+    const swapped = withDebuff(b, 1382, 3, 'target')
+    check(swapped, 24, 12, 4)
+    assert.equal(swapped.debuffs[1].id, 1382)
+    assert.equal(withDebuff(swapped, 1382, 1, 'target').debuffs[1].rank, 1)
+    const free = withDebuff(swapped, 122, 0, 'target')
+    check(free, 24, 12, 3)
+    check(withDebuff(free, 1337, 1, 'target'), 24, 12, 4)
+    assert.equal(withBuff(filled, 1242, 1).buffs[1242], 1)
+  }
+})
+test('debuff effects apply to the correct actor, including manual defence, resistances and stacking', () => {
+  const baseline = calculate(initial)
+  const hex = withDebuff(initial, 122, 15, 'target')
+  close(calculate(hex).target.pDef, baseline.target.pDef * 0.77)
+  assert.ok(calculate(hex).dps > baseline.dps)
+  close(calculate(withDebuff(initial, 122, 15, 'player')).dps, baseline.dps)
+  close(calculate(withDebuff(initial, 115, 17, 'target')).dps, baseline.dps)
+  const both = withDebuff(hex, 115, 17, 'player')
+  assert.ok(calculate(both).a.pAtk < baseline.a.pAtk)
+  close(calculate(both).target.pDef, calculate(hex).target.pDef)
+  close(calculate(initial).target.pDef, baseline.target.pDef)
+  const manual = { ...initial, target: 0 }
+  close(calculate(withDebuff(manual, 122, 15, 'target')).target.pDef, 385)
+  const mage = { ...initial, job: 94, weapon: 6608, armor: 58, spell: 1230, target: 0 }
+  const gloom = withDebuff(mage, 1263, 13, 'target')
+  close(calculate(gloom).target.mDef, 308)
+  close(calculate(withDebuff(mage, 122, 15, 'target')).dps, calculate(mage).dps)
+  assert.ok(calculate(gloom).dps > calculate(mage).dps)
+  const fire = withDebuff(gloom, 1083, 17, 'target')
+  assert.equal(calculate(fire).target.fireRes, -25)
+  assert.ok(calculate(fire).dps > calculate(gloom).dps)
+  assert.ok(calculate(withDebuff(mage, 1386, 10, 'player')).a.mAtkSpd < calculate(mage).a.mAtkSpd)
+  const dual = withDebuff(withDebuff(initial, 1337, 1, 'player'), 1337, 1, 'target')
+  assert.equal(dual.debuffs.length, 2)
+  assert.ok(calculate(dual).a.mAtk < baseline.a.mAtk)
+  assert.equal(calculate(dual).target.rEvas, baseline.target.rEvas - 6)
+  const swap = withDebuff(dual, 1366, 1, 'target')
+  assert.deepEqual(
+    swap.debuffs.map((d) => d.id),
+    [1337, 1366],
+  )
+  const shield = withBuff(initial, 1040, 3)
+  assert.equal(withDebuff(shield, 1358, 1, 'target').buffs[1040], 3)
+  const conflict = withDebuff(shield, 1358, 1, 'player')
+  assert.equal(conflict.buffs[1040], undefined)
+  assert.equal(withBuff(conflict, 1040, 3).debuffs.length, 0)
+  assert.deepEqual(suggest(conflict, 5).debuffs, conflict.debuffs)
+  assert.deepEqual(preset(both, [1242, 274]).debuffs, both.debuffs)
+})
+test('all selectable skills have a 32x32 PNG and all debuff ranks work on both sides', () => {
+  for (const [id, e] of Object.entries(db.effects)) {
+    if (e.category === 'passive') continue
+    const icon = db.icons[id]
+    assert.ok(icon.startsWith('data:image/png;base64,'), e.name)
+    const buf = Buffer.from(icon.split(',')[1], 'base64')
+    assert.equal(buf.toString('ascii', 1, 4), 'PNG')
+    assert.deepEqual([buf.readUInt32BE(16), buf.readUInt32BE(20)], [32, 32])
+  }
+  for (const id of db.debuffs)
+    for (let rank = 1; rank <= db.effects[id].max; rank++)
+      for (const side of ['player', 'target'])
+        for (const b of [
+          initial,
+          { ...initial, job: 94, weapon: 6608, armor: 58, spell: 1230, target: 0 },
+        ]) {
+          const r = calculate(withDebuff(b, id, rank, side))
+          assert.ok(
+            [r.dps, r.target.pDef, r.target.mDef, r.target.rEvas, ...Object.values(r.a)].every(
+              Number.isFinite,
+            ),
+            db.effects[id].name,
+          )
+        }
+})
+test('v1 builds reopen with their buff ranks, while new builds keep the icon order', () => {
+  const { buffOrder, debuffs, ...old } = initial
+  const restored = normalize({ ...old, buffs: { 1242: 1, 274: 1 } })
+  assert.deepEqual(restored.debuffs, [])
+  assert.deepEqual(restored.buffs, { 1242: 1, 274: 1 })
+  const b = preset(initial, [1242, 1077, 1086, 274])
+  assert.deepEqual(orderedBuffs(normalize(b)), [1242, 1077, 1086, 274])
+  assert.deepEqual(orderedBuffs(withBuff(b, 1242, 2)), [1242, 1077, 1086, 274])
 })
