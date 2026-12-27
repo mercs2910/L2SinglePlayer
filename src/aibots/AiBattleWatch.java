@@ -27,8 +27,8 @@ final class AiBattleWatch
 	private final List<AbstractEventListener> listeners = new ArrayList<>();
 	private final List<AbstractEventListener> petListeners = new ArrayList<>();
 	private Summon summon;
-	private boolean closed;
-	private long nextSupplies;
+	private boolean closed, hunting;
+	private long nextSupplies, pulledAt;
 	private int grade = -1;
 	private static final TerminateReturn STOP = new TerminateReturn(true, true, true);
 
@@ -37,6 +37,23 @@ final class AiBattleWatch
 		this.player = player;
 		this.bot = bot;
 		watch(player, listeners);
+	}
+
+	/** Own teleports finish at once, so one still open on the third tick was started by a monster's skill. */
+	void pulled(long now)
+	{
+		if (bot == null || !player.isTeleporting())
+		{
+			pulledAt = 0;
+			hunting = player.isAutoPlaying();
+		}
+		else if (pulledAt == 0) pulledAt = now;
+		else if (now - pulledAt >= 400)
+		{
+			pulledAt = 0;
+			bot.finishPull();
+			if (hunting) bot.setHunting(true); // The core stops the autoplay on every teleport.
+		}
 	}
 
 	boolean participates()
@@ -102,7 +119,8 @@ final class AiBattleWatch
 		AiBattle battle = AiBattle.current(player);
 		if (battle == null || !battle.live()) return null;
 		long now = System.currentTimeMillis();
-		if (battle.avoid(m, now)) return STOP;
+		if (battle.avoid(m, now) && !(event.getAttacker() == player && AiBattleLead.takes(battle, player, m, now))) return STOP;
+		if (event.getAttacker() == player && AiBattleLead.waits(player, m, now)) return STOP;
 		Creature actor = event.getAttacker();
 		if (!AiBattle.poleGuard && actor.getAttackType() == WeaponType.POLE)
 		{
@@ -132,6 +150,8 @@ final class AiBattleWatch
 		var battle = AiBattle.current(player);
 		long now = System.currentTimeMillis();
 		boolean ordered = event.getCaster() == player && event.getTarget() instanceof Monster m && battle != null && battle.ledger.isOwner(player, m, skill, now);
+		if (!ordered && event.getCaster() == player && event.getTarget() instanceof Monster foe && AiBattle.normal(foe)
+			&& AiBattleThrift.wasted(player, skill)) return STOP;
 		if (!ordered && !participates()) return null;
 		if (skill.isAOE() && (AiTacticsOdds.harms(skill) || AiTacticsOdds.control(skill)) && event.getTargets() != null)
 		{

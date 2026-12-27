@@ -46,6 +46,14 @@ final class AiBattleRules
 		return useful / (Math.max(500, time) + 250) / (1 + penalty);
 	}
 
+	/** Compare the same seconds spent on plain attacks. Below half MP only a rescue is worth it. */
+	static boolean skillPays(double hit, double swing, double skill, double cast, double hp, int mp, boolean urgent)
+	{
+		if (hp <= hit) return false;
+		double gain = Math.min(hp, skill) / Math.max(500, cast) * Math.max(500, swing) / Math.max(1, hit);
+		return gain >= (urgent ? .95 : 1.05) && (urgent || mp >= 50);
+	}
+
 	static boolean safeCast(double chance, double arrival, int cast, int hp)
 	{
 		if (cast < 1100) return true;

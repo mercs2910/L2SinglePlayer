@@ -25,8 +25,8 @@ public final class BattleTest
 		{"model":"typesafe/jev-1.16-20261216","answers":{"tactic":{"type":"choice","choice":"INTERCEPT",
 		"confidence":0.87,"probabilities":{"INTERCEPT":0.92}}},"usage":{"input_tokens":487,"output_tokens":66,"cost":1.0227e-5}}
 		""";
-	private static final State PULL = new State(9, 5, 4, 2, 70, 70, 3, 3, true, 3, 0, 0, false, 3);
-	private static final State SECOND = new State(9, 3, 2, 2, 70, 70, 3, 3, true, 3, 0, 0, false, 3);
+	private static final State PULL = new State(9, 5, 4, 2, 70, 70, 3, 3, true, 3, 0, 0, false, 3, 1, 80, 70);
+	private static final State SECOND = new State(9, 3, 2, 2, 70, 70, 3, 3, true, 3, 0, 0, false, 3, 0, 80, 70);
 
 	private static void check(boolean pass, String message)
 	{
@@ -64,6 +64,44 @@ public final class BattleTest
 		check(AiBattleRules.damageScore(1000, 50, 10, 60, 500, true) >
 			AiBattleRules.damageScore(5000, 50, 52, 60, 500, true), "no waste on low HP");
 		check(AiBattleRules.damageScore(1500, 400, 110, 100, 400, false) == 0, "not enough MP");
+		check(AiBattleRules.skillPays(600, 1900, 1700, 3100, 9000, 80, false), "stronger skill above half MP");
+		check(!AiBattleRules.skillPays(600, 1900, 1700, 3100, 9000, 49, false), "save below half MP");
+		check(AiBattleRules.skillPays(600, 1900, 1700, 3100, 9000, 20, true), "rescue spends the reserve");
+		check(!AiBattleRules.skillPays(600, 1100, 1700, 3100, 9000, 100, false), "plain arrows are as fast");
+		check(AiBattleLead.tired(29, false, 30) && AiBattleLead.tired(49, true, 30), "a tired tank rests from taunting");
+		check(!AiBattleLead.tired(30, false, 30) && !AiBattleLead.tired(50, true, 30), "a fresh tank taunts");
+		check(AiBattleKnot.middle(new double[][]{{0, 0}, {100, 0}, {900, 0}}) == 1, "the archers gather at the middle one");
+		check(AiBattleLoot.collects(true, true, true) && !AiBattleLoot.collects(false, true, true), "the bards collect, the healers stay with the archers");
+		check(AiBattleLoot.collects(false, true, false) && !AiBattleLoot.collects(false, false, false), "without a bard the healers collect, an archer never");
+		check(AiBattleLead.behind(500, 480) && AiBattleLead.behind(450, 480) && !AiBattleLead.behind(200, 480), "the bards run with the tank, not ahead of him");
+		check(AiBattleThrift.spared(50, 1, true), "the healer heals, the buffer keeps his mana");
+		check(!AiBattleThrift.spared(35, 1, true) && !AiBattleThrift.spared(50, 2, true) && !AiBattleThrift.spared(80, 0, false), "in an emergency or without a healer the buffer heals");
+		check(AiBattleKnot.middle(new double[0][]) == -1, "no archers, no knot");
+		double[] back = AiBattleKnot.turns(0, 200, 1, 0, 320);
+		check(back.length > 0 && back[0] > 1, "a step back turns towards the others");
+		for (double a : AiBattleKnot.turns(-300, 0, 1, 0, 320)) check(Math.hypot(320 * Math.cos(a) + 300, 320 * Math.sin(a)) <= 400, "nobody steps out of the knot");
+		check(AiBattleReview.Tuning.of(500, 9, -4).equals(new AiBattleReview.Tuning(80, 3, 20)), "a model cannot leave the safe range");
+		check(!new AiBattleReview.Report(0, 55, 68, 22, 40, 80, 70, 35, 4).bad(), "a good hunt asks nobody");
+		check(new AiBattleReview.Report(0, 55, 68, 22, 40, 80, 70, 9, 4).bad(), "archers without mana are a reason");
+		int plain = 0, deep = 0;
+		for (int i = 0; i < 50; i++) if (AiBattleReview.allowed(true, NOW)) deep++;
+		for (int i = 0; i < 50; i++) if (AiBattleReview.allowed(false, NOW)) plain++;
+		check(deep + plain == 8, "eight reviews a day at most");
+		check(AiBattleReview.allowed(false, NOW + 86_400_000), "a new day");
+		for (boolean death : new boolean[]{true, false}) check(AiData.parseJson(AiBattleReview.schema(death)) != null, "schema");
+		int fighters = 0, mages = 0;
+		for (int i = 0; i < 10; i++)
+		{
+			check(AiNames.female(18) && AiNames.female(25) && AiNames.female(31) && AiNames.female(38), "elves are women");
+			if (AiNames.female(0)) fighters++;
+			if (AiNames.female(10)) mages++;
+		}
+		check(fighters == 5 && mages == 5, "human fighters and mages take turns");
+		for (var m : AiCrewPack.bench()) check(m.female() || !AiNames.raceOf(m.base()).endsWith("ELF"), m.name() + " is an elf");
+		check(!AiBattleRules.skillPays(600, 1900, 1700, 3100, 500, 100, true), "one arrow finishes it");
+		var held = new State(9, 5, 4, 0, 90, 90, 3, 3, true, 3, 0, 0, false, 0, 4, 80, 40);
+		check(!AiBattleJev.options(held).contains(Tactic.INTERCEPT) && AiBattleJev.options(held).contains(Tactic.CONSERVE), "tank holds the pull");
+		check(AiBattleStrategy.safe(Tactic.CONSERVE, held, Tactic.FOCUS) == Tactic.CONSERVE, "archers low on MP");
 		check(AiBattleRules.local(5, 3, 90, 85, 3, false) == Tactic.KITE, "ranged under pressure");
 		check(AiBattleRules.local(5, 2, 25, 85, 2, false) == Tactic.PROTECT, "urgent heal");
 		check(AiBattleRules.local(2, 1, 75, 20, 2, false) == Tactic.CONSERVE, "limited MP");

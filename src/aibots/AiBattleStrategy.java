@@ -16,6 +16,8 @@ final class AiBattleStrategy
 		return before != null && before.size() == current.size() && before.tank() == current.tank()
 			&& before.ranged() == current.ranged() && before.enemies() == current.enemies()
 			&& before.loose() == current.loose() && before.vulnerable() == current.vulnerable() && before.concentrated() == current.concentrated()
+			&& before.onTank() == current.onTank() && Math.abs(before.tankHp() - current.tankHp()) <= 20
+			&& Math.abs(before.damageMana() - current.damageMana()) <= 10
 			&& before.resisted() == current.resisted() && Math.abs(before.hp() - current.hp()) <= 10
 			&& Math.abs(before.mana() - current.mana()) <= 10 && (current.closing() == 0) == (before.closing() == 0);
 	}
@@ -25,7 +27,7 @@ final class AiBattleStrategy
 		if (hint == null || state.hp() < 45 || state.mana() < 25) return local;
 		if (hint == Tactic.KITE && (state.ranged() == 0 || state.loose() < 2)) return local;
 		if (hint == Tactic.FOCUS && state.vulnerable() >= 3) return local;
-		if (hint == Tactic.CONSERVE && state.mana() > 60 && state.resisted() < 2) return local;
+		if (hint == Tactic.CONSERVE && state.mana() > 60 && state.damageMana() > 50 && state.resisted() < 2) return local;
 		return hint;
 	}
 
@@ -33,7 +35,7 @@ final class AiBattleStrategy
 	{
 		boolean event = last == null || state.enemies() > last.enemies() || state.size() < last.size()
 			|| (state.hp() <= 50 && last.hp() > 50) || (state.resisted() >= 2 && last.resisted() < 2)
-			|| (state.mana() <= 30 && last.mana() > 30);
+			|| (state.mana() <= 30 && last.mana() > 30) || (state.damageMana() <= 50 && last.damageMana() > 50);
 		if (worst == null || state.hp() + state.mana() - 10 * state.loose() < worst.hp() + worst.mana() - 10 * worst.loose()) worst = state;
 		biggest = Math.max(biggest, state.size());
 		last = state;
@@ -57,12 +59,19 @@ final class AiBattleStrategy
 		return decision;
 	}
 
+	/** Only a current answer of the model, not the local rule. */
+	boolean advised(Tactic tactic)
+	{
+		return accepted == tactic;
+	}
+
 	void finish(AiBattleJev model, AiBattleLedger ledger, long now)
 	{
 		if (worst != null && (worst.hp() <= 45 || ledger.resisted.get() >= 3 || biggest > last.size()))
 		{
 			review = new State(biggest, worst.enemies(), worst.loose(), worst.vulnerable(), worst.hp(), worst.mana(),
-				worst.ranged(), worst.controllers(), worst.tank(), worst.closing(), ledger.resisted.get(), biggest - last.size(), true, worst.concentrated());
+				worst.ranged(), worst.controllers(), worst.tank(), worst.closing(), ledger.resisted.get(), biggest - last.size(), true, worst.concentrated(),
+				worst.onTank(), worst.tankHp(), worst.damageMana());
 			reviewUntil = now + 45_000;
 			if (AiBattleJev.options(review).size() > 1) model.ask(review, now);
 		}

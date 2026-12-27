@@ -16,8 +16,9 @@ LIB = ROOT / 'server/libs'
 JAR = LIB / 'GameServer.jar'
 PACKAGE = Path('org/l2jmobius/gameserver')
 VENDOR = ROOT / 'L2J_Mobius/L2J_Mobius_CT_0_Interlude/java' / PACKAGE
-CORE = ('mechanics/skill/Skill.java', 'taskmanagers/AutoUseTaskManager.java', 'entity/actor/Creature.java')
-MODIFIED = {'AiBot', 'AiBotManager', 'AiCombat', 'AiCrewFight', 'AiHunt', 'AiTacticsFight', 'AiTacticsOdds'}
+CORE = ('mechanics/skill/Skill.java', 'taskmanagers/AutoUseTaskManager.java', 'entity/actor/Creature.java',
+        'network/serverpackets/CharInfo.java')
+MODIFIED = {'AiBot', 'AiBotManager', 'AiCombat', 'AiCrewFight', 'AiCrewPack', 'AiHunt', 'AiNames', 'AiReflex', 'AiTacticsFight', 'AiTacticsKite', 'AiTacticsOdds', 'AiTacticsPlan'}
 
 
 def compile_java(destination, sources, cp=None):

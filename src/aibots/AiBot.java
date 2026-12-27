@@ -424,7 +424,7 @@ public class AiBot
 			throw new IllegalArgumentException("Unknown class id " + classId + ".");
 		}
 
-		final boolean female = AiNames.sexOf(name, Rnd.get(2) == 1); // Core 30.11c: the sex drawn with the name (a woman's name - a woman).
+		final boolean female = AiNames.sexOf(name, classId); // Core 30.11c: the sex drawn with the name (a woman's name - a woman).
 		final PlayerAppearance appearance = new PlayerAppearance((byte) Rnd.get(3), (byte) Rnd.get(4), (byte) Rnd.get(female ? 7 : 5), female);
 		final Player player = Player.create(template, ACCOUNT_PREFIX + name.toLowerCase(), name, appearance);
 		if (player == null)
@@ -1780,6 +1780,25 @@ public class AiBot
 			_teleportSeen = 0;
 			onExternalTeleport(p);
 			return true;
+		}
+	}
+
+	/**
+	 * A monster pulled the bot to itself (Porta in Cruma Tower): the same fight goes on. Without a client nobody finishes the jump and
+	 * the bot drops out of the fight; the general watch would also reset its hunt.
+	 */
+	void finishPull()
+	{
+		synchronized (_teleportLock)
+		{
+			final Player p = _player;
+			if ((p == null) || !p.isTeleporting() || (Math.hypot(p.getX() - _lastX, p.getY() - _lastY) > 2000))
+			{
+				return;
+			}
+			finishTeleport(p);
+			p.setTeleportProtection(false);
+			_teleportSeen = 0;
 		}
 	}
 

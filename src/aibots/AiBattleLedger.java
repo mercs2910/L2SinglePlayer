@@ -146,6 +146,12 @@ final class AiBattleLedger
 		rates.compute(target.getObjectId(), (k, r) -> r == null ? new Rate(now, value) : new Rate(r.first, r.total + value));
 	}
 
+	/** Half formula, half real hits: one lucky critical must not decide alone. */
+	double measured(int actor, int skill, double estimate)
+	{
+		return (estimate + damage.getOrDefault(pair(actor, skill), estimate)) / 2;
+	}
+
 	double incoming(Monster target, long now, long by)
 	{
 		double total = 0;

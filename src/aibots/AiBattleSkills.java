@@ -40,6 +40,9 @@ final class AiBattleSkills
 	static double reserve(Player p, Tactic tactic)
 	{
 		double portion = AiGroup.isHealer(p) ? .35 : AiGroup.isBuffer(p) ? .26 : .08;
+		// A grouped tank needs mana for hate even after the last target of a pull.
+		if (p.isInParty() && AiGroup.isTank(p)) portion = .32;
+		else if (p.isInParty() && AiBattleLine.bard(p)) portion = Math.max(.1, AiBattleThrift.songs(p) / p.getMaxMp());
 		if (tactic == Tactic.CONSERVE) portion += .12;
 		int emergency = 0;
 		for (int id : AiTacticsPlan.plan(p).heals)
@@ -185,10 +188,15 @@ final class AiBattleSkills
 	{
 		var view = battle.view;
 		List<Option> choices = new ArrayList<>();
+		// Monsters already running at the healers, mages and archers past the tank.
+		int loose = 0;
+		for (Monster m : view.threats())
+			if (!held(m) && AiBot.victimOf(m) instanceof Player v && !AiGroup.isTank(v) && AiBattleLine.rear(v)) loose++;
 		for (Player p : actors)
 		{
 			if (!battle.free(p, now) || !ready(p)) continue;
 			var role = AiTactics.role(p);
+			if (AiBattleThrift.arrowsOnly(p)) continue;
 			if ((role == AiTactics.Role.HEALER) && view.lowest() < 65) continue;
 			boolean support = AiGroup.isSupport(p);
 			if (!support && view.spread()) continue;
@@ -199,8 +207,11 @@ final class AiBattleSkills
 				{
 					if (AiCrewFight.slept(m) || held(m) || battle.ledger.pendingControl(m, now, false)) continue;
 					if ((view.spread() && battle.underFire(m)) || (s.isDamage() && (m != view.focus()) && !view.danger())) continue;
-					if (role == AiTactics.Role.ARCHER && m != view.focus()) continue;
+					// A support roots only what already attacks the group, and only when it is too much for the front.
+					if (support && actors.size() > 1 && !(AiBot.victimOf(m) instanceof Player v && view.allies().contains(v) && !AiGroup.isTank(v)
+						&& (loose >= 3 || v.getCurrentHpPercent() < 55 || view.attackers(v) >= 2))) continue;
 					if (!support && !AiGroup.isTank(p) && m != view.focus() && actors.size() > 1 && !view.danger()) continue;
+					if (!s.isDamage() && battle.tankHas(m, now)) continue;
 					Option choice = option(battle, p, m, s, false, now);
 					if (choice != null) choices.add(choice);
 				}
@@ -264,7 +275,7 @@ final class AiBattleSkills
 		boolean conserve = stance == Tactic.CONSERVE || p.getCurrentMpPercent() < 32;
 		if (AiGroup.isSupport(p) && (battle.view.danger() || battle.view.lowest() < 73)) return null;
 		double available = p.getCurrentMp() - reserve(p, stance);
-		if (available < 1 && !AiGroup.isSupport(p) && (battle.view.threats().size() <= 1)) available = p.getCurrentMp();
+		if (available < 1 && !AiGroup.isSupport(p) && !(p.isInParty() && (AiGroup.isTank(p) || AiBattleLine.bard(p))) && (battle.view.threats().size() <= 1)) available = p.getCurrentMp();
 		Skill best = null;
 		double bestValue = 0;
 		var profile = AiTactics.profile(p);
@@ -276,6 +287,7 @@ final class AiBattleSkills
 				|| (AiTacticsOdds.hitChance(p, target, s) < 70) || !s.checkCondition(p, target, false)) continue;
 			int cast = castMs(p, s);
 			double hp = target.getCurrentHp() - battle.ledger.incoming(target, now, now + Math.max(500, cast));
+			if (!AiBattleThrift.pays(battle, p, target, s, hp)) continue;
 			double score = AiBattleRules.damageScore(damage(p, target, s), hp, cost(s), available, cast, conserve);
 			if (score > bestValue)
 			{

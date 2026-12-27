@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
@@ -102,6 +103,8 @@ final class AiNames
 	private static final Pattern UGLY = Pattern.compile("(.)\\1\\1|[aeiouy]{3}|[^aeiouy]{4}");
 	/** Lower-case name -> the sex chosen with it, until the character is created. */
 	private static final Map<String, Boolean> RESERVED = new ConcurrentHashMap<>();
+	private static final AtomicInteger FIGHTERS = new AtomicInteger();
+	private static final AtomicInteger MAGES = new AtomicInteger();
 
 	private AiNames()
 	{
@@ -159,10 +162,21 @@ final class AiNames
 		RESERVED.put(name.toLowerCase(Locale.ROOT), female);
 	}
 
-	/** The sex chosen with the name, or {@code otherwise} for a name that was not drawn here (a GM's own "//aibot spawn Name"). */
-	static boolean sexOf(String name, boolean otherwise)
+	/** The sex chosen with the name, or by the rule of the people for a name that was not drawn here (a GM's own "//aibot spawn Name"). */
+	static boolean sexOf(String name, int baseClassId)
 	{
 		final Boolean female = name == null ? null : RESERVED.remove(name.toLowerCase(Locale.ROOT));
-		return female == null ? otherwise : female;
+		return female == null ? female(baseClassId) : female;
+	}
+
+	/** Owner's rule 27.12: elves and dark elves are women, human fighters and human mages take turns (a man, a woman), the others by chance. */
+	static boolean female(int baseClassId)
+	{
+		return switch (raceOf(baseClassId))
+		{
+			case "ELF", "DARK_ELF" -> true;
+			case "HUMAN" -> ((baseClassId >= 10 ? MAGES : FIGHTERS).getAndIncrement() & 1) == 1;
+			default -> ThreadLocalRandom.current().nextBoolean();
+		};
 	}
 }

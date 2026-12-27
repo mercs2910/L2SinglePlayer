@@ -164,7 +164,8 @@ final class AiTacticsKite
 		{
 			// As fast or faster: Dash (an archer, a dagger with a bow) and run; without it - fight here (control is the caller's).
 			final Skill dash = AiTacticsPlan.pick(bot, me, AiTactics.profile(me).list("gap"), null, ok);
-			if ((dash != null) && !me.isAffectedBySkill(dash.getId()) && (threatD < 300))
+			// Owner's rule: Dash is for PvP. Against monsters the bow needs this mana for its arrows.
+			if ((dash != null) && !me.isAffectedBySkill(dash.getId()) && (threatD < 300) && !threat.isMonster())
 			{
 				st.lastKite = now;
 				return Step.cast(dash, me, "рывок прочь от " + threat.getName() + " - " + dash.getName());

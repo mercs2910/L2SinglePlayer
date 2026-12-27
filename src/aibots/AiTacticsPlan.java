@@ -331,6 +331,11 @@ final class AiTacticsPlan
 	static Skill heal(Player me, Player target, boolean urgent)
 	{
 		final Plan pl = plan(me);
+		final Skill thrifty = urgent ? null : AiBattleThrift.heal(me, target, pl.heals);
+		if (thrifty != null)
+		{
+			return thrifty;
+		}
 		Skill slow = null;
 		for (int id : pl.heals)
 		{

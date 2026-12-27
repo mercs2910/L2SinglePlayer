@@ -29,7 +29,8 @@ final class AiBattleJev
 
 	// No names, account IDs, positions, messages, inventory, prompts from chat or logs.
 	record State(int size, int enemies, int loose, int vulnerable, int hp, int mana, int ranged, int controllers,
-		boolean tank, int closing, int resisted, int losses, boolean review, int concentrated)
+		boolean tank, int closing, int resisted, int losses, boolean review, int concentrated,
+		int onTank, int tankHp, int damageMana)
 	{
 		String text()
 		{
@@ -37,7 +38,8 @@ final class AiBattleJev
 				"allies=" + size + " mobs=" + enemies + " uncontrolled=" + loose + " attacking_backline=" + vulnerable +
 				" lowest_hp_pct=" + hp + " support_mp_pct=" + mana + " ranged_damage_dealers=" + ranged +
 				" controllers=" + controllers + " tank=" + tank + " melee_approaching=" + closing +
-				" attackers_on_one_non_tank=" + concentrated + " resisted_effects=" + resisted + " allies_lost=" + losses;
+				" attackers_on_one_non_tank=" + concentrated + " resisted_effects=" + resisted + " allies_lost=" + losses +
+				" mobs_held_by_tank=" + onTank + " tank_hp_pct=" + tankHp + " lowest_damage_dealer_mp_pct=" + damageMana;
 		}
 	}
 
@@ -103,9 +105,9 @@ final class AiBattleJev
 	{
 		var choices = java.util.EnumSet.noneOf(Tactic.class);
 		if (s.loose < 3 || s.vulnerable < 2) choices.add(Tactic.FOCUS);
-		if (s.controllers > 0 && s.mana >= 30 && (s.closing > 0 || s.loose > 1)) choices.add(Tactic.INTERCEPT);
+		if (s.controllers > 0 && s.mana >= 30 && s.loose > s.onTank && (s.closing > 0 || s.loose > 1)) choices.add(Tactic.INTERCEPT);
 		if (s.tank && (s.concentrated > 1 || s.vulnerable > 0 || s.hp <= 60)) choices.add(Tactic.PROTECT);
-		if (s.mana <= 45 || s.resisted >= 2) choices.add(Tactic.CONSERVE);
+		if (s.mana <= 45 || s.damageMana <= 50 || s.resisted >= 2) choices.add(Tactic.CONSERVE);
 		if (s.ranged > 0 && !s.tank && s.loose >= 2) choices.add(Tactic.KITE);
 		if (choices.size() < 2) choices.add(Tactic.FOCUS);
 		return choices;
@@ -118,10 +120,10 @@ final class AiBattleJev
 		{
 			String text = switch (tactic)
 			{
-				case FOCUS -> "Group is safe enough to finish one enemy quickly. Avoid extra control.";
-				case INTERCEPT -> "Enemies still approaching. Stop them before contact using roots and sleep.";
+				case FOCUS -> "Tank holds the enemies or the group is safe. Finish one enemy quickly without extra control.";
+				case INTERCEPT -> "Tank cannot collect all approaching enemies. Stop the free ones before contact using roots and sleep.";
 				case PROTECT -> "Enemies already in contact or an ally is hurt. Favor tank rescue and healing.";
-				case CONSERVE -> "Mana shortage or repeated failed control makes further attempts wasteful.";
+				case CONSERVE -> "Mana is short or control keeps failing, and basic attacks are enough. Save skills for danger.";
 				case KITE -> "Ranged party without a tank needs space. Move out of melee reach.";
 			};
 			criteria.add("\"" + tactic + "\":\"" + text + "\"");

@@ -129,12 +129,13 @@ public class NamesTest
 		check("ORC".equals(AiNames.raceOf(44)) && "ORC".equals(AiNames.raceOf(49)), "base classes 44 and 49 - orcs");
 		check("DWARF".equals(AiNames.raceOf(53)), "base class 53 - dwarves");
 
-		// The sex goes with the name once; a name not drawn here keeps the caller's own choice.
+		// The sex goes with the name once; a name not drawn here follows the rule of its people.
 		AiNames.reserve("Sylwen", true);
-		check(AiNames.sexOf("sylwen", false), "a reserved woman's name gives a woman (any letter case)");
-		check(!AiNames.sexOf("Sylwen", false), "the reservation is used once");
-		check(AiNames.sexOf("GmTyped", true) && !AiNames.sexOf("GmTyped", false), "a name not drawn here - the caller's own choice");
-		check(!AiNames.sexOf(null, false), "no name - the caller's own choice");
+		AiNames.reserve("Borin", false);
+		check(AiNames.sexOf("sylwen", 0), "a reserved woman's name gives a woman (any letter case)");
+		check(!AiNames.sexOf("borin", 18) && AiNames.sexOf("Borin", 18), "the reservation is used once");
+		check(AiNames.sexOf("GmTyped", 0) != AiNames.sexOf("GmTyped", 0) && AiNames.sexOf("GmTyped", 10) != AiNames.sexOf("GmTyped", 10), "human fighters and human mages take turns");
+		check(AiNames.sexOf(null, 31) && AiNames.sexOf(null, 25), "elves and dark elves - women");
 
 		// An unknown people falls back to the human table instead of failing.
 		check(!draw("KAMAEL", false, 0, 2_000, new int[1]).isEmpty(), "an unknown people still gets names");

@@ -1431,7 +1431,8 @@ final class AiHunt
 		{
 			final int slot = fanSlot(party, me, leader);
 			final double course = AiMove.fanCourse(leader.getHeading(), spot == null ? 0 : dx, spot == null ? 0 : dy);
-			spot = AiMove.fanPoint(lx, ly, lz, course, slot, leader.getInstanceId());
+			spot = AiBattleLine.station(me, leader, course);
+			if (spot == null) spot = AiMove.fanPoint(lx, ly, lz, course, slot, leader.getInstanceId());
 			_fanSpot = spot;
 			_fanAx = lx;
 			_fanAy = ly;

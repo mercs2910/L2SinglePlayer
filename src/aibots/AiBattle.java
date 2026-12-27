@@ -60,8 +60,9 @@ final class AiBattle
 	final AiBattleLedger ledger = new AiBattleLedger();
 	volatile View view = View.EMPTY;
 	private final Map<Player, Long> busy = new ConcurrentHashMap<>();
-	private final Map<Player, Long> taunted = new HashMap<>();
+	private final Map<Creature, Long> taunted = new HashMap<>();
 	private final Map<Player, Long> stepped = new HashMap<>();
+	private final Map<Monster, Long> met = new HashMap<>();
 	private final AiBattleStrategy strategy = new AiBattleStrategy();
 	private long seen, engaged;
 	private double dps;
@@ -109,6 +110,7 @@ final class AiBattle
 		if (p == null) return;
 		var watch = TRACKED.remove(p);
 		if (watch != null) watch.close();
+		AiBattleThrift.forget(p);
 		GROUPS.remove(p);
 	}
 
@@ -162,7 +164,7 @@ final class AiBattle
 	static boolean healing(Player caster, Player target)
 	{
 		var battle = current(caster);
-		return battle != null && battle.live() && battle.ledger.healing(target, System.currentTimeMillis());
+		return battle != null && battle.live() && (battle.ledger.healing(target, System.currentTimeMillis()) || AiBattleThrift.spared(battle.view, caster, target));
 	}
 
 	boolean live()
@@ -181,7 +183,10 @@ final class AiBattle
 
 	static Creature allowed(Player p, Creature choice)
 	{
-		return choice instanceof Monster m && normal(m) && blocked(p, m) ? null : choice;
+		if (choice instanceof Monster m && normal(m) && blocked(p, m)) choice = null;
+		// The tank does not run to the monster nearest to him when another stands beside the archers.
+		Creature led = choice == null || AiGroup.isTank(p) && choice instanceof Monster m && AiBattleLead.quiet(m) ? AiBattleLead.next(p) : null;
+		return led == null ? choice : led;
 	}
 
 	static boolean groupMoving(Player p)
@@ -193,7 +198,9 @@ final class AiBattle
 	static boolean blocked(Player p, Monster m)
 	{
 		var battle = current(p);
-		return AiCrewFight.slept(m) || (battle != null && coordinated(p) && battle.avoid(m, System.currentTimeMillis()));
+		long now = System.currentTimeMillis();
+		return AiCrewFight.slept(m) || AiBattleLoot.busy(p, now) || AiBattleLead.waits(p, m, now)
+			|| (battle != null && coordinated(p) && battle.avoid(m, now) && !AiBattleLead.takes(battle, p, m, now));
 	}
 
 	boolean avoid(Monster m, long now)
@@ -217,6 +224,16 @@ final class AiBattle
 			if (pet != null && pet.isAttackingNow() && pet.getAI().getAttackTarget() == m) return true;
 		}
 		return false;
+	}
+
+	boolean advised(Tactic tactic)
+	{
+		return strategy.advised(tactic);
+	}
+
+	boolean tankHas(Monster m, long now)
+	{
+		return AiBattleThrift.tankHas(view, m, now - met.getOrDefault(m, now), taunted.containsKey(m), advised(Tactic.INTERCEPT));
 	}
 
 	boolean free(Player p, long now)
@@ -246,6 +263,7 @@ final class AiBattle
 	private static Skill choose(Player p, Skill fallback)
 	{
 		if (!(p.getTarget() instanceof Monster m) || !TRACKED.containsKey(p) || !normal(m)) return fallback;
+		if (AiBattleThrift.plain(p) && AiTacticsOdds.offensive(fallback)) return null;
 		var battle = current(p);
 		if (battle == null || !coordinated(p) || !battle.view.threats.contains(m)) return fallback;
 		try
@@ -274,9 +292,11 @@ final class AiBattle
 					leave(p);
 					continue;
 				}
+				watch.pulled(now);
 				watch.pet();
 				if (!watch.participates()) continue;
 				watch.supplies(now);
+				AiBattleLoot.loot(p, now);
 				Object key = key(p);
 				if (!visited.add(key)) continue;
 				AiBattle battle = GROUPS.computeIfAbsent(key, id -> new AiBattle());
@@ -357,13 +377,16 @@ final class AiBattle
 			return;
 		}
 		engaged = now;
+		met.keySet().retainAll(threats);
+		for (Monster m : threats) met.putIfAbsent(m, now);
 		boolean spread = crew != null && crew.spread;
-		int lowest = 100, mana = 100, exposed = 0, loose = 0, closing = 0, ranged = 0, controllers = 0;
+		int lowest = 100, mana = 100, exposed = 0, loose = 0, closing = 0, ranged = 0, controllers = 0, held = 0, front = 0, damage = 100;
 		boolean tank = false;
 		for (Player p : allies)
 		{
 			lowest = Math.min(lowest, p.getCurrentHpPercent());
-			if (AiGroup.isTank(p)) tank = true;
+			if (AiGroup.isTank(p)) { tank = true; front = Math.max(front, p.getCurrentHpPercent()); }
+			else if (!AiGroup.isSupport(p) && !AiBattleThrift.arrowsOnly(p)) damage = Math.min(damage, p.getCurrentMpPercent());
 			if (AiGroup.isSupport(p)) { mana = Math.min(mana, p.getCurrentMpPercent()); controllers++; }
 			else if (AiTactics.ranged(p)) ranged++;
 		}
@@ -378,6 +401,7 @@ final class AiBattle
 			if (victim instanceof Player p)
 			{
 				int count = pressure.merge(p, 1, Integer::sum);
+				if (AiGroup.isTank(p)) held++;
 				if (!AiGroup.isTank(p)) concentrated = Math.max(concentrated, count);
 				if (AiGroup.isSupport(p) || AiTactics.ranged(p)) exposed++;
 			}
@@ -387,10 +411,12 @@ final class AiBattle
 		boolean danger = (lowest < 60) || (risk >= 2) || (loose >= 4);
 		Tactic local = AiBattleRules.local(loose, risk, lowest, mana, ranged, tank);
 		var state = new AiBattleJev.State(allies.size(), threats.size(), loose, exposed, lowest / 10 * 10, mana / 10 * 10, ranged,
-			controllers, tank, closing, Math.min(4, ledger.resisted.get()), 0, false, concentrated);
+			controllers, tank, closing, Math.min(4, ledger.resisted.get()), 0, false, concentrated,
+			held, front / 20 * 20, damage / 10 * 10);
 		Tactic tactic = strategy.tactic(jev, state, local, now);
 		Monster main = primary(actors, allies, threats, pressure, now, tactic);
 		view = new View(List.copyOf(allies), List.copyOf(threats), main, spread, ranged > 0, danger, lowest, Map.copyOf(pressure), tactic, now);
+		AiBattleReview.sample(party, view, now);
 		dps = 0;
 		if (main != null)
 		{
@@ -403,8 +429,12 @@ final class AiBattle
 		// Life support comes before a taunt, a disable, an opener or a damage skill.
 		for (Player p : actors) if (AiGroup.isHealer(p)) heal(p, allies, now);
 		for (Player p : actors) if (AiGroup.isBuffer(p) || (actors.size() == 1 && !AiGroup.isHealer(p))) heal(p, allies, now);
+		// Tank first. A claimed target remains reserved through the cast and the hate update.
+		AiBattleLine.expire(taunted, now);
 		for (Player p : actors) if (AiGroup.isTank(p)) peel(p, now);
+		for (Player p : actors) if (AiBattleLine.bard(p)) peel(p, now);
 		AiBattleSkills.assign(this, actors, now);
+		for (Player p : actors) AiBattleThrift.hex(this, p, now);
 		for (Player p : actors) direct(p, now);
 	}
 
@@ -418,6 +448,7 @@ final class AiBattle
 			busy.clear();
 			taunted.clear();
 			stepped.clear();
+			met.clear();
 		}
 		view = View.EMPTY;
 	}
@@ -444,6 +475,8 @@ final class AiBattle
 			}
 		}
 		Monster named = caller != null && caller.getTarget() instanceof Monster m ? m : null;
+		if ((named == null || !threats.contains(named)) && AiBattleThrift.finish(view.focus, actors, allies, threats)
+			&& !AiCrewFight.slept(view.focus) && !ledger.pendingControl(view.focus, now, true)) return view.focus;
 		Monster best = null, sleeping = null;
 		double bestScore = Double.NEGATIVE_INFINITY;
 		for (Monster m : threats)
@@ -457,7 +490,6 @@ final class AiBattle
 			if (m == named) return m;
 			double hp = m.getCurrentHp() / Math.max(1, m.getMaxHp());
 			double score = (1 - hp) * 100;
-			if (m == view.focus) score += 85;
 			if (AiBattleSkills.held(m) && m != view.focus) score -= 75;
 			if (ledger.pendingControl(m, now, false) && m != view.focus) score -= 40;
 			if (AiBot.victimOf(m) instanceof Player v)
@@ -466,7 +498,8 @@ final class AiBattle
 				if (AiGroup.isHealer(v)) score += stance == Tactic.PROTECT ? 65 : 42;
 				else if (AiTactics.ranged(v)) score += 25;
 				if (v.getCurrentHpPercent() < 32 && hp > .1) score += 90;
-				if (AiGroup.isTank(v)) score -= 12;
+				// The tank taunts first, the party shoots what he holds.
+				if (AiGroup.isTank(v)) score += 60;
 				score -= Math.min(12, m.calculateDistance2D(v) / 80);
 			}
 			for (Player p : actors) if (p.getTarget() == m && !AiGroup.isSupport(p)) score += 9;
@@ -544,30 +577,71 @@ final class AiBattle
 
 	private void heal(Player p, List<Player> members, long now)
 	{
-		if (view.lowest > 84 || !free(p, now) || !AiBattleSkills.ready(p)) return;
+		if (view.lowest > AiBattleThrift.healAt(view, p) || !free(p, now) || !AiBattleSkills.ready(p)) return;
 		Player ally = members.stream().filter(v -> !v.isAlikeDead() && v.getCurrentHpPercent() < (view.attackers(v) >= 2 ? 85 : 73)
 			&& v.calculateDistance3D(p) < 900 && !ledger.healing(v, now) && GeoEngine.getInstance().canSeeTarget(p, v))
 			.min(Comparator.comparingInt(v -> AiBattleRules.healPriority(v.getCurrentHpPercent(), view.attackers(v)))).orElse(null);
-		if (ally == null) return;
+		if (ally == null || AiBattleThrift.spared(view, p, ally)) return;
 		Skill s = AiTacticsPlan.heal(p, ally, ally.getCurrentHpPercent() < 48);
 		if (s != null && cast(p, ally, s, now)) ledger.healingUntil(ally, now + AiBattleSkills.castMs(p, s) + 250);
 	}
 
 	private void peel(Player p, long now)
 	{
-		if (!free(p, now) || !AiBattleSkills.ready(p) || now < taunted.getOrDefault(p, 0L)) return;
+		if (!free(p, now) || !AiBattleSkills.ready(p)) return;
+		if (AiBattleLine.defend(p, view))
+		{
+			Skill shield = AiTactics.ready(p, AiTactics.profile(p), 110);
+			if (shield != null && cast(p, p, shield, now)) return;
+		}
+		if (now < taunted.getOrDefault(p, 0L)) return;
+		// Aura of Hate is centred on the tank. A neutral pack or a sleeper in the radius vetoes it.
+		Skill aura = AiGroup.isTank(p) ? AiTactics.ready(p, AiTactics.profile(p), 18) : null;
+		if (aura != null && p.getCurrentMp() >= AiBattleSkills.cost(aura))
+		{
+			int loose = 0;
+			boolean safe = true;
+			for (Monster m : World.getVisibleObjectsInRange(p, Monster.class, aura.getAffectRange() + 40))
+			{
+				if (m.isAlikeDead()) continue;
+				if (!view.threats.contains(m) || m.isSleeping() || AiCrewFight.slept(m) || ledger.pendingControl(m, now, true))
+				{
+					safe = false;
+					break;
+				}
+				if (p.calculateDistance3D(m) <= aura.getAffectRange() && AiBot.victimOf(m) instanceof Player v &&
+					!AiGroup.isTank(v) && !taunted.containsKey(m) && GeoEngine.getInstance().canSeeTarget(p, m)) loose++;
+			}
+			if (safe && loose >= (AiBattleLead.tired(p) ? 3 : 2) && cast(p, p, aura, now))
+			{
+				long until = now + AiBattleSkills.castMs(p, aura) + 400;
+				taunted.put(p, until);
+				for (Monster m : view.threats)
+					if (p.calculateDistance3D(m) <= aura.getAffectRange()) taunted.put(m, until);
+				return;
+			}
+		}
 		Monster need = view.threats.stream().filter(m -> !AiBattleSkills.held(m) && !AiCrewFight.slept(m) &&
 			!ledger.pendingControl(m, now, false) && AiBot.victimOf(m) instanceof Player v && v != p &&
-			(AiTactics.ranged(v) || AiGroup.isSupport(v) || view.attackers(v) >= 2 || v.getCurrentHpPercent() < 55))
+			!AiGroup.isTank(v) && !taunted.containsKey(m) && p.calculateDistance3D(m) <= 620 &&
+			AiBattleThrift.taunt(this, p, v, m, now) && GeoEngine.getInstance().canSeeTarget(p, m))
 			.max(Comparator.comparingDouble(m -> {
 				if (!(AiBot.victimOf(m) instanceof Player v)) return Double.NEGATIVE_INFINITY;
-				return (AiGroup.isSupport(v) ? 550 : 0) + 250 * view.attackers(v)
+				return AiBattleLine.priority(v) + 250 * view.attackers(v)
 					+ 12 * (100 - v.getCurrentHpPercent()) - p.calculateDistance2D(m);
 			})).orElse(null);
 		if (need == null) return;
 		Skill s = AiTactics.first(p, AiTactics.profile(p), "taunt", need, skill -> !skill.isAOE() &&
-			AiBattleSkills.canReach(p, need, skill) && (p.getCurrentMp() - AiBattleSkills.cost(skill) > p.getMaxMp() * .1));
-		if (s != null && cast(p, need, s, now)) taunted.put(p, now + 2500);
+			AiBattleSkills.canReach(p, need, skill));
+		if (s == null) return;
+		if (aura != null && AiBattleLine.gathering(p, view, aura.getAffectRange()) &&
+			p.getCurrentMp() >= AiBattleSkills.cost(aura)) return;
+		if (cast(p, need, s, now))
+		{
+			long until = now + AiBattleSkills.castMs(p, s) + 400;
+			taunted.put(p, until);
+			taunted.put(need, until);
+		}
 	}
 
 	private void direct(Player p, long now)
@@ -575,15 +649,29 @@ final class AiBattle
 		Monster main = view.focus;
 		if (!p.isAutoPlaying() || !free(p, now) || !AiBattleSkills.ready(p)) return;
 		var w = TRACKED.get(p);
-		if (w == null || !w.participates()) return;
+		if (w == null || !w.participates() || AiBattleLoot.busy(p, now)) return;
 		if (view.spread)
 		{
 			if (p.getTarget() instanceof Monster selected && avoid(selected, now)) stop(p, selected);
 			return;
 		}
-		if (main == null || !normal(main) || !main.isAutoAttackable(p) || p.calculateDistance3D(main) > 1500 ||
-			!GeoEngine.getInstance().canSeeTarget(p, main)) return;
+		if (p.isInParty() && (AiGroup.isTank(p) || AiBattleLine.bard(p))) main = AiBattleLead.front(this, p, main, now);
+		if (main == null || !normal(main) || !main.isAutoAttackable(p) || p.calculateDistance3D(main) > 1500) return;
+		if (AiBattleLead.waits(p, main, now))
+		{
+			stop(p, main);
+			AiBattleKnot.gather(p, view, stepped, now);
+			return;
+		}
 		if (p.getTarget() != null && !(p.getTarget() instanceof Monster)) return;
+		if (!p.isMoving() && !p.isMovementDisabled() && now >= stepped.getOrDefault(p, 0L) && AiBattleRoute.blocked(p, main))
+		{
+			stepped.put(p, now + 900);
+			var next = AiBattleRoute.corner(p.getX(), p.getY(), p.getZ(), main.getX(), main.getY(), main.getZ(), p.getInstanceId());
+			if (next != null) p.getAI().setIntentionMoveTo(next);
+			return;
+		}
+		if (!GeoEngine.getInstance().canSeeTarget(p, main)) return;
 		if (p.getTarget() instanceof Monster other && other != main) stop(p, other);
 		if (AiGroup.isSupport(p) && view.allies.size() > 1 && (view.danger || view.lowest < 73))
 		{
@@ -597,8 +685,9 @@ final class AiBattle
 			pet.getAI().setIntentionActive();
 			if (GeoEngine.getInstance().canSeeTarget(pet, main)) pet.getAI().setIntentionAttack(main);
 		}
-		if (now < stepped.getOrDefault(p, 0L) || p.isMoving() || p.isAttackingNow()) return;
-		if (position(p, now)) return;
+		if (now < stepped.getOrDefault(p, 0L) || p.isMoving()) return;
+		// PlayerAI queues a move during bow wind-up and executes it after the arrow leaves.
+		if (position(p, now) || AiBattleKnot.gather(p, view, stepped, now) || p.isAttackingNow()) return;
 		boolean hand = w.bot != null ? w.bot.getHunt().handAllowed(p) : !AiGroup.isMystic(p);
 		if (hand && (p.getAI().getIntention() != Intention.ATTACK || p.getAI().getAttackTarget() != main) &&
 			p.getAI().getIntention() != Intention.CAST) p.getAI().setIntentionAttack(main);
@@ -612,25 +701,35 @@ final class AiBattle
 
 	private boolean position(Player p, long now)
 	{
-		if ((!AiGroup.isSupport(p) && !AiTactics.ranged(p)) || p.isMovementDisabled() || view.threats.size() < 2) return false;
-		Monster near = view.threats.stream().filter(m -> AiBot.onMe(m, p) && !AiBattleSkills.held(m) && AiTactics.melee(m))
+		if (AiGroup.isTank(p) && !p.isMovementDisabled())
+		{
+			var pull = AiBattleLine.draw(p, view);
+			if (pull == null) return false;
+			p.getAI().setIntentionMoveTo(pull);
+			stepped.put(p, now + 3500);
+			return true;
+		}
+		boolean bow = AiTactics.role(p) == AiTactics.Role.ARCHER && AiTactics.hasRanged(p);
+		if (p.isMovementDisabled() || (!bow && ((!AiGroup.isSupport(p) && !AiTactics.ranged(p)) || view.threats.size() < 2 || p.isAttackingNow()))) return false;
+		Monster near = view.threats.stream().filter(m -> AiBattleRoute.keepAway(p, m))
 			.min(Comparator.comparingDouble(p::calculateDistance2D)).orElse(null);
-		if (near == null || ledger.pendingControl(near, now, false)) return false;
+		if (near == null || (!bow && ledger.pendingControl(near, now, false))) return false;
 		double distance = p.calculateDistance2D(near);
 		boolean kite = view.tactic == Tactic.KITE && p.getMoveSpeed() > near.getMoveSpeed() * 1.02;
-		if (distance > (kite ? 420 : 210) || distance < 1) return false;
-		int step = kite ? 340 : 220;
-		double dx = (p.getX() - near.getX()) / distance;
-		double dy = (p.getY() - near.getY()) / distance;
+		if (distance > (bow ? 330 : kite ? 420 : 210)) return false;
+		int step = bow ? 320 : kite ? 340 : 220;
+		double dx = distance < 1 ? 1 : (p.getX() - near.getX()) / distance;
+		double dy = distance < 1 ? 0 : (p.getY() - near.getY()) / distance;
 		var geo = GeoEngine.getInstance();
-		for (double angle : new double[]{0, .8, -.8, 1.35, -1.35})
+		for (double angle : AiBattleKnot.turns(p, view, dx, dy, step))
 		{
 			int x = (int)(p.getX() + (dx * Math.cos(angle) - dy * Math.sin(angle)) * step);
 			int y = (int)(p.getY() + (dy * Math.cos(angle) + dx * Math.sin(angle)) * step);
-			if (view.threats.stream().anyMatch(m -> m != near && AiBot.onMe(m, p) && !AiBattleSkills.held(m) && AiTactics.melee(m)
+			if (view.threats.stream().anyMatch(m -> m != near && AiBattleRoute.keepAway(p, m)
 				&& Math.hypot(m.getX() - x, m.getY() - y) < Math.min(175, m.calculateDistance2D(p)))) continue;
 			int z = geo.getHeight(x, y, p.getZ());
-			if (Math.abs(z - p.getZ()) > 80 || !geo.canMoveToTarget(p, x, y, z)) continue;
+			if (Math.abs(z - p.getZ()) > 80 || !AiBattleRoute.clear(p.getX(), p.getY(), p.getZ(), x, y, z, p.getInstanceId())
+				|| !AiBattleRoute.room(x, y, z, p.getInstanceId())) continue;
 			Monster main = view.focus;
 			if (Math.hypot(main.getX() - x, main.getY() - y) > 850 ||
 				!geo.canSeeTarget(x, y, z, main.getX(), main.getY(), main.getZ(), p.getInstanceId())) continue;
@@ -638,7 +737,7 @@ final class AiBattle
 			if (World.getFirstVisibleObjectInRange(p, Monster.class, 800, other -> normal(other) && !view.threats.contains(other)
 				&& other.isAggressive() && Math.hypot(other.getX() - x, other.getY() - y) < 480) != null) continue;
 			p.getAI().setIntentionMoveTo(new org.l2jmobius.gameserver.entity.Location(x, y, z));
-			stepped.put(p, now + 2800);
+			stepped.put(p, now + (bow ? 1700 : 2800));
 			return true;
 		}
 		return false;

@@ -220,7 +220,7 @@ final class AiTacticsFight
 					return new Step(Kind.GIVE_UP, null, null, "не догнал");
 				}
 				final Skill gap = first(me, pr, "gap", null, ok0);
-				if ((gap != null) && (d > 400) && !me.isAffectedBySkill(gap.getId()))
+				if ((gap != null) && !enemy.isMonster() && (d > 400) && !me.isAffectedBySkill(gap.getId()))
 				{
 					return Step.cast(gap, me, "рывок к врагу - " + gap.getName());
 				}
@@ -795,8 +795,8 @@ final class AiTacticsFight
 		{
 			return false;
 		}
-		// Party: a healer / buffer keeps out of the melee of the others.
-		if (((role == Role.HEALER) || (role == Role.BUFFER)) && ((now - st.lastKite) > 3000))
+		// Party: a healer / buffer keeps out of the melee of the others. In a coordinated fight AiBattleKnot places them.
+		if (((role == Role.HEALER) || (role == Role.BUFFER)) && !AiBattle.coordinated(me) && ((now - st.lastKite) > 3000))
 		{
 			for (Monster m : World.getVisibleObjectsInRange(me, Monster.class, 280))
 			{

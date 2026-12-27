@@ -245,8 +245,8 @@ public class AiBotManager
 	{
 		return switch (name)
 		{
-			case "Annie" -> member(name, true, 18, 21); // Swordsinger (an elf inside, shown as a human - CharInfo)
-			case "Auriel" -> member(name, true, 10, 17); // Prophet (a human inside, shown as an elf - CharInfo)
+			case "Annie" -> member(name, true, 18, 21); // Swordsinger
+			case "Auriel" -> member(name, true, 10, 17); // Prophet
 			case "Stepan" -> member(name, false, 10, 16); // Bishop
 			default -> member(AiCompanion.NAME, true, 31, 34); // Bladedancer
 		};
@@ -399,7 +399,7 @@ public class AiBotManager
 	static String randomName(int baseClassId)
 	{
 		final String race = AiNames.raceOf(baseClassId);
-		final boolean female = Rnd.get(2) == 1;
+		final boolean female = AiNames.female(baseClassId);
 		for (int attempt = 0; attempt < NAME_DRAWS; attempt++)
 		{
 			final String name = AiNames.make(race, female, attempt < NAME_SHORT_DRAWS ? 0 : attempt < NAME_LONGER_DRAWS ? 1 : 2);

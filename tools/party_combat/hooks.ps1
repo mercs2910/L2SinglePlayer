@@ -55,3 +55,10 @@ Add-CombatHook $creature 'H27b' '// Launch a simple attack against the additiona
 						continue;
 					}
 '@
+# Owner 27.12: everybody is shown with the race of the class. Earlier local builds disguised Annie as a human and Auriel as an elf.
+$info = Join-Path $GameSources 'network/serverpackets/CharInfo.java'
+$body = [IO.File]::ReadAllText($info)
+$plain = [regex]::Replace($body, "\t\t// Local: the captain's brigade[^\n]*\n\t\tfinal boolean annie[^\n]*\n\t\tfinal boolean auriel[^\n]*\n", '')
+$plain = $plain.Replace('annie ? 0 : auriel ? 1 : _player.getRace()', '_player.getRace()').Replace('annie ? 0 : auriel ? 25 : _player.getBaseClass()', '_player.getBaseClass()')
+if ($plain -match '\b(annie|auriel)\b') { throw "Unexpected appearance override in $info" }
+if ($plain -ne $body) { [IO.File]::WriteAllText($info, $plain, [Text.UTF8Encoding]::new($false)) }

@@ -1574,7 +1574,7 @@ final class AiCombat
 		_partyBuffBlocked.values().removeIf(until -> until < now);
 		final boolean hasHeal = bestSkill(me, true, s -> s.hasEffectType(EffectType.HEAL)) != null;
 		final AiBuffs.Cast c = AiBuffs.nextPartyBuff(me, hasHeal, _partyBuffBlocked.keySet(), siege ? siegeAllies(me) : List.of());
-		if (c == null || (!siege && !AiBattle.claimBuff(me, c, now)))
+		if (c == null || (c.skill().isDance() && !AiBattleThrift.turn(me, c.skill(), now)) || (!siege && !AiBattle.claimBuff(me, c, now)))
 		{
 			return false;
 		}
@@ -2071,6 +2071,7 @@ final class AiCombat
 			}
 			if (AiBattle.coordinated(me))
 			{
+				if (AiBuffs.isDancer(me) && AiBattleThrift.calm(me)) partyBuff(me);
 				return; // Save MP and casting time for triage, control and Recharge. Rebuff between pulls.
 			}
 			if (partyBuff(me))

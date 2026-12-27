@@ -170,7 +170,7 @@ final class AiReflex
 		// Frenzy is on cooldown: one effect slot; Zealot in a fight, a raid, after a drain), not the core's auto use.
 		// ADR-0089 (owner report 20.12): nor the saves a class plan keeps for a situation (Ultimate Defense - a player or a raid boss on
 		// it at low HP) - AiTacticsPlan.emergency casts them in the fight, the auto use cast them standing idle.
-		return (skill.getAbnormalTime() > 0) && (skill.getId() != 1320) && (skill.getId() != 1321) && (skill.getId() != 1322) && (skill.getId() != SNIPE) && (skill.getId() != AiLimits.GUTS) && (skill.getId() != AiLimits.ZEALOT) && !AiTacticsPlan.situational(skill.getId());
+		return (skill.getAbnormalTime() > 0) && (skill.getId() != 1320) && (skill.getId() != 1321) && (skill.getId() != 1322) && (skill.getId() != DASH) && (skill.getId() != SNIPE) && (skill.getId() != AiLimits.GUTS) && (skill.getId() != AiLimits.ZEALOT) && !AiTacticsPlan.situational(skill.getId());
 	}
 
 	/**
@@ -179,6 +179,8 @@ final class AiReflex
 	 * next monster cannot stand still for it.
 	 */
 	private static final int SNIPE = 313;
+	/** Owner 27.12: 15 s of running for the mana of three arrows - for the chase of a player only. */
+	static final int DASH = 4;
 
 	/**
 	 * Level 8-25 in a starting village: walk to the Newbie Guide and take his buffs (bypass "supportmagic", the same handler a
