@@ -1,6 +1,7 @@
 """Install personal auto-loot into the local Interlude build. Run again after a core update."""
 from pathlib import Path
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +15,9 @@ PKG = Path("org/l2jmobius/gameserver")
 SRC = ROOT / "L2J_Mobius/L2J_Mobius_CT_0_Interlude/java" / PKG
 ACTOR = Path("entity/actor/Attackable.java")
 COMMAND = Path("network/clientpackets/RequestBypassToServer.java")
+PLAYER = ACTOR.with_name("Player.java")
+PARTY = Path("entity/groups/Party.java")
+RULE = PARTY.with_name("PartyDistributionType.java")
 
 
 def change(source, old, new):
@@ -24,37 +28,122 @@ def change(source, old, new):
     return source.replace(old, new)
 
 
-def patch(actor, command):
+def patch(actor, command, player, party, rule):
     # Only the player branch receives the override. Keep the actual owner,
-    # party distribution, instant herbs, sweep list and forced drops unchanged.
+    # party distribution, sweep list and forced drops unchanged.
     actor = change(actor, "CursedWeaponsManager.getInstance().checkDrop(this, player);", """CursedWeaponsManager.getInstance().checkDrop(this, player);
 
         final var lootParty = player.getParty();
         final Player lootLeader = lootParty == null ? null : lootParty.getLeader();
         final boolean personalLoot = player.getVariables().getBoolean("LineageVAutoLoot", false)
             || ((lootLeader != null) && (lootLeader != player) && lootLeader.getVariables().getBoolean("LineageVAutoLoot", false));""")
-    old = "(!item.hasExImmediateEffect() && ((!_isRaid && PlayerConfig.AUTO_LOOT) || (_isRaid && PlayerConfig.AUTO_LOOT_RAIDS))) || (item.hasExImmediateEffect() && PlayerConfig.AUTO_LOOT_HERBS)"
+    line = "lootLeader.getVariables().getBoolean(\"LineageVAutoLoot\", false));"
+    actor = change(actor, line, line + """
+        final boolean personalHerbs = player.getVariables().getBoolean("LineageVAutoHerbs", false)
+            || ((lootLeader != null) && (lootLeader != player) && lootLeader.getVariables().getBoolean("LineageVAutoHerbs", false));""")
+    # Before the next change: its text has to hold this one too, to stay repeatable.
+    actor = change(actor, "(item.hasExImmediateEffect() && PlayerConfig.AUTO_LOOT_HERBS)", "(item.hasExImmediateEffect() && (personalHerbs || PlayerConfig.AUTO_LOOT_HERBS))")
+    old = "(!item.hasExImmediateEffect() && ((!_isRaid && PlayerConfig.AUTO_LOOT) || (_isRaid && PlayerConfig.AUTO_LOOT_RAIDS))) || (item.hasExImmediateEffect() && (personalHerbs || PlayerConfig.AUTO_LOOT_HERBS))"
     actor = change(actor, old, old.replace("((!_isRaid", "(personalLoot || (!_isRaid"))
-    command = change(command, "boolean requiresBypassValidation = true;", """// Only these three exact personal commands have no NPC HTML origin.
-        if ("lv_autoloot on".equals(_command) || "lv_autoloot off".equals(_command) || "lv_autoloot status".equals(_command))
+    # An earlier version of this block is replaced, not kept beside the new one.
+    command = re.sub(r"// Only these (?:\w+ )?exact personal commands.*?(?=boolean requiresBypassValidation = true;)", "", command, flags=re.S)
+    command = change(command, "boolean requiresBypassValidation = true;", """// Only these exact personal commands have no NPC HTML origin. The digit: the loot rule chosen in the client.
+        if (_command.matches("lv_autoloot (status|(herbs )?(on|off))( [0-5])?"))
         {
             if (!getClient().getFloodProtectors().canUseServerBypass())
             {
                 return;
             }
             final var vars = player.getVariables();
-            if (!"lv_autoloot status".equals(_command))
+            if (!_command.startsWith("lv_autoloot status"))
             {
-                vars.set("LineageVAutoLoot", "lv_autoloot on".equals(_command));
+                vars.set(_command.contains(" herbs ") ? "LineageVAutoHerbs" : "LineageVAutoLoot", _command.contains(" on"));
             }
-            final boolean enabled = vars.getBoolean("LineageVAutoLoot", false);
+            if (Character.isDigit(_command.charAt(_command.length() - 1)))
+            {
+                final var rule = org.l2jmobius.gameserver.entity.groups.PartyDistributionType.findById(_command.charAt(_command.length() - 1) - '0');
+                player.setPartyDistributionType(rule);
+                final var party = player.getParty();
+                if ((party != null) && party.isLeader(player) && (party.getDistributionType() != rule))
+                {
+                    party.setDistributionType(rule);
+                    party.broadcastToPartyMembersNewLeader(); // The party window shows the rule.
+                }
+            }
+            final String state = "предмети " + (vars.getBoolean("LineageVAutoLoot", false) ? "увімкнено" : "вимкнено")
+                + ", герби " + (vars.getBoolean("LineageVAutoHerbs", false) ? "увімкнено" : "вимкнено");
             player.sendPacket(new org.l2jmobius.gameserver.network.serverpackets.CreatureSay(null,
-                org.l2jmobius.gameserver.network.enums.ChatType.GENERAL, "Автолут", enabled ? "Увімкнено" : "Вимкнено"));
+                org.l2jmobius.gameserver.network.enums.ChatType.GENERAL, "Автолут", state));
             return;
         }
 
         boolean requiresBypassValidation = true;""")
-    return actor, command
+    player = change(player, """		if (isInParty() && !ItemData.getInstance().getTemplate(itemId).hasExImmediateEffect())
+		{
+			_party.distributeItem(this, itemId, itemCount, false, target);
+		}
+""", """		if (isInParty() && ItemData.getInstance().getTemplate(itemId).hasExImmediateEffect())
+		{
+			// Owner request 26.12: a herb works on everybody of the party near the monster.
+			for (Player member : _party.getMembers())
+			{
+				if (!member.isDead() && ((member == this) || (target.calculateDistance3D(member) <= PlayerConfig.ALT_PARTY_RANGE)))
+				{
+					member.addItem(ItemProcessType.LOOT, itemId, itemCount, target, true);
+				}
+			}
+		}
+		else if (isInParty())
+		{
+			// The core names the leader for a monster beaten together; the finder is whoever hurt it most.
+			Player finder = this;
+			long most = 0;
+			for (Player member : _party.getMembers())
+			{
+				final long damage = target.getAggroList().values().stream().filter(info -> info.getAttacker().asPlayer() == member).mapToLong(info -> info.getDamage()).sum();
+				if ((damage > most) && (target.calculateDistance3D(member) <= PlayerConfig.ALT_PARTY_RANGE) && member.getInventory().validateCapacityByItemId(itemId))
+				{
+					finder = member;
+					most = damage;
+				}
+			}
+			_party.distributeItem(finder, itemId, itemCount, false, target);
+		}
+""")
+    getter = """	public PartyDistributionType getDistributionType()
+	{
+		return _distributionType;
+	}
+"""
+    party = change(party, getter, getter + """\t
+	public void setDistributionType(PartyDistributionType type)
+	{
+		_distributionType = type;
+	}
+""")
+    # Owner request 26.12: a sixth rule, everything (adena and spoil too) to the leader.
+    rule = change(rule, "	BY_TURN_INCLUDING_SPOIL(4, 800);", "	BY_TURN_INCLUDING_SPOIL(4, 800),\n	LEADER(5, 487);")
+    last = """			case BY_TURN_INCLUDING_SPOIL:
+			{
+				looter = getCheckedNextLooter(itemId, target);
+				break;
+			}
+"""
+    party = change(party, last, last + """			case LEADER:
+			{
+				looter = getLeader().getInventory().validateCapacityByItemId(itemId) ? getLeader() : null;
+				break;
+			}
+""")
+    share = "		// List to collect party members eligible to receive adena.\n"
+    party = change(party, share, """		if ((_distributionType == PartyDistributionType.LEADER) && (adena > 0))
+		{
+			getLeader().addAdena(ItemProcessType.LOOT, adena, player, true);
+			return;
+		}
+\t\t
+""" + share)
+    return actor, command, player, party, rule
 
 
 def build(folder, sources):
@@ -63,7 +152,7 @@ def build(folder, sources):
     return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*.class")}
 
 
-def install(paths=(SRC / ACTOR, SRC / COMMAND), transform=patch, *, additions=()):
+def install(paths=(SRC / ACTOR, SRC / COMMAND, SRC / PLAYER, SRC / PARTY, SRC / RULE), transform=patch, *, additions=()):
     """Compile and verify the original classes before replacing them.
 
     additions lists (new Java path under SRC, managed source text). Only those

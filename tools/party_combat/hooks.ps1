@@ -1,0 +1,57 @@
+# Optional module callbacks. An unmodified AutoUse rotation and skill handling remain valid
+# when the bot module is absent. Keep the same anchors on the Windows and Mac installers.
+param([Parameter(Mandatory=$true)][string]$GameSources)
+$ErrorActionPreference = "Stop"
+
+function Add-CombatHook([string]$File, [string]$Id, [string]$Anchor, [string]$Inserted) {
+    $path = Join-Path $GameSources $File
+    $body = [IO.File]::ReadAllText($path)
+    $newline = if ($body.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $insert = $Inserted.Replace("`r`n", "`n").TrimEnd().Replace("`n", $newline)
+    if ($body.Contains("AIBOTS-HOOK $Id")) {
+        if (!$body.Contains($insert)) { throw "[$Id] incompatible callback in $path" }
+        return
+    }
+    $matchesAt = [regex]::Matches($body, $Anchor)
+    if ($matchesAt.Count -ne 1) { throw "[$Id] expected one anchor in $path" }
+    $at = $matchesAt[0].Index + $matchesAt[0].Length
+    [IO.File]::WriteAllText($path, $body.Insert($at, $newline + $insert), [Text.UTF8Encoding]::new($false))
+}
+
+$skill = 'mechanics/skill/Skill.java'
+Add-CombatHook $skill 'H25a' 'public class Skill\r?\n\{' @'
+	public static volatile java.util.function.Consumer<BuffInfo> AIBOTS_EFFECT; // AIBOTS-HOOK H25a
+'@
+Add-CombatHook $skill 'H25b' 'effected\.getEffectList\(\)\.add\(info\);\r?\n\t\t\t\}' @'
+			final var feedback = AIBOTS_EFFECT; // AIBOTS-HOOK H25b
+			if ((feedback != null) && effector.isPlayer() && effected.isMonster() && isContinuous() && hasNegativeEffect())
+			{
+				feedback.accept(info);
+			}
+'@
+$use = 'taskmanagers/AutoUseTaskManager.java'
+Add-CombatHook $use 'H26a' 'public class AutoUseTaskManager\r?\n\{' @'
+	public static volatile java.util.function.BiFunction<Player, Skill, Skill> AIBOTS_SKILL; // AIBOTS-HOOK H26a
+'@
+Add-CombatHook $use 'H26b' 'player\.getAutoUseSettings\(\)\.incrementSkillOrder\(\);' @'
+						final var choose = AIBOTS_SKILL; // AIBOTS-HOOK H26b
+						if ((choose != null) && (pet == null) && target.isMonster())
+						{
+							skill = choose.apply(player, skill);
+							if (skill == null)
+							{
+								continue SKILLS;
+							}
+						}
+'@
+$creature = 'entity/actor/Creature.java'
+Add-CombatHook $creature 'H27a' 'public abstract class Creature extends WorldObject\r?\n\{' @'
+	public static volatile java.util.function.BiPredicate<Creature, Creature> AIBOTS_SPARE; // AIBOTS-HOOK H27a
+'@
+Add-CombatHook $creature 'H27b' '// Launch a simple attack against the additional target\.' @'
+					final var spare = AIBOTS_SPARE; // AIBOTS-HOOK H27b
+					if ((spare != null) && isPlayable() && obj.isMonster() && spare.test(this, obj))
+					{
+						continue;
+					}
+'@

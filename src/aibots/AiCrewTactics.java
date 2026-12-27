@@ -630,7 +630,7 @@ final class AiCrewTactics
 			buttons.add("squadt " + o.name());
 		}
 		sb.append(AiCrew.grid(buttons.toArray(new String[0])));
-		sb.append("<br1>Свої побажання скажи або напиши в чат: «тактика» і що змінити.<br1>").append(AiCrew.grid("Переписати", "squadt again", "Вовки", "squadw", "Профи", "squadp", "Меню", "menu"));
+		sb.append("<br1>Свої побажання скажи або напиши в чат: «тактика» і що змінити.<br1>").append(AiCrew.grid("Переписати", "squadt again", "Вовки", "squadw", "Профи", "squadp", "Квести", "squadq", "Меню", "menu"));
 		AiCrew.window(owner, "Тактика", sb.toString());
 	}
 }

@@ -4,6 +4,7 @@
  */
 package org.l2jmobius.gameserver.aibots;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -19,7 +20,6 @@ import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.zone.ZoneId;
 import org.l2jmobius.gameserver.geoengine.GeoEngine;
 import org.l2jmobius.gameserver.mechanics.skill.Skill;
-import org.l2jmobius.gameserver.mechanics.skill.targets.TargetType;
 import org.l2jmobius.gameserver.taskmanagers.AutoPlayTaskManager;
 import org.l2jmobius.gameserver.taskmanagers.AutoUseTaskManager;
 
@@ -40,6 +40,9 @@ final class AiCrewFight
 	/** A pulled monster this close to the captain is everybody's. */
 	private static final int CAMP_RANGE = 350;
 	private static final long PULL_MS = 45_000L;
+	/** Everyone his own: new monsters this close to the captain; below this share of HP a mate is helped by all who are free. */
+	private static final int OWN_RANGE = 1000;
+	private static final double TROUBLE = 0.35;
 	private static final long STUCK_MS = 25_000L;
 	private static final long UNSEEN_MS = 6_000L;
 	private static final long LEFT_MS = 120_000L;
@@ -105,7 +108,11 @@ final class AiCrewFight
 
 	private static Monster free(AiBot bot, Player owner, AiCrew.Team team, int range, int min, int max, java.util.function.Predicate<Monster> also)
 	{
-		final Player me = bot.getPlayer();
+		return free(bot.getPlayer(), owner, team, range, min, max, also);
+	}
+
+	private static Monster free(Player me, Player owner, AiCrew.Team team, int range, int min, int max, java.util.function.Predicate<Monster> also)
+	{
 		return World.getVisibleObjectsInRange(me, Monster.class, range, m -> !m.isAlikeDead() && !m.isRaid() && !m.isRaidMinion() && m.isTargetable() && (m.getLevel() >= min) && (m.getLevel() <= max) && (Math.abs(m.getZ() - me.getZ()) < 400) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(me) && (m.calculateDistance3D(owner) <= range) && ((team.anchor == null) || (!team.auto && (team.puller == null)) || (Math.hypot(m.getX() - team.anchor[0], m.getY() - team.anchor[1]) <= ROAM)) && AiBot.freeFor(m, me) && !ignored(team, m) && !slept(m) && also.test(m)) //
 			.stream().sorted(Comparator.comparingDouble(m -> m.calculateDistance3D(me))).limit(6).filter(m -> AiMove.reach(me.getX(), me.getY(), me.getZ(), m.getX(), m.getY(), m.getZ(), me.getInstanceId()) != null).findFirst().orElse(null);
 	}
@@ -132,6 +139,92 @@ final class AiCrewFight
 		team.outOfReach.put(m.getObjectId(), now + LEFT_MS);
 		team.hit = null;
 		return true;
+	}
+
+	// ---------------------------------------------------------------- everyone his own (owner request 25.12)
+
+	/** The own monster of a fighter of the crew, {@code null} - not in this order, or none left: he helps the others the usual way. */
+	static Monster own(AiBot bot, Player owner)
+	{
+		return (owner == null) || AiGroup.isSupport(bot.getPlayer()) || (bot.getGoals().getMode() != AiGoals.Mode.ASSIST) ? null : own(bot.getPlayer(), owner);
+	}
+
+	private static Monster own(Player me, Player owner)
+	{
+		final AiCrew.Team team = AiCrew.team(owner);
+		if (!team.spread || (AiCompanion.picker(owner.getName()) == null) || (team.retreatUntil > 0) || me.isDead() || (AiCrewTrip.engaged(team) != null) || holds(owner))
+		{
+			return null;
+		}
+		final Monster now = me.getTarget() instanceof Monster m ? m : null;
+		final Monster pick = pick(me, owner, team, now);
+		if ((pick == null) || (pick != now))
+		{
+			return pick;
+		}
+		final long time = System.currentTimeMillis();
+		final AiCrew.Held held = team.held.get(me.getObjectId());
+		if ((held == null) || (held.monster() != pick) || (pick.getCurrentHp() < held.hp()))
+		{
+			team.held.put(me.getObjectId(), new AiCrew.Held(pick, pick.getCurrentHp(), time));
+			return pick;
+		}
+		if ((time - held.since()) < (GeoEngine.getInstance().canSeeTarget(me, pick) ? STUCK_MS : UNSEEN_MS))
+		{
+			return pick;
+		}
+		team.outOfReach.put(pick.getObjectId(), time + LEFT_MS);
+		me.setTarget(null);
+		return null;
+	}
+
+	/** The one on him, the one on a mate in trouble, the one he fights, one nobody of us fights back, a new one near the captain. */
+	private static Monster pick(Player me, Player owner, AiCrew.Team team, Monster now)
+	{
+		final List<Player> mates = new ArrayList<>();
+		near(owner, me, mates);
+		final Set<Creature> taken = new java.util.HashSet<>();
+		for (Player p : mates)
+		{
+			// Two at one new monster: the one it fights keeps it, else the one with the lower id.
+			if ((p.getTarget() instanceof Monster m) && ((m != now) || AiBot.onMe(m, p) || (p.getObjectId() < me.getObjectId())))
+			{
+				taken.add(m);
+			}
+		}
+		final List<Monster> all = World.getVisibleObjectsInRange(me, Monster.class, FAR_TARGET, m -> !m.isAlikeDead() && !m.isRaid() && !m.isRaidMinion() && m.isTargetable() && m.isAutoAttackable(me) && !m.isInsideZone(ZoneId.PEACE) && !slept(m) && !ignored(team, m) && (m.calculateDistance3D(owner) <= FAR_TARGET));
+		final Comparator<Monster> nearest = Comparator.comparingDouble(m -> m.calculateDistance3D(me));
+		final Monster onMe = all.stream().filter(m -> AiBot.onMe(m, me)).min(Comparator.<Monster, Boolean> comparing(m -> m != now).thenComparing(nearest)).orElse(null);
+		if (onMe != null)
+		{
+			return onMe;
+		}
+		final Monster trouble = all.stream().filter(m -> (AiBot.victimOf(m) instanceof Player v) && ours(v, owner) && ((v.getCurrentHp() < (v.getMaxHp() * TROUBLE)) || (AiGroup.isSupport(v) && !taken.contains(m)))).min(nearest).orElse(null);
+		if (trouble != null)
+		{
+			return trouble;
+		}
+		final int leash = team.auto ? SEARCH : OWN_RANGE;
+		if ((now != null) && all.contains(now) && !taken.contains(now) && ((now.getCurrentHp() < now.getMaxHp()) || (now.calculateDistance3D(owner) <= (leash + 300))) && AiBot.freeFor(now, me))
+		{
+			return now;
+		}
+		final Monster loose = all.stream().filter(m -> ours(AiBot.victimOf(m), owner) && !taken.contains(m)).min(nearest).orElse(null);
+		if (loose != null)
+		{
+			return loose;
+		}
+		return AiCrew.tired(me, owner.getName()) || me.isSitting() ? null : free(me, owner, team, leash, owner.getLevel() - 12, AiCrewTactics.level(owner) + AiCompanionLevels.ABOVE, m -> !taken.contains(m) && (AiBot.victimOf(m) == null));
+	}
+
+	/** Who else of us takes monsters: the captain and the fighters of the crew (the healers and buffers only help). */
+	private static void near(Player owner, Player me, List<Player> out)
+	{
+		if ((owner != me) && !owner.isDead())
+		{
+			out.add(owner);
+		}
+		AiCrew.near(owner, FAR_TARGET).stream().map(AiBot::getPlayer).filter(p -> (p != me) && !AiGroup.isSupport(p)).forEach(out::add);
 	}
 
 	static boolean ignored(AiCrew.Team team, Creature m)
@@ -328,7 +421,7 @@ final class AiCrewFight
 	/** A sleep first, else a root. */
 	private static Skill control(Player p)
 	{
-		return p.getAllSkills().stream().filter(s -> s.isActive() && !s.isToggle() && AiTacticsOdds.control(s) && !AiTacticsOdds.harms(s) && (s.getTargetType() == TargetType.ONE)).min(Comparator.comparing(s -> !AiTacticsOdds.sleepKind(s))).orElse(null);
+		return p.getAllSkills().stream().filter(s -> AiBattleSkills.control(s) && !AiTacticsOdds.harms(s)).min(Comparator.comparing(s -> !AiTacticsOdds.sleepKind(s))).orElse(null);
 	}
 
 	private static void sleepTick(Player owner, AiCrew.Team team, long now)
@@ -353,11 +446,17 @@ final class AiCrewFight
 		{
 			return;
 		}
-		final Skill skill = control(bot.getPlayer());
-		if (skill != null)
+		if (m instanceof Monster monster)
 		{
 			bot.stand();
-			bot.getCombat().castBuff(bot.getPlayer(), m, skill);
+			if (!AiBattle.manual(bot.getPlayer(), monster, now))
+			{
+				// Another controller may have a better skill or more mana. The same monster has one shared budget.
+				for (AiBot other : AiCrew.near(owner, 1500))
+				{
+					if (other != bot && AiBattle.manual(other.getPlayer(), monster, now)) break;
+				}
+			}
 		}
 	}
 
@@ -370,6 +469,7 @@ final class AiCrewFight
 		{
 			auto(owner, false, null);
 		}
+		unmark(team);
 		AiCrewTrip.cancel(owner, null);
 		AiCompanion.setPack(owner.getName(), "");
 		team.retreatUntil = System.currentTimeMillis() + RETREAT_MS;
@@ -394,6 +494,17 @@ final class AiCrewFight
 		return DRIVEN.contains(player.getObjectId());
 	}
 
+	static void disconnected(Player owner)
+	{
+		AiCrew.Team team = AiCrew.teamOf(owner.getName());
+		if (team != null && (team.seen == null || team.seen == owner))
+		{
+			unmark(team);
+			team.auto = false;
+		}
+		if (team == null || team.seen == null || team.seen == owner) DRIVEN.remove(owner.getObjectId());
+	}
+
 	static void auto(Player owner, boolean on, String chief)
 	{
 		final AiCrew.Team team = AiCrew.team(owner);
@@ -410,7 +521,9 @@ final class AiCrewFight
 			AiCrew.note(owner, "Спершу треба ожити, тоді автобій.");
 			return;
 		}
+		final boolean spread = team.spread && (chief == null);
 		AiCrew.pack(owner, chief);
+		team.spread = spread;
 		team.anchor = null; // The tick puts it, outside of a town.
 		team.idleSince = 0;
 		team.deadSince = 0;
@@ -429,6 +542,7 @@ final class AiCrewFight
 	private static void drive(Player owner)
 	{
 		DRIVEN.add(owner.getObjectId());
+		AiBattle.join(owner, null);
 		final var play = owner.getAutoPlaySettings();
 		play.setNextTargetMode(1);
 		play.setPickup(true);
@@ -453,6 +567,7 @@ final class AiCrewFight
 	private static void release(Player owner)
 	{
 		DRIVEN.remove(owner.getObjectId());
+		AiBattle.leave(owner);
 		AutoPlayTaskManager.getInstance().stopAutoPlay(owner);
 		AutoUseTaskManager.getInstance().stopAutoUseTask(owner);
 		final var use = owner.getAutoUseSettings();
@@ -486,6 +601,11 @@ final class AiCrewFight
 		{
 			return boss;
 		}
+		final Monster shared = AiBattle.focus(owner);
+		if (shared != null)
+		{
+			return shared;
+		}
 		final Monster onMe = World.getNearestVisibleObjectInRange(owner, Monster.class, 900, m -> AiBot.onMe(m, owner) && !slept(m) && m.isAutoAttackable(owner));
 		if (onMe != null)
 		{
@@ -499,6 +619,11 @@ final class AiCrewFight
 		if (team.puller != null)
 		{
 			return (prey != null) && !prey.isAlikeDead() && (prey.calculateDistance3D(owner) <= CAMP_RANGE) ? prey : null;
+		}
+		final Monster mine = own(owner, owner);
+		if (mine != null)
+		{
+			return mine;
 		}
 		final Monster onUs = World.getNearestVisibleObjectInRange(owner, Monster.class, 900, m -> ours(AiBot.victimOf(m), owner) && !slept(m) && m.isAutoAttackable(owner));
 		if (onUs != null)

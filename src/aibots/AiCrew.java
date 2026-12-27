@@ -56,6 +56,8 @@ final class AiCrew
 	{
 		volatile Stance stance = Stance.NORMAL;
 		volatile boolean auto;
+		/** Everyone takes a monster of his own ({@link AiCrewFight#own}), else all hit the one of the picker. */
+		volatile boolean spread;
 		volatile int[] anchor;
 		volatile long deadSince;
 		/** The scrolls spent on the captain on autobattle since this time. */
@@ -79,6 +81,8 @@ final class AiCrew
 		volatile Creature hit;
 		volatile double hitHp;
 		volatile long hitAt;
+		/** The same for everyone on his own ({@link #spread}), by his object id. */
+		final Map<Integer, Held> held = new ConcurrentHashMap<>();
 		/** The crowd farm (AiCrewPack): since when the front man gathers, 0 - not now, -1 - all beat it. */
 		volatile long crowdAt;
 		volatile long packLookAt;
@@ -199,6 +203,10 @@ final class AiCrew
 		AiCrewLife.forgetAll();
 	}
 
+	record Held(Creature monster, double hp, long since)
+	{
+	}
+
 	static Team team(Player owner)
 	{
 		return TEAMS.computeIfAbsent(owner.getName().toLowerCase(Locale.ROOT), k -> new Team());
@@ -287,12 +295,17 @@ final class AiCrew
 			return true;
 		}
 		final AiCrewWords.Order order = AiCrewWords.parse(text);
-		if ((order == null) || (crew(sender).isEmpty() && (order.cmd() != AiCrewWords.Cmd.SQUAD) && (order.cmd() != AiCrewWords.Cmd.MENU) && (order.cmd() != AiCrewWords.Cmd.WOLF_OFF) && (order.cmd() != AiCrewWords.Cmd.PROF_OFF)))
+		if ((order == null) || (crew(sender).isEmpty() && (order.cmd() != AiCrewWords.Cmd.SQUAD) && (order.cmd() != AiCrewWords.Cmd.MENU) && (order.cmd() != AiCrewWords.Cmd.WOLF_OFF) && (order.cmd() != AiCrewWords.Cmd.PROF_OFF) && (order.cmd() != AiCrewWords.Cmd.QUEST_OFF)))
 		{
 			return false;
 		}
 		final String who = (order.who() == null) && (type == ChatType.WHISPER) ? target.getName() : order.who();
 		AiBotManager.getInstance().crewHeard(sender, text);
+		if ((order.cmd() == AiCrewWords.Cmd.QUEST) && (order.number() == 0) && AiCrewWords.titled(text))
+		{
+			AiCrewQuest.named(sender, who, order.what(), text);
+			return true;
+		}
 		return run(sender, new AiCrewWords.Order(order.cmd(), who, order.number(), order.what()));
 	}
 
@@ -345,6 +358,7 @@ final class AiCrew
 				pack(owner, who);
 				say(owner, who, "капитан назначил тебя ведущим пачки: ты выбираешь цели, остальные бьют по твоему ассисту. Подтверди", "Веду. Бейте мою цель.");
 			}
+			case SPREAD -> spread(owner);
 			case PULL -> AiCrewFight.pull(owner, who);
 			case PULL_OFF ->
 			{
@@ -397,6 +411,15 @@ final class AiCrew
 			case WOLF_OFF -> AiCrewWolf.cancel(owner, who);
 			case PROF -> AiCrewProf.order(owner, order.what());
 			case PROF_OFF -> AiCrewProf.cancel(owner, order.what());
+			case QUEST -> AiCrewQuest.order(owner, who, order.number(), order.what());
+			case QUEST_OFF ->
+			{
+				if (AiCrewLife.book(owner.getName()).quests.isEmpty())
+				{
+					return false; // Nobody is out: it is talk.
+				}
+				AiCrewQuest.cancel(owner, order.what() != null ? order.what() : who);
+			}
 			case TACTIC -> AiCrewTactics.wish(owner, order.what());
 		}
 		return true;
@@ -406,8 +429,17 @@ final class AiCrew
 	static void pack(Player owner, String chief)
 	{
 		gather(owner);
+		team(owner).spread = false;
 		final String now = AiCompanion.picker(owner.getName());
 		AiCompanion.setPack(owner.getName(), chief != null ? chief : now != null ? now : AiCrewPack.lead(owner.getName()));
+	}
+
+	/** Everyone takes a monster of his own near the captain; who is left without one helps the others. */
+	static void spread(Player owner)
+	{
+		pack(owner, null);
+		team(owner).spread = true;
+		say(owner, null, "капитан велел рассыпаться: каждый берёт своего моба рядом с ним, а у кого своего нет - помогает другим. Подтверди", "Кожен бере свого!");
 	}
 
 	/** Everybody alive in one party with him, on their feet and with him. */
@@ -419,23 +451,25 @@ final class AiCrew
 			AiCrewLife.campOver(owner, false);
 		}
 		team.retreatUntil = 0;
-		for (AiBot bot : crew(owner))
+		crew(owner).forEach(bot -> gather(owner, bot));
+	}
+
+	static void gather(Player owner, AiBot bot)
+	{
+		final Player p = bot.getPlayer();
+		if (p.isDead())
 		{
-			final Player p = bot.getPlayer();
-			if (p.isDead())
-			{
-				continue;
-			}
-			if (!p.isInParty() && ((owner.getParty() == null) || owner.getParty().isLeader(owner)))
-			{
-				AiSocial.acceptPartyInvite(p, owner);
-			}
-			if ((bot.getGoals().getMode() != AiGoals.Mode.ASSIST) || !owner.getName().equalsIgnoreCase(bot.getGoals().getModePlayer()))
-			{
-				AiCompanion.onCommand(bot);
-				bot.getGoals().setPlan(List.of(new AiGoals.Step(AiGoals.Action.ASSIST, owner.getName())));
-				bot.getGoals().setMode(AiGoals.Mode.ASSIST, owner.getName());
-			}
+			return;
+		}
+		if (!p.isInParty() && ((owner.getParty() == null) || owner.getParty().isLeader(owner)))
+		{
+			AiSocial.acceptPartyInvite(p, owner);
+		}
+		if ((bot.getGoals().getMode() != AiGoals.Mode.ASSIST) || !owner.getName().equalsIgnoreCase(bot.getGoals().getModePlayer()))
+		{
+			AiCompanion.onCommand(bot);
+			bot.getGoals().setPlan(List.of(new AiGoals.Step(AiGoals.Action.ASSIST, owner.getName())));
+			bot.getGoals().setMode(AiGoals.Mode.ASSIST, owner.getName());
 		}
 	}
 
@@ -500,10 +534,11 @@ final class AiCrew
 				{
 					final Team alone = team(p);
 					final AiCrewLife.Book book = AiCrewLife.book(p.getName());
-					if (!book.profs.isEmpty() || !book.wolves.isEmpty())
+					if (!book.profs.isEmpty() || !book.wolves.isEmpty() || !book.quests.isEmpty())
 					{
 						AiCrewWolf.tick(p, now); // Everybody is out on an errand: they still come back.
 						AiCrewProf.errands(p);
+						AiCrewQuest.tick(p, now);
 						continue;
 					}
 					if (alone.offered != p)
@@ -614,6 +649,7 @@ final class AiCrew
 			case "assist" ->
 			{
 				gather(owner);
+				team.spread = false;
 				AiCompanion.setPack(owner.getName(), "");
 				say(owner, null, "капитан велел бить только его цель", "Б'ємо твою ціль.");
 			}
@@ -670,6 +706,7 @@ final class AiCrew
 			case "squadt" -> AiCrewTactics.click(owner, team, a);
 			case "squadw" -> AiCrewWolf.click(owner, a);
 			case "squadp" -> AiCrewProf.click(owner, a);
+			case "squadq" -> AiCrewQuest.click(owner, a);
 			case "squads" -> AiCrewPack.window(owner, Integer.parseInt(a[1]));
 			case "recruit" -> AiCompanion.recruit(owner);
 			case "dismiss" -> AiCompanion.dismiss(owner);
@@ -755,7 +792,7 @@ final class AiCrew
 		}
 		sb.append(grid(chiefs.toArray(new String[0])));
 		sb.append(head("Бій"));
-		sb.append(grid("Качаємось", "pack", "Мій асист", "assist", team.puller == null ? "Тягни" : "Не тягни", "pull", "Приспи", "sleep", "Відступ", "retreat", "За мною", "follow", "Обережно", "stance CAREFUL", "Звичайно", "stance NORMAL", "Жорстко", "stance HARD"));
+		sb.append(grid("Качаємось", "pack", "Врозсип", "spread", "Мій асист", "assist", team.puller == null ? "Тягни" : "Не тягни", "pull", "Приспи", "sleep", "Відступ", "retreat", "За мною", "follow", "Обережно", "stance CAREFUL", "Звичайно", "stance NORMAL", "Жорстко", "stance HARD"));
 		sb.append(head("Пригоди"));
 		sb.append(grid("Куди підемо", "places", "На боса", "boss", "Ціль вечора", "goal menu", "Суперники", "fight", "Привал", "camp", "Хто набив", "score", "Парі", "bet menu", "Збір", "gather", "Чекайте", "stay"));
 		window(owner, "Бригада", sb.toString());

@@ -181,6 +181,7 @@ final class AiCombat
 		final Consumer<OnCreatureDamageReceived> onDamage = this::onDamage;
 		_listener = new ConsumerEventListener(player, EventType.ON_CREATURE_DAMAGE_RECEIVED, onDamage, this);
 		player.addListener(_listener);
+		AiBattle.join(player, _bot);
 		_nextPkCheck = System.currentTimeMillis() + PK_CHECK_MS + Rnd.get(60_000);
 		_supportTask = ThreadPool.scheduleAtFixedRate(this::support, SUPPORT_MS + Rnd.get(500), SUPPORT_MS);
 	}
@@ -193,6 +194,7 @@ final class AiCombat
 			_supportTask.cancel(false);
 			_supportTask = null;
 		}
+		AiBattle.leave(player);
 		endFight("stopped", false);
 		if ((player != null) && (_listener != null))
 		{
@@ -1572,7 +1574,7 @@ final class AiCombat
 		_partyBuffBlocked.values().removeIf(until -> until < now);
 		final boolean hasHeal = bestSkill(me, true, s -> s.hasEffectType(EffectType.HEAL)) != null;
 		final AiBuffs.Cast c = AiBuffs.nextPartyBuff(me, hasHeal, _partyBuffBlocked.keySet(), siege ? siegeAllies(me) : List.of());
-		if (c == null)
+		if (c == null || (!siege && !AiBattle.claimBuff(me, c, now)))
 		{
 			return false;
 		}
@@ -2058,7 +2060,7 @@ final class AiCombat
 			{
 				return;
 			}
-			if (peel(me))
+			if (!AiBattle.coordinated(me) && peel(me))
 			{
 				return;
 			}
@@ -2066,6 +2068,10 @@ final class AiCombat
 			if (me.isInParty() && recharge(me, me.getParty().getMembers(), false))
 			{
 				return;
+			}
+			if (AiBattle.coordinated(me))
+			{
+				return; // Save MP and casting time for triage, control and Recharge. Rebuff between pulls.
 			}
 			if (partyBuff(me))
 			{
@@ -2108,6 +2114,7 @@ final class AiCombat
 			worst = AiTacticsSupport.priorityAlly(me, allies(me, Math.max(600, heal.getCastRange() + 200)));
 			if (worst != null)
 			{
+				if (AiBattle.healing(me, worst)) return true;
 				final Skill planned = AiTacticsPlan.heal(me, worst, worst.getCurrentHpPercent() < 50);
 				if (planned != null)
 				{
@@ -2117,6 +2124,7 @@ final class AiCombat
 		}
 		if ((worst == null) && (_enemy == null) && selfHealDue(me))
 		{
+			if (AiBattle.healing(me, me)) return true;
 			// Self: Self Heal (SELF), Heal / Battle Heal (ONE) - the class's fast one first (Core 19.11c), no party heal for one.
 			final Skill planned = AiTacticsPlan.heal(me, me, false);
 			final Skill self = planned != null ? planned : bestSkill(me, true, s -> s.hasEffectType(EffectType.HEAL) && selfTargetable(s) && (s.getTargetType() != TargetType.PARTY));

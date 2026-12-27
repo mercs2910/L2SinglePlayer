@@ -1934,6 +1934,16 @@ public class AiBot
 		{
 			return null;
 		}
+		final Monster own = AiCrewFight.own(this, AiCrew.captain(this)); // Owner request 25.12: everyone his own.
+		if (own != null)
+		{
+			return own;
+		}
+		final Monster focus = AiBattle.focus(player);
+		if (focus != null)
+		{
+			return focus;
+		}
 		// Phase 2b (user): a mob on a healer / mage of the party first - fighters pull it off (mages and supports do not).
 		if (!AiGroup.isSupport(player) && !AiGroup.isMystic(player))
 		{
@@ -2004,6 +2014,10 @@ public class AiBot
 	{
 		final Player player = _player;
 		if ((player == null) || (target == null))
+		{
+			return;
+		}
+		if ((target instanceof Monster m) && AiBattle.blocked(player, m))
 		{
 			return;
 		}

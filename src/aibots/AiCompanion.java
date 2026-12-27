@@ -264,14 +264,20 @@ public final class AiCompanion
 	static boolean serving(AiBot bot)
 	{
 		final AiCompanionState.Entry e = bot == null ? null : AiCompanionState.entry(bot.getName());
-		return (e != null) && e.serving();
+		return (e != null) && e.serving() && !errand(e, bot.getName());
 	}
 
 	/** By a player's name: only a bot of the module (a live player's character of the name is not a companion). */
 	static boolean serving(String name)
 	{
 		final AiCompanionState.Entry e = AiCompanionState.entry(name);
-		return (e != null) && e.serving() && (AiBotManager.getInstance().getBot(name) != null);
+		return (e != null) && e.serving() && !errand(e, name) && (AiBotManager.getInstance().getBot(name) != null);
+	}
+
+	/** Free, she still counts as serving nobody and stands in the square - but not when the captain has sent her on an errand. */
+	private static boolean errand(AiCompanionState.Entry e, String name)
+	{
+		return ((e.owner() == null) || e.owner().isEmpty()) && AiCrewLife.out(name);
 	}
 
 	/** {@value #NAME} on service: the only companion with the free level and professions (ADR-0037, 11.2). */
@@ -575,6 +581,13 @@ public final class AiCompanion
 		return null;
 	}
 
+	/** The phrase without a name is for the bot he holds in target, as any other line; with no bot in target - for the first companion. */
+	private static AiBot aimed(Player sender)
+	{
+		final AiBot bot = sender.getTarget() instanceof Player p ? AiBotManager.getInstance().getBot(p.getName()) : null;
+		return bot != null ? bot : bot();
+	}
+
 	// ---------------------------------------------------------------- hooks (all neutral when the bot serves nobody)
 
 	/**
@@ -606,7 +619,7 @@ public final class AiCompanion
 			}
 			case SERVE:
 			{
-				return serve(sender, type, whisperTarget, target != null ? target : type == ChatType.WHISPER ? null : bot(), text);
+				return serve(sender, type, whisperTarget, target != null ? target : type == ChatType.WHISPER ? null : aimed(sender), text);
 			}
 			case RELEASE:
 			case PLAIN_RELEASE:

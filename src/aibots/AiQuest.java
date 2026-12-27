@@ -126,7 +126,7 @@ final class AiQuest
 	private final java.util.Map<Integer, Integer> _notSpawned = new java.util.concurrent.ConcurrentHashMap<>();
 	private static final Pattern LINK = Pattern.compile("<a\\s+action=\"bypass\\s+(?:-h\\s+)?Script\\s+(\\S+)\\s+([^\"]+)\"[^>]*>(.*?)</a>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 	// Core 16.11d: + "stop collecting" (Q619 31538-10 ends the quest and drops the relics).
-	private static final Pattern DECLINE = Pattern.compile("(?i)decline|refuse|no thanks|\\bquit|give up|abandon|not interested|reject|cancel|stop the quest|end the quest|stop collecting|want to stop");
+	private static final Pattern DECLINE = Pattern.compile("(?i)decline|refuse|no thanks|\\bquit|give up|abandon|not interested|reject|cancel|stop the quest|end the quest|stop collecting|want to stop|end (?:the|our) contract|out of the contract|wish to stop|stop hunting|stop the current mission|(?:wish|like) to leave the|leave the (?:hunters|coin collectors) guild|done with this|take a break|can't help you|had enough|must be going|can't tarry|don't want to play|^\\W*stop(?: it)?\\W*$");
 
 	private final AiBot _bot;
 	private volatile AiQuestPlan.Plan _active; // ADR-0059: volatile - the GM's force / status read it from another thread.
@@ -171,6 +171,7 @@ final class AiQuest
 	private volatile boolean _forcedStrict;
 	/** A strict forced quest was done / dropped / refused: the bot takes no other quest until {@link #unforce()}. */
 	private volatile boolean _forcedOver;
+	private volatile boolean _forcedDone;
 	/** The GM's reason to drop the quest at hand, applied by the next tick; {@code null} = none. */
 	private volatile String _gmDrop;
 	/** The reason code of the problem the rescue ladder holds (its give-up drops the quest with it). */
@@ -1449,7 +1450,7 @@ final class AiQuest
 	 * State.CREATED branch only reads, kb_quest_plan.py); the CREATED state the call makes is removed again (it is not in the database).
 	 * @return {@code TRUE} / {@code FALSE}, or {@code null} if it cannot be asked (no probe, no script, no spawned NPC, quest started)
 	 */
-	private Boolean offered(AiQuestPlan.Plan plan, Player player)
+	Boolean offered(AiQuestPlan.Plan plan, Player player)
 	{
 		if (!plan.probe())
 		{
@@ -1594,6 +1595,22 @@ final class AiQuest
 			return quest.getHtm(player, res);
 		}
 		return res.startsWith("<html") ? res : null;
+	}
+
+	/** AiCrewQuest: the links of the quest on this page, without those that give it up. */
+	static Set<String> links(Quest quest, Player player, String res)
+	{
+		final Set<String> out = new LinkedHashSet<>();
+		final String html = html(quest, player, res);
+		final Matcher m = LINK.matcher(html == null ? "" : html);
+		while (m.find())
+		{
+			if (m.group(1).equals(quest.getName()) && !DECLINE.matcher(m.group(3).replaceAll("<[^>]*>", "")).find())
+			{
+				out.add(m.group(2).trim());
+			}
+		}
+		return out;
 	}
 
 	/** Core 14.11: a reward link of a resource quest. */
@@ -2088,7 +2105,7 @@ final class AiQuest
 	}
 
 	/** The level 6 shot quest of the bot's own starting village (Q257 has no race check in its script, but stands on Talking Island). */
-	private static int raceShotQuest(Player player)
+	static int raceShotQuest(Player player)
 	{
 		return switch (player.getRace())
 		{
@@ -2168,6 +2185,7 @@ final class AiQuest
 		}
 		_bot.event("quest", "сдал квест «" + plan.name() + "»");
 		journal(plan, AiQuestLog.Ev.DONE, _cond, "", "done in " + ((System.currentTimeMillis() - _activeSince) / 60_000) + " min");
+		_forcedDone = _forced == plan.id();
 		forcedEnded(plan);
 		_bot.getRescue().questEnded(plan.id());
 		if (plan.repeatable())
@@ -2505,6 +2523,7 @@ final class AiQuest
 		}
 		_banned.remove(questId);
 		_forcedOver = false;
+		_forcedDone = false;
 		_forcedStrict = strict;
 		_forced = questId; // Last: the tick reads _forced first.
 		_nextChoose = 0;
@@ -2526,6 +2545,12 @@ final class AiQuest
 	boolean forcedOver()
 	{
 		return _forcedOver;
+	}
+
+	/** The forced quest that is over was done, not given up. */
+	boolean forcedDone()
+	{
+		return _forcedDone;
 	}
 
 	/** The quest is no longer forced: the quest at hand goes on as a usual one, the bot chooses its quests again. */

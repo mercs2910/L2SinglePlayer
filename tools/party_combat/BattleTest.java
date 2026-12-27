@@ -1,0 +1,250 @@
+package org.l2jmobius.gameserver.aibots;
+
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import com.sun.net.httpserver.HttpServer;
+import org.l2jmobius.gameserver.aibots.AiBattleJev.State;
+import org.l2jmobius.gameserver.aibots.AiBattleRules.Tactic;
+
+/** Only run from a disposable working directory. All network tests are loopback only. */
+public final class BattleTest
+{
+	private static int checks;
+	private static final long NOW = System.currentTimeMillis();
+	private static final String RESPONSE = """
+		{"model":"typesafe/jev-1.16-20261216","answers":{"tactic":{"type":"choice","choice":"INTERCEPT",
+		"confidence":0.87,"probabilities":{"INTERCEPT":0.92}}},"usage":{"input_tokens":487,"output_tokens":66,"cost":1.0227e-5}}
+		""";
+	private static final State PULL = new State(9, 5, 4, 2, 70, 70, 3, 3, true, 3, 0, 0, false, 3);
+	private static final State SECOND = new State(9, 3, 2, 2, 70, 70, 3, 3, true, 3, 0, 0, false, 3);
+
+	private static void check(boolean pass, String message)
+	{
+		checks++;
+		if (!pass) throw new AssertionError(message);
+	}
+
+	private static void policy()
+	{
+		check(AiBattleRules.budget(0, true, false, 1) == 0, "immunity");
+		check(AiBattleRules.budget(7.9, true, false, 1) == 0, "weak control");
+		check(AiBattleRules.budget(14, true, false, 1) == 1, "one attempt");
+		check(AiBattleRules.budget(14, false, false, 1) == 0, "unnecessary attempt");
+		check(AiBattleRules.budget(35, true, false, .13) == 0, "heal reserve");
+		check(AiBattleRules.budget(45, true, true, 1) == 1, "conserve");
+		check(AiBattleRules.budget(95, true, false, 1) == 2, "party ceiling");
+		check(!AiBattleRules.retryControl(25, true, true), "avoid repeating the same low-odds skill");
+		check(!AiBattleRules.retryControl(25, false, false), "save second cast when safe");
+		check(AiBattleRules.retryControl(25, false, true), "alternate controller can still rescue");
+		check(AiBattleRules.retryControl(60, true, false), "strong retry");
+		check(AiBattleRules.healPriority(57, 4) < AiBattleRules.healPriority(53, 0), "many attacking one");
+		check(AiBattleRules.healPriority(23, 0) < AiBattleRules.healPriority(36, 4), "critical ally first");
+		check(!AiBattleRules.safeCast(25, 1200, 3600, 90), "no long sleep while surrounded");
+		check(AiBattleRules.safeCast(25, 5000, 3600, 90), "time to sleep");
+		check(AiBattleRules.safeCast(25, 1300, 700, 75), "quick cast");
+		check(AiBattleRules.arrival(520, 120, 100) == 4000, "arrival");
+		check(AiBattleRules.worthwhile(false, true, true, false, false, 3400, 900, 6000, false), "root before contact");
+		check(!AiBattleRules.worthwhile(false, true, false, false, false, 400, 1100, 6000, false), "late root");
+		check(!AiBattleRules.worthwhile(false, true, false, true, false, 3000, 1100, 6000, false), "ranged root");
+		check(!AiBattleRules.worthwhile(true, false, true, false, false, 400, 200, 6000, false), "sleep focus");
+		check(!AiBattleRules.worthwhile(true, false, false, false, true, 400, 200, 6000, false), "sleep through dot");
+		check(AiBattleRules.worthwhile(true, false, false, true, false, 0, 1500, 6000, false), "sleep ranged");
+		check(!AiBattleRules.worthwhile(false, true, true, false, false, 2000, 700, 500, false), "target dying");
+		check(AiBattleRules.damageScore(1500, 0, 20, 100, 400, false) == 0, "lethal shot underway");
+		check(AiBattleRules.damageScore(1000, 50, 10, 60, 500, true) >
+			AiBattleRules.damageScore(5000, 50, 52, 60, 500, true), "no waste on low HP");
+		check(AiBattleRules.damageScore(1500, 400, 110, 100, 400, false) == 0, "not enough MP");
+		check(AiBattleRules.local(5, 3, 90, 85, 3, false) == Tactic.KITE, "ranged under pressure");
+		check(AiBattleRules.local(5, 2, 25, 85, 2, false) == Tactic.PROTECT, "urgent heal");
+		check(AiBattleRules.local(2, 1, 75, 20, 2, false) == Tactic.CONSERVE, "limited MP");
+	}
+
+	private static void reservations() throws Exception
+	{
+		var slot = new AiBattleLedger.Slot();
+		var ready = new CountDownLatch(2);
+		var start = new CountDownLatch(1);
+		var won = new AtomicInteger();
+		var jobs = List.of(1, 2).stream().map(caster -> Thread.ofPlatform().start(() -> {
+			ready.countDown();
+			try { start.await(); } catch (InterruptedException e) { throw new AssertionError(e); }
+			if (slot.book(new AiBattleLedger.Pending(caster, caster + 100, NOW + 1500, true, null), NOW, 2)) won.incrementAndGet();
+		})).toList();
+		check(ready.await(2, TimeUnit.SECONDS), "parallel casters ready");
+		start.countDown();
+		for (Thread t : jobs) t.join();
+		check(won.get() == 1, "double cast");
+		var first = slot.pending;
+		check(slot.finish(9, first.skill(), true, NOW) == null, "wrong caster");
+		slot.cancel(first, NOW);
+		check(slot.misses == 0 && slot.available(NOW + 300, 2), "interrupted is not resisted");
+		check(slot.book(first, NOW + 301, 2), "new attempt");
+		check(slot.finish(first.caster(), first.skill(), false, NOW + 800) == first, "resolve once");
+		check(slot.finish(first.caster(), first.skill(), false, NOW + 810) == null, "duplicate callback");
+		check(!slot.available(NOW + 1000, 2) && slot.available(NOW + 1551, 2), "delay retry");
+		var retry = new AiBattleLedger.Pending(9, 1201, NOW + 5200, false, null);
+		check(slot.book(retry, NOW + 1600, 2), "different ally retries");
+		slot.finish(9, 1201, false, NOW + 2000);
+		check(slot.misses == 2 && !slot.available(NOW + 60000, 2), "all controllers stop");
+		var expired = new AiBattleLedger.Slot();
+		expired.book(first, NOW, 2);
+		check(expired.finish(first.caster(), first.skill(), false, NOW + 2600) == null, "late resist");
+		check(expired.book(retry, NOW + 2601, 2), "expired cast released");
+		expired.cancel(first, NOW + 2650);
+		check(expired.finish(9, 1201, true, NOW + 2700) == retry && expired.misses == 0, "stale cancel");
+	}
+
+	private static void memory() throws Exception
+	{
+		var file = Path.of("data/aibots/battle-v1.tsv");
+		Files.createDirectories(file.getParent());
+		var a = new AiBattleMemory.Key(1, 20811, 1201, 15, 58, 20, 55, 2, 6);
+		for (int n = 0; n < 5; n++) AiBattleMemory.resolved(a, false, NOW - 200 + n);
+		check(AiBattleMemory.chance(a, 25, NOW) == 0, "cooldown after poor performance");
+		for (var key : List.of(new AiBattleMemory.Key(2, 20811, 1201, 15, 58, 20, 55, 2, 6),
+			new AiBattleMemory.Key(1, 20810, 1201, 15, 58, 20, 55, 2, 6),
+			new AiBattleMemory.Key(1, 20811, 1201, 16, 58, 20, 55, 2, 6),
+			new AiBattleMemory.Key(1, 20811, 1201, 15, 58, 21, 55, 2, 6),
+			new AiBattleMemory.Key(1, 20811, 1201, 15, 58, 20, 55, 6, 6)))
+			check(AiBattleMemory.chance(key, 25, NOW) == 25, "separate character/species/rank/gear/buff");
+		AiBattleMemory.flush();
+		var backup = Files.readString(file);
+		AiBattleMemory.reset();
+		check(AiBattleMemory.chance(a, 25, NOW) == 25, "wipe");
+		Files.writeString(file, "damaged\n" + backup + "torn\trow\n");
+		AiBattleMemory.load(file);
+		check(AiBattleMemory.chance(a, 25, NOW) == 0, "reload evidence selectively");
+		check(AiBattleMemory.chance(a, 25, NOW + 60_000) > 0 && AiBattleMemory.chance(a, 25, NOW + 60_000) < 25, "try again later");
+		check(AiBattleMemory.chance(a, 25, NOW + 22L * 86400_000) == 25, "history expires");
+		AiBattleMemory.resolved(a, true, NOW);
+		check(AiBattleMemory.chance(a, 25, NOW) > 0 && AiBattleMemory.chance(a, 0, NOW) == 0, "learn success, respect immunity");
+	}
+
+	private static void budget() throws Exception
+	{
+		Path file = Path.of("budget/usage.txt");
+		var budget = new AiBattleBudget(file);
+		var today = LocalDate.of(2026, 12, 27);
+		var booking = budget.reserve(today);
+		check(Files.readString(file).strip().endsWith(" 1000"), "reserve before POST");
+		budget.settle(booking, .000010227);
+		check(Files.readString(file).strip().endsWith(" 11"), "round up to whole microdollars");
+		check(budget.reserve(today) != null, "lost reply");
+		check(Files.readString(file).strip().endsWith(" 1011"), "timeout charge");
+		Files.writeString(file, today + " 999000\n");
+		check(budget.reserve(today) != null, "exact last allowance");
+		var restart = new AiBattleBudget(file);
+		check(restart.reserve(today) == null && restart.reserve(today.minusDays(1)) == null, "one dollar including restarts");
+		var tomorrow = restart.reserve(today.plusDays(1));
+		check(tomorrow != null, "UTC daily reset");
+		restart.settle(booking, 0);
+		check(Files.readString(file).strip().endsWith(" 1000"), "no stale day refund");
+		restart.settle(tomorrow, .008);
+		check(new AiBattleBudget(file).reserve(today.plusDays(1)) == null, "unexpected price disables advisor");
+		Files.writeString(file, "oops");
+		try { new AiBattleBudget(file).reserve(today); throw new AssertionError("invalid budget accepted"); }
+		catch (java.io.IOException expected) { checks++; }
+	}
+
+	private static void advisor() throws Exception
+	{
+		check(AiBattleJev.parse(RESPONSE).tactic() == Tactic.INTERCEPT, "versioned production model");
+		for (String text : List.of("{}", "bad", RESPONSE.replace("INTERCEPT", "DELETE"), RESPONSE.replace("1.16", "1.6"),
+			RESPONSE.replace("0.87", "1.23"), RESPONSE.replace("cost", "missing"), RESPONSE.replace("1.0227e-5", "-1")))
+			check(AiBattleJev.parse(text) == null, "refuse malformed response");
+		check(!AiBattleStrategy.applicable(PULL, SECOND), "stale situation");
+		check(AiBattleStrategy.safe(Tactic.CONSERVE, PULL, Tactic.PROTECT) == Tactic.PROTECT, "unsafe advice");
+		try { new AiBattleJev("test", URI.create("https://invalid.invalid/decisions"), 99); throw new AssertionError("bad host"); }
+		catch (IllegalArgumentException expected) { checks++; }
+
+		var requests = new AtomicInteger();
+		var sent = new AtomicReference<>("");
+		var response = new AtomicReference<>(RESPONSE);
+		var status = new AtomicInteger(200);
+		var delay = new AtomicInteger(120);
+		var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/decisions", exchange -> {
+			try (exchange)
+			{
+				requests.incrementAndGet();
+				sent.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+				byte[] bytes = response.get().getBytes(StandardCharsets.UTF_8);
+				try { Thread.sleep(delay.get()); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+				exchange.sendResponseHeaders(status.get(), bytes.length);
+				exchange.getResponseBody().write(bytes);
+			}
+		});
+		server.start();
+		try
+		{
+			var endpoint = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/decisions");
+			var empty = new AiBattleJev("", endpoint, 100);
+			check(!empty.ask(PULL, NOW), "no key stays offline");
+			var ledger = Path.of(".config", "echoes-of-aden", "jev-spend.txt");
+			Files.createDirectories(ledger.getParent());
+			var today = LocalDate.now(java.time.ZoneOffset.UTC);
+			Files.writeString(ledger, today + " 1000000\n");
+			var model = new AiBattleJev("demo-credential", endpoint, 1);
+			try { model.query(PULL); throw new AssertionError("paid call after daily limit"); }
+			catch (java.io.IOException expected) { check(requests.get() == 0, "daily budget stops the POST"); }
+			Files.writeString(ledger, today + " 0\n");
+			var strategy = new AiBattleStrategy();
+			long start = System.currentTimeMillis();
+			check(strategy.tactic(model, PULL, Tactic.PROTECT, start) == Tactic.PROTECT, "never await the network");
+			check(!model.ask(PULL, start), "coalesced");
+			long end = start + 2300;
+			while (System.currentTimeMillis() < end && model.lookup(PULL, System.currentTimeMillis()) == null) Thread.sleep(10);
+			long now = System.currentTimeMillis();
+			check(requests.get() == 1 && strategy.tactic(model, PULL, Tactic.PROTECT, now) == Tactic.INTERCEPT, "adopt current tactic");
+			check(strategy.tactic(model, SECOND, Tactic.PROTECT, now) == Tactic.PROTECT, "discard stale tactic");
+			check(model.lookup(PULL, now + 50_000) == null && model.lookup(SECOND, now) == null, "cache match and expiry");
+			check(!model.ask(SECOND, now + 5000), "hour cap shared");
+			check(Files.readString(ledger).strip().endsWith(" 11"), "settle actual response amount");
+			var doc = AiData.parseJson(sent.get());
+			check(AiData.getString(doc, "state", "").equals(PULL.text()) && !sent.get().contains("demo-credential"), "numeric payload");
+			model.reset();
+			check(model.lookup(PULL, now) == null, "server reset invalidates advice");
+
+			response.set(RESPONSE.replace("0.87", "0.22"));
+			var unsure = new AiBattleJev("test", endpoint, 5);
+			check(unsure.ask(PULL, System.currentTimeMillis()), "low confidence test");
+			Thread.sleep(350);
+			check(requests.get() == 2 && unsure.lookup(PULL, System.currentTimeMillis()) == null, "low confidence stays local");
+			response.set(RESPONSE);
+			status.set(503);
+			var offline = new AiBattleJev("test", endpoint, 5);
+			check(offline.ask(PULL, System.currentTimeMillis()), "offline test");
+			Thread.sleep(350);
+			check(requests.get() == 3 && !offline.ask(PULL, System.currentTimeMillis() + 4000), "back off after 503");
+			status.set(200);
+			delay.set(3000);
+			var timeout = new AiBattleJev("test", endpoint, 5);
+			check(timeout.ask(PULL, System.currentTimeMillis()), "start delayed request");
+			Thread.sleep(2900);
+			now = System.currentTimeMillis();
+			check(requests.get() == 4 && timeout.lookup(PULL, now) == null && !timeout.ask(SECOND, now + 1500), "timeout backoff");
+		}
+		finally { server.stop(0); }
+	}
+
+	public static void main(String[] args) throws Exception
+	{
+		if (!Files.isRegularFile(Path.of(".test-only")) || !Files.isSameFile(Path.of("."), Path.of(System.getProperty("user.home")))) throw new IllegalStateException("Use check.py");
+		policy();
+		reservations();
+		memory();
+		budget();
+		advisor();
+		System.out.println("Party combat checks passed: " + checks);
+	}
+}

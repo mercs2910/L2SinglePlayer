@@ -880,7 +880,7 @@ final class AiReflex
 		}
 		final PlayerClass current = player.getPlayerClass();
 		final int tier = current.level();
-		if (AiCompanion.gifted(_bot) || AiCrewProf.errand(_bot))
+		if (AiCompanion.crew(_bot.getName()))
 		{
 			return; // Local 24.12: the crew pays together in a town (AiCrewProf) or earns it by the class quests.
 		}
@@ -1042,7 +1042,7 @@ final class AiReflex
 				}
 				dbg("LEVEL", "level check: Lv " + level + " " + current + " (tier " + tier + "), next profession " + (fee < 0 ? "none by NPC" : "at Lv " + AiBrain.professionLevel(tier) + " for " + fee + " adena") + ", due " + due + ", adena " + player.getAdena());
 			}
-			if (AiCompanion.gifted(_bot))
+			if (AiCompanion.crew(_bot.getName()))
 			{
 				// Local 24.12: AiCrewProf pays it in a town.
 			}

@@ -178,6 +178,8 @@ try {
     [IO.File]::WriteAllText($file, $t, $Utf8NoBom)
     Log "  [$id] inserted into $(Split-Path $file -Leaf)"
   }
+  # H25-H27: effect outcomes, target-specific skills and sleeping secondary targets.
+  & (Join-Path $Root 'tools\party_combat\hooks.ps1') -GameSources (Join-Path $Chron 'java\org\l2jmobius\gameserver')
   # H1: start the bot system after offline players are restored.
   $gs = Join-Path $Chron 'java\org\l2jmobius\gameserver\GameServer.java'
   $t0 = [IO.File]::ReadAllText($gs)
@@ -236,6 +238,25 @@ try {
   Apply-Hook $qj 'H12a' 'finalCount = \(int\) \(count \* RatesConfig\.QUEST_ITEM_DROP_AMOUNT_MULTIPLIER\);' 'finalCount = (int) (count * RatesConfig.QUEST_ITEM_DROP_AMOUNT_MULTIPLIER * org.l2jmobius.gameserver.aibots.AiBotManager.questItemBonus(player)); // AIBOTS-HOOK H12a'
   Apply-Hook $qj 'H12b' 'int minAmountWithBonus = \(int\) \(minAmount \* RatesConfig\.QUEST_ITEM_DROP_AMOUNT_MULTIPLIER\);' 'int minAmountWithBonus = (int) (minAmount * RatesConfig.QUEST_ITEM_DROP_AMOUNT_MULTIPLIER * org.l2jmobius.gameserver.aibots.AiBotManager.questItemBonus(player)); // AIBOTS-HOOK H12b'
   Apply-Hook $qj 'H12c' 'int maxAmountWithBonus = \(int\) \(maxAmount \* RatesConfig\.QUEST_ITEM_DROP_AMOUNT_MULTIPLIER\);' 'int maxAmountWithBonus = (int) (maxAmount * RatesConfig.QUEST_ITEM_DROP_AMOUNT_MULTIPLIER * org.l2jmobius.gameserver.aibots.AiBotManager.questItemBonus(player)); // AIBOTS-HOOK H12c'
+  # H24a-d (Local 26.12, owner: "a quest we do in a party - its items go to everybody"): a kill told to a quest goes through the socket
+  # Quest.AIBOTS_KILL (empty, or it returns null - as in the core): the script's onKill runs once for each player it returns, and the core's
+  # helpers that pick a random party member see him alone meanwhile, so nobody is counted twice. The module plugs AiCrewQuest.share into it at
+  # start (by reflection). Names no module class (CLAUDE.md 4.5).
+  Apply-Hook $qj 'H24a' '(\tpublic int\[\] _questItemIds = null;)' "`$1`r`n`t`r`n`t/** Whose kill it is for the quest (null or an empty list - as in the core); set by the bot module at start. */`r`n`tpublic static volatile java.util.function.BiFunction<Quest, OnAttackableKill, List<Player>> AIBOTS_KILL; // AIBOTS-HOOK H24a`r`n`t/** The kill is told to every one of them: no random party member now. */`r`n`tprivate static final ThreadLocal<Boolean> AIBOTS_ALONE = ThreadLocal.withInitial(() -> false);`r`n`t`r`n`tprivate static Party aibotsParty(Player player)`r`n`t{`r`n`t`treturn AIBOTS_ALONE.get() ? null : player.getParty();`r`n`t}`r`n`t`r`n`tprivate void aibotsKill(OnAttackableKill kill)`r`n`t{`r`n`t`tfinal java.util.function.BiFunction<Quest, OnAttackableKill, List<Player>> share = AIBOTS_KILL;`r`n`t`tfinal List<Player> players = share == null ? null : share.apply(this, kill);`r`n`t`tif ((players == null) || players.isEmpty())`r`n`t`t{`r`n`t`t`tonKill(kill.getTarget(), kill.getAttacker(), kill.isSummon());`r`n`t`t`treturn;`r`n`t`t}`r`n`t`tAIBOTS_ALONE.set(true);`r`n`t`ttry`r`n`t`t{`r`n`t`t`tfor (Player player : players)`r`n`t`t`t{`r`n`t`t`t`ttry`r`n`t`t`t`t{`r`n`t`t`t`t`tonKill(kill.getTarget(), player, kill.isSummon() && (player == kill.getAttacker()));`r`n`t`t`t`t}`r`n`t`t`t`tcatch (Exception e)`r`n`t`t`t`t{`r`n`t`t`t`t`tLOGGER.log(Level.WARNING, getName() + `": onKill for `" + player.getName(), e);`r`n`t`t`t`t}`r`n`t`t`t}`r`n`t`t}`r`n`t`tfinally`r`n`t`t{`r`n`t`t`tAIBOTS_ALONE.remove();`r`n`t`t}`r`n`t}"
+  Apply-Hook $qj 'H24b' '(public void addKillId\(int\.\.\. npcIds\)\r?\n\t\{\r?\n\t\t)setAttackableKillId\(kill -> onKill\(kill\.getTarget\(\), kill\.getAttacker\(\), kill\.isSummon\(\)\), npcIds\);' '$1setAttackableKillId(this::aibotsKill, npcIds); // AIBOTS-HOOK H24b'
+  Apply-Hook $qj 'H24c' '(public void addKillId\(Collection<Integer> npcIds\)\r?\n\t\{\r?\n\t\t)setAttackableKillId\(kill -> onKill\(kill\.getTarget\(\), kill\.getAttacker\(\), kill\.isSummon\(\)\), npcIds\);' '$1setAttackableKillId(this::aibotsKill, npcIds); // AIBOTS-HOOK H24c'
+  # H24d: the four random choices by getParty() and the one by isInParty().
+  $qjText = [IO.File]::ReadAllText($qj)
+  if ($qjText -match 'AIBOTS-HOOK H24d') { Log "  [H24d] already present in Quest.java" }
+  else {
+    $party = '(?m)^\t\tfinal Party party = player\.getParty\(\);'
+    $alone = '\t\tif \(!player\.isInParty\(\)\)'
+    if (([regex]::Matches($qjText, $party).Count -ne 4) -or ([regex]::Matches($qjText, $alone).Count -ne 1)) { throw "[H24d] anchors not found in $qj (Mobius changed?) - tell Claude." }
+    $qjText = [regex]::Replace($qjText, $party, "`t`tfinal Party party = aibotsParty(player); // AIBOTS-HOOK H24d")
+    $qjText = [regex]::Replace($qjText, $alone, "`t`tif (aibotsParty(player) == null) // AIBOTS-HOOK H24d")
+    [IO.File]::WriteAllText($qj, $qjText, $Utf8NoBom)
+    Log "  [H24d] inserted into Quest.java"
+  }
   # H13a-b (Core 27.11d, user 27.11: "no attack animation on the gates - people, bots, machines"; quiz: "the core hook H13"): a door goes to
   # the client as a gate (DoorInfo 0x4C, as the classic Interlude cores send it) and not as a static object (StaticObjectInfo 0x99) -
   # AiDoorPacket.info; the GM switches back with //aibot doorpacket mobius (no rebuild).
@@ -338,6 +359,11 @@ try {
   # H3: private messages to bots are delivered (datapack script; repo copy + running server copy).
   foreach ($cw in (Join-Path $Chron 'dist\game\data\scripts\handlers\chat\channels\ChatWhisper.java'), (Join-Path $Server 'game\data\scripts\handlers\chat\channels\ChatWhisper.java')) {
     Apply-Hook $cw 'H3' 'if \(\(receiver\.getClient\(\) == null\) \|\| receiver\.getClient\(\)\.isDetached\(\)\)' 'if (((receiver.getClient() == null) || receiver.getClient().isDetached()) && !org.l2jmobius.gameserver.aibots.AiBotManager.getInstance().isBot(receiver)) // AIBOTS-HOOK H3'
+  }
+
+  # H23: with the tutorial off (DisableTutorial = True) the grand masters and helpers of the starting villages still open their usual dialog.
+  foreach ($tut in (Join-Path $Chron 'dist\game\data\scripts\quests\Q00999_T0Tutorial\Q00999_T0Tutorial.java'), (Join-Path $Server 'game\data\scripts\quests\Q00999_T0Tutorial\Q00999_T0Tutorial.java')) {
+    Apply-Hook $tut 'H23' '(onFirstTalk\(Npc npc, Player player\)\r?\n\t\{\r?\n\t\tif \(PlayerConfig\.DISABLE_TUTORIAL\)\r?\n\t\t\{\r?\n)' "`$1`t`t`tnpc.showChatWindow(player); // AIBOTS-HOOK H23`r`n"
   }
 
   # 4. Configs (02.12, ADR-0011): the core tree's copy always gets the project's value; the server's only when it is still the one the

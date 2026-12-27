@@ -158,10 +158,10 @@ final class AiCrewWolf
 		return p.getPlayerClass().level() > 0;
 	}
 
-	/** He hunts for the proofs alone (of the wolf or of the profession): a mystic stands and hits by hand too, the kiting circles only gather more beasts on him. */
+	/** He hunts alone for the captain's errand (the wolf, the profession, a quest): a mystic stands and hits by hand too, the kiting circles only gather more beasts on him. */
 	static boolean errand(AiBot bot)
 	{
-		return (bot.getQuest().forced() == QUEST) || AiCrewProf.errand(bot);
+		return (AiCompanion.crew(bot.getName()) && (bot.getQuest().forced() > 0)) || AiCrewProf.errand(bot);
 	}
 
 	/** He dreams of a wolf himself: asks for leave as soon as he may go. */
@@ -225,6 +225,10 @@ final class AiCrewWolf
 		if (!AiCompanion.crew(bot.getName()))
 		{
 			AiCrew.note(owner, name + " з вільних людей: вовка здобувають лише постійні напарники.");
+		}
+		else if (AiCrewLife.out(owner.getName(), bot.getName()))
+		{
+			AiCrew.note(owner, name + " уже на своєму завданні.");
 		}
 		else if (has(p))
 		{
@@ -303,8 +307,7 @@ final class AiCrewWolf
 		{
 			return; // The next choice of the pack brings him.
 		}
-		bot.getQuest().unforce();
-		bot.getQuest().gmDrop("the captain calls");
+		bot.getQuest().errandReset();
 		welcome(owner, bot, outcome, plain);
 	}
 
@@ -320,7 +323,11 @@ final class AiCrewWolf
 		if (AiCompanionService.takeOwner(bot, bot.getPlayer(), owner.getName()))
 		{
 			AiCompanionService.startCall(bot, owner.getName(), 0, 0, 0, false);
-			AiCrew.gather(owner);
+			AiCrew.gather(owner, bot); // Only him: the order of the others stands.
+			if (!bot.getPlayer().isDead() && !bot.getPlayer().isInParty())
+			{
+				AiCrew.note(owner, AiCompanion.title(name) + " поруч, але в групі немає місця. Відпусти когось і скажи «збір».");
+			}
 			ThreadPool.schedule(() -> AiCrew.say(owner, name, outcome, plain), 10_000);
 		}
 	}

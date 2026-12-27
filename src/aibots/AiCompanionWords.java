@@ -68,7 +68,7 @@ final class AiCompanionWords
 	// ---------------------------------------------------------------- the code phrases (normalized: lower case, no signs, no name)
 
 	// Speech recognition spells the unstressed vowels as it hears them: "маргулис", "эйнхасад", "кейн".
-	private static final List<String> SERVE_MORGHULIS = List.of("валар моргулис", "валор моргулис", "валар маргулис", "valar morghulis", "valar morgulis", "valor morgulis");
+	private static final List<String> SERVE_MORGHULIS = List.of("валар моргулис", "валар моргуліс", "валар маргуліс", "валор моргулис", "валар маргулис", "valar morghulis", "valar morgulis", "valor morgulis");
 	private static final List<String> SERVE_DOHAERIS = List.of("валар дохаэрис", "валор дохаэрис", "valar dohaeris", "valar doheris");
 	private static final List<String> RELEASE = List.of("живи долго и процветай", "zhivi dolgo i procvetai", "zhivi dolgo i procvetay", "zhivi dolgo i protsvetai", "zhivi dolgo i protsvetay", "live long and prosper");
 	private static final List<String> PLAIN_RELEASE = List.of("иди по своим делам", "иди занимайся своими делами", "иди заниматься своими делами", "занимайся своими делами", "свободна", "ты свободна", "свободен", "ты свободен", "idi po svoim delam", "zanimaisya svoimi delami", "svobodna", "svoboden", "go about your business", "you are free");

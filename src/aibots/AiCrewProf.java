@@ -206,7 +206,7 @@ final class AiCrewProf
 		for (String name : who)
 		{
 			final AiBot bot = AiCrew.crew(owner).stream().filter(b -> b.getName().equalsIgnoreCase(name)).findFirst().orElse(null);
-			final String no = away(owner.getName(), name) ? "уже на квесті." : bot == null ? "зараз не в паку." : bar(owner, bot);
+			final String no = AiCrewLife.out(owner.getName(), name) ? "уже на своєму завданні." : bot == null ? "зараз не в паку." : bar(owner, bot);
 			if (no != null)
 			{
 				AiCrew.note(owner, AiCompanion.title(name) + ": " + no);

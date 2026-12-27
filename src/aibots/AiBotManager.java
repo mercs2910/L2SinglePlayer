@@ -110,8 +110,10 @@ public class AiBotManager
 
 		AiDebugLog.init();
 		AiData.loadKb();
+		AiBattle.init();
 		plugAutoPlayTarget(); // Core 04.12c: the socket of core hook H17 - the bots' choice of the autoplay's new target.
 		plugTradeRange(); // Core 10.12 (owner quiz 10.12): the socket of core hook H19 - the trade distance x2.
+		AiCrewQuest.plug(); // Local 26.12: the socket of core hook H24 - a kill counts for the quests of the whole pack.
 		plugCursedAura(); // Core 12.12 (owner quiz 12.12): the socket of core hook H20 - no aura of a cursed sword (life.ini CursedAura).
 		// Core 19.11 (user 19.11: "the healer killed in focus lies and waits for the allies' resurrection"): an offline-play player (a bot) is
 		// no longer logged out 10 s after death (Custom\OfflinePlay.ini OfflinePlayLogoutOnDeath - set here at run time, the ini stays).
@@ -179,10 +181,16 @@ public class AiBotManager
 		Containers.Global().addListener(new ConsumerEventListener(Containers.Global(), EventType.ON_PLAYER_LEVEL_CHANGED, onLevel, this));
 		final Consumer<OnPlayerChat> onChat = this::onPlayerChat;
 		Containers.Global().addListener(new ConsumerEventListener(Containers.Global(), EventType.ON_PLAYER_CHAT, onChat, this));
+		final Consumer<org.l2jmobius.gameserver.mechanics.events.holders.actor.player.OnPlayerBypass> onBypass = AiCrewQuest::onBypass; // Local 26.12: the pack takes and hands in the captain's quests with him.
+		Containers.Global().addListener(new ConsumerEventListener(Containers.Global(), EventType.ON_PLAYER_BYPASS, onBypass, this));
 
 		int restored = 0;
 		for (String name : readActiveList())
 		{
+			if (AiCompanion.crew(name) && (AiCompanion.owner(name) == null))
+			{
+				continue; // Local 26.12: on an errand or resting - the captain's tick brings him in; alone he would hunt and outgrow the captain.
+			}
 			try
 			{
 				getOrCreateEntry(name).spawn();
@@ -197,7 +205,14 @@ public class AiBotManager
 		AiGearGift.init(getBots()); // Core 27.11j (user quiz 27.11, round 10): A / S gear, shots, arrows, CP potions to every bot 61+, once.
 		try
 		{
-			ensureCompanion(); // Companion (09.12, owner quiz): she is in the world from the first start (a refused name - a WARNING inside).
+			// Local 25.12 (owner): nobody of the crew lives in the world before a pack calls him, or he outgrows the captain; here only who serves already.
+			for (String name : AiCrewPack.CORE)
+			{
+				if (AiCompanion.owner(name) != null)
+				{
+					ensureCrew(name);
+				}
+			}
 		}
 		catch (Exception e)
 		{
@@ -819,6 +834,7 @@ public class AiBotManager
 		{
 			AiCompanion.onWipe();
 			AiCrew.forgetAll();
+			AiBattle.reset();
 		}
 		for (AiBot bot : getBots())
 		{
@@ -1202,13 +1218,13 @@ public class AiBotManager
 		{
 			if ((player != null) && AiCrewFight.driven(player))
 			{
-				return AiCrewFight.target(player); // Local 24.12: the autobattle of the captain.
+				return AiBattle.allowed(player, AiCrewFight.target(player)); // The captain on autobattle.
 			}
 			return picked;
 		}
 		try
 		{
-			return bot.getHunt().autoPlayTarget(player, picked);
+			return AiBattle.allowed(player, bot.getHunt().autoPlayTarget(player, picked));
 		}
 		catch (Exception e)
 		{
@@ -2167,6 +2183,10 @@ public class AiBotManager
 		{
 			command = AiGoals.Action.ASSIST;
 			AiCompanion.setPack(speaker, pack);
+			if (requester != null)
+			{
+				AiCrew.team(requester).spread = false;
+			}
 		}
 		if ((command == AiGoals.Action.ASSIST) && !AiCompanion.serving(bot))
 		{

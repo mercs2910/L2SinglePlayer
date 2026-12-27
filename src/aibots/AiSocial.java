@@ -531,6 +531,7 @@ public final class AiSocial
 			case RANDOM_INCLUDING_SPOIL -> "по жребию, и дары разделки тоже";
 			case BY_TURN -> "по очереди";
 			case BY_TURN_INCLUDING_SPOIL -> "по очереди, и дары разделки тоже";
+			case LEADER -> "лидеру, всю целиком";
 		};
 	}
 
@@ -549,7 +550,8 @@ public final class AiSocial
 		}
 		if ((invited != null) && !AiBotManager.getInstance().isBot(invited))
 		{
-			return HUMAN_LOOT.getOrDefault(invited.getName().toLowerCase(), PartyDistributionType.FINDERS_KEEPERS);
+			final PartyDistributionType his = HUMAN_LOOT.getOrDefault(invited.getName().toLowerCase(), PartyDistributionType.FINDERS_KEEPERS);
+			return his == PartyDistributionType.LEADER ? PartyDistributionType.FINDERS_KEEPERS : his; // His rule for his own pack: a bot that leads him takes nothing extra.
 		}
 		return PartyDistributionType.BY_TURN_INCLUDING_SPOIL;
 	}

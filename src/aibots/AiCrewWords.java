@@ -16,6 +16,8 @@ final class AiCrewWords
 		AUTO_ON,
 		AUTO_OFF,
 		CHIEF,
+		/** Everyone takes a monster of his own. */
+		SPREAD,
 		PULL,
 		PULL_OFF,
 		SLEEP,
@@ -46,6 +48,9 @@ final class AiCrewWords
 		/** "Go and pass the profession" ({@link AiCrewProf}); {@code what} - the names by a comma, {@code null} - all, "" - not said. */
 		PROF,
 		PROF_OFF,
+		/** "Go and do a quest" ({@link AiCrewQuest}); {@code who} does it, {@code number} - the quest, {@code what} - the helpers by a comma; a trade is "@BUFF". */
+		QUEST,
+		QUEST_OFF,
 		/** The tactic of the pack; {@code what} - the captain's wish, {@code null} - show it. */
 		TACTIC
 	}
@@ -65,6 +70,7 @@ final class AiCrewWords
 	private static final Pattern AUTO = p("(?:авто ?(?:бой|бою|боя|бій|бої|бою)|афк|afk|(?:мною|за меня|за мене) (?:\\p{L}+ ){0,2}(?:бот|кер|управл|рул|граєш|играешь|грай|играй)\\p{L}*)");
 	private static final Pattern BACK = Pattern.compile("^(?:все |усе |так |ну )*(?:я )?(?:(?:уже |вже |снова |знову |опять )?(?:тут|вернулся|вернулась|повернувся|повернулась|за клавиатурой|за клавіатурою)|(?:дальше |далі )?сам (?:играю|граю|поведу|буду)|беру (?:управление|керування))$");
 	private static final Pattern CHIEF = p("(?:главн(?:ый|ая|ым|ой)|головн(?:ий|а|им|ою)|старш(?:ий|ая|а|ой|им|ою)|командуй|командуеш|командуешь|лидер|лідер|ведеш|ведешь)");
+	private static final Pattern SPREAD = p("(?:(?:кожен|кожний|каждый) (?:\\p{L}+ ){0,3}(?:свого|своего|свою|своїх|своих)|врозсип|врассыпную|вроссыпь|(?:роз|раз)б(?:и|е)ра\\p{L}* (?:моб|ціл|цел|монстр)\\p{L}*)");
 	private static final Pattern PULL = p("(?:(?:по|при)?тягни|(?:при)?тяни|тягай|тягати|тягнути|тащи|таскай|пуль|пули|пулл|пулить|пулити|агри)");
 	private static final Pattern SLEEP = p("(?:приспи|усыпи|усипи|приспати|усыпить|слип|сліп|законтроль|заморозь|обездвижь|знерухом)");
 	private static final Pattern RETREAT = p("(?:відступа\\p{L}*|відступ|отступа\\p{L}*|отступ|отходим|відходимо|тікаємо|тікаєм|тікайте|убегаем|бежим|біжимо|уходим|сматываемся|змиваємось|валим отсюда|валимо звідси)");
@@ -111,6 +117,26 @@ final class AiCrewWords
 	private static final Pattern PASS = p("(?:пройд(?:и|іть|ите)|проход(?:ь|ьте|и|ите)|пройти|проходити|проходить)");
 	private static final Pattern YOU = p("(?:(?:і|й|и)д(?:и|іть|ите)|іді|йдіть|ідіть|піді(?:ть)?|сход(?:и|іть|ите)|(?:з|с)?роб(?:іть|ите)|с?делайте|пройд(?:и|іть|ите)|проход(?:ь|ьте|ите))");
 	private static final Pattern ALL = p("(?:всі|усі|все|каждый|кожен)");
+	private static final Pattern QUEST = p("(?:квест\\p{L}*|завданн\\p{L}*|задани\\p{L}*)");
+	/** "Let us do it together" is not an errand: the pack takes the captain's quests by itself. */
+	private static final Pattern WITH_ME = p("(?:мне|мені|нам|(?:давай(?:те)?|пошли|пішли) (?:разом|вместе)|(?:пошли|пішли) (?:с?делать|(?:з|с)?робити)|(?:зі|со|разом зі|вместе со) (?:мною|мной)|(?:з|с) (?:нами|нам)|ми|мы|(?:з|с)?робимо|(?:с)?делаем|підемо|пойдем|йдемо|идем)");
+	private static final Pattern SEND = p("(?:відправ\\p{L}*|отправ\\p{L}*|пошли|надішли|візьми|возьми|допомо\\p{L}*|помо[гж]\\p{L}*|виконай(?:те)?|выполни(?:те)?)");
+	private static final Pattern HELP = p("(?:допомо\\p{L}*|помо[гж]\\p{L}*)");
+	private static final Pattern SHOTS = p("(?:сос(?:ок|к)\\p{L}*|новач\\p{L}*|новичк\\p{L}*)");
+	/** The number beside the word only: "104", not "15 skeletons". */
+	private static final Pattern QUEST_ID = Pattern.compile("(?:(?:квест|завдан|задан)\\p{L}* (?:номер )?(\\d{1,3})(?!\\d)|(?<!\\d)(\\d{1,3}) (?:квест|завдан|задан))");
+	/** {@link #GET} without the quest itself, {@link #WOLF_BACK} without the words of any talk. */
+	private static final Pattern QUEST_GET = p("(?:(?:з|с)?роб(?:и|ити|іть|ить|ите)|с?дела(?:й|йте|ть)|отримай(?:те)?|получи(?:те)?|(?:і|й|и)ди(?:те)?|іді|йдіть|ідіть|пі(?:ди|діть))");
+	private static final Pattern FILLER = p("(?:для|щоб|чтобы|щоби|свій|свой|свого|своего|собі|себе|йому|ему|їй|разом|вместе|будь|ласка|пожалуйста|якийсь|какой|нибудь|небудь|зробил[иа]|сделал[иа]|зараз|сейчас|давай(?:те)?)");
+	private static final Pattern QUEST_BACK = p("(?:поверта(?:й|йся|йтеся|йтесь|йсь)|возвраща(?:й|йся|йтесь)|кидай(?:те)?|бросай(?:те)?|почекає|подождет)");
+	private static final String[][] TRADES =
+	{
+		{ "@BUFF", "баф+ер\\p{L}*" },
+		{ "@HIT", "дд\\p{L}*|дамаг\\p{L}*|дпс" },
+		{ "@HEAL", "[хг][іи]л\\p{L}*|лікар\\p{L}*|лекар\\p{L}*" },
+		{ "@TANK", "танк\\p{L}*" },
+		{ "@MAGE", "маг(?:а|у|ом|ові)?" }
+	};
 	private static final Pattern SQUAD = p("(?:магпак|фармпак|мініпак|минипак|фулпак|пак|паку|пака|паком|склад|складу|состав)");
 	private static final Pattern MINI_PACK = p("(?:м[іи]н[іи] ?пак\\p{L}*)");
 	private static final Pattern FULL_PACK = p("(?:фул+ ?пак\\p{L}*|повн\\p{L}* пак\\p{L}*|полн\\p{L}* пак\\p{L}*)");
@@ -191,6 +217,14 @@ final class AiCrewWords
 			if (back || (go && (!names.isEmpty() || YOU.matcher(t).find())))
 			{
 				return new Order(back || stop ? Cmd.PROF_OFF : Cmd.PROF, who, 0, !names.isEmpty() ? String.join(",", names) : ALL.matcher(t).find() ? null : "");
+			}
+		}
+		if (QUEST.matcher(t).find() && !ask)
+		{
+			final Order quest = quest(t, words, stop);
+			if (quest != null)
+			{
+				return quest;
 			}
 		}
 		final int own = words.size() - (who == null ? 0 : 1);
@@ -278,6 +312,10 @@ final class AiCrewWords
 		{
 			return null; // A long sentence with one of these words is talk.
 		}
+		if (SPREAD.matcher(t).find() && !stop && !WOLF.matcher(t).find())
+		{
+			return of(Cmd.SPREAD, null);
+		}
 		if (PULL.matcher(t).find())
 		{
 			return of(stop ? Cmd.PULL_OFF : Cmd.PULL, who);
@@ -303,6 +341,53 @@ final class AiCrewWords
 			return null;
 		}
 		return SLEEP.matcher(t).find() ? of(Cmd.SLEEP, who) : RETREAT.matcher(t).find() ? of(Cmd.RETREAT, who) : null;
+	}
+
+	/** "Клер, іди зроби квест 104", "відправ бафера і ДДшника зробити баферу квест", "Торак, допоможи Степану з квестом", "Клер, повертайся, квест почекає" */
+	private static Order quest(String t, List<String> words, boolean stop)
+	{
+		final List<String> people = words.stream().map(AiCrewWords::person).filter(java.util.Objects::nonNull).toList();
+		if (QUEST_BACK.matcher(t).find() && !stop)
+		{
+			return people.isEmpty() && !ALL.matcher(t).find() ? null : new Order(Cmd.QUEST_OFF, null, 0, people.isEmpty() ? null : String.join(",", people.stream().distinct().toList()));
+		}
+		if (stop || people.isEmpty() || WITH_ME.matcher(t).find() || !(QUEST_GET.matcher(t).find() || PASS.matcher(t).find() || YOU.matcher(t).find() || SEND.matcher(t).find()))
+		{
+			return null;
+		}
+		final int to = words.indexOf("для") + 1;
+		final String named = to > 0 && to < words.size() ? person(words.get(to)) : null;
+		final String twice = people.stream().filter(n -> people.indexOf(n) != people.lastIndexOf(n)).findFirst().orElse(null);
+		final String doer = named != null ? named : twice != null ? twice : HELP.matcher(t).find() ? helped(words, people) : people.get(0);
+		final List<String> with = people.stream().filter(n -> !n.equals(doer)).distinct().toList();
+		final Matcher id = QUEST_ID.matcher(t);
+		return new Order(Cmd.QUEST, doer, id.find() ? Integer.parseInt(id.group(1) != null ? id.group(1) : id.group(2)) : SHOTS.matcher(t).find() ? AiCrewQuest.SHOTS : 0, with.isEmpty() ? null : String.join(",", with));
+	}
+
+	/** Pure (test). @return something is left in the line of an errand besides the people, the verbs and the word "quest": the quest is named by words */
+	static boolean titled(String text)
+	{
+		return java.util.Arrays.stream(normalize(text).split(" ")).filter(w -> (w.length() > 2) && !w.matches("[0-9]+") && (person(w) == null)).anyMatch(w -> java.util.stream.Stream.of(QUEST, QUEST_GET, PASS, YOU, SEND, FILLER).noneMatch(p -> p.matcher(w).matches()));
+	}
+
+	/** Whose quest it is: who is named right after "help" ("help Stepan, Torak"; of two in a row the second), else the last one. */
+	private static String helped(List<String> words, List<String> people)
+	{
+		int i = 0;
+		while ((i < words.size()) && !HELP.matcher(words.get(i)).matches())
+		{
+			i++;
+		}
+		final String one = (i + 1) < words.size() ? person(words.get(i + 1)) : null;
+		final String two = (one != null) && ((i + 2) < words.size()) ? person(words.get(i + 2)) : null;
+		return two != null ? two : one != null ? one : people.get(people.size() - 1);
+	}
+
+	/** A name, or the trade of somebody of the pack. */
+	private static String person(String word)
+	{
+		final String name = AiCompanion.spoken(word);
+		return name != null ? name : java.util.Arrays.stream(TRADES).filter(x -> word.matches(x[1])).map(x -> x[0]).findFirst().orElse(null);
 	}
 
 	/** "Збираємо пак лучників", "ми маги", "який у нас пак?" */

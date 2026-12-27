@@ -604,7 +604,7 @@ public final class AiGoals
 		if (((_bot.getQuest().forced() > 0) || AiCrewProf.errand(_bot)) && !AiCompanion.serving(_bot))
 		{
 			// ADR-0059: a forced quest (GM "take", the quest lab) does not wait for HUNT mode, a town trip or a Seven Signs job.
-			if (!_bot.getQuest().tick())
+			if (!_bot.getQuest().tick() && !(AiCompanion.crew(_bot.getName()) && _bot.getQuest().forcedOver())) // His errand is over: he waits for the captain, or he outgrows him.
 			{
 				_bot.huntTick(); // The quest's travel / monsters through AiHunt, as in HUNT mode.
 			}

@@ -59,6 +59,8 @@ final class AiCrewLife
 		final Map<String, String> wolves = new ConcurrentHashMap<>();
 		/** Who is out for the class quests -> the tier he left with ({@link AiCrewProf}). */
 		final Map<String, Integer> profs = new ConcurrentHashMap<>();
+		/** Who is out for a quest of his own -> the quest and his helpers ({@link AiCrewQuest.Trip}). */
+		final Map<String, String> quests = new ConcurrentHashMap<>();
 		volatile int rivalWins;
 		volatile int rivalLosses;
 		/** LEVEL, ADENA, KILLS or "". */
@@ -83,6 +85,18 @@ final class AiCrewLife
 
 	private AiCrewLife()
 	{
+	}
+
+	/** Sent by any captain for a quest, a profession or a wolf. */
+	static boolean out(String name)
+	{
+		return BOOKS.keySet().stream().anyMatch(o -> out(o, name));
+	}
+
+	/** The same, by this captain only. */
+	static boolean out(String owner, String name)
+	{
+		return AiCrewQuest.away(owner, name) || AiCrewProf.away(owner, name) || AiCrewWolf.away(owner, name);
 	}
 
 	static Book book(String owner)
@@ -137,10 +151,8 @@ final class AiCrewLife
 				{
 					tactics.forEach((sign, tactic) -> b.tactics.put(String.valueOf(sign), AiCrewTactics.read(tactic)));
 				}
-				if (AiData.get(o, "wolves") instanceof Map<?, ?> wolves)
-				{
-					wolves.forEach((name, state) -> b.wolves.put(String.valueOf(name), String.valueOf(state)));
-				}
+				words(AiData.get(o, "wolves"), b.wolves);
+				words(AiData.get(o, "quests"), b.quests);
 				b.goal = AiData.getString(o, "goal", "");
 				b.goalTitle = AiData.getString(o, "goalTitle", "");
 				b.goalFrom = number(o, "goalFrom");
@@ -165,10 +177,18 @@ final class AiCrewLife
 		}
 	}
 
+	private static void words(Object from, Map<String, String> to)
+	{
+		if (from instanceof Map<?, ?> m)
+		{
+			m.forEach((k, v) -> to.put(String.valueOf(k), String.valueOf(v)));
+		}
+	}
+
 	static String json(Map<String, Book> books)
 	{
 		final List<String> all = new ArrayList<>();
-		books.forEach((owner, b) -> all.add(AiLlm.jsonString(owner) + ": {\"kills\": " + json2(b.kills) + ", \"deaths\": " + json2(b.deaths) + ", \"saves\": " + json2(b.saves) + ", \"profs\": " + json2(b.profs) + ", \"rivalWins\": " + b.rivalWins + ", \"rivalLosses\": " + b.rivalLosses + ", \"pack\": " + AiLlm.jsonString(b.pack) + ", \"people\": [" + String.join(", ", b.people.stream().map(AiLlm::jsonString).toList()) + "], \"opening\": " + AiLlm.jsonString(b.opening) + ", \"tactics\": " + AiCrewTactics.json(b.tactics) + ", \"wolves\": {" + String.join(", ", b.wolves.entrySet().stream().map(e -> AiLlm.jsonString(e.getKey()) + ": " + AiLlm.jsonString(e.getValue())).toList()) + "}" + ", \"goal\": " + AiLlm.jsonString(b.goal) + ", \"goalTitle\": " + AiLlm.jsonString(b.goalTitle) + ", \"goalFrom\": " + b.goalFrom + ", \"goalTo\": " + b.goalTo + ", \"half\": " + b.half + "}"));
+		books.forEach((owner, b) -> all.add(AiLlm.jsonString(owner) + ": {\"kills\": " + json2(b.kills) + ", \"deaths\": " + json2(b.deaths) + ", \"saves\": " + json2(b.saves) + ", \"profs\": " + json2(b.profs) + ", \"rivalWins\": " + b.rivalWins + ", \"rivalLosses\": " + b.rivalLosses + ", \"pack\": " + AiLlm.jsonString(b.pack) + ", \"people\": [" + String.join(", ", b.people.stream().map(AiLlm::jsonString).toList()) + "], \"opening\": " + AiLlm.jsonString(b.opening) + ", \"tactics\": " + AiCrewTactics.json(b.tactics) + ", \"wolves\": " + json3(b.wolves) + ", \"quests\": " + json3(b.quests) + ", \"goal\": " + AiLlm.jsonString(b.goal) + ", \"goalTitle\": " + AiLlm.jsonString(b.goalTitle) + ", \"goalFrom\": " + b.goalFrom + ", \"goalTo\": " + b.goalTo + ", \"half\": " + b.half + "}"));
 		return "{" + String.join(",\n", all) + "}";
 	}
 
@@ -187,6 +207,11 @@ final class AiCrewLife
 		final List<String> all = new ArrayList<>();
 		m.forEach((k, v) -> all.add(AiLlm.jsonString(k) + ": " + v));
 		return "{" + String.join(", ", all) + "}";
+	}
+
+	private static String json3(Map<String, String> m)
+	{
+		return "{" + String.join(", ", m.entrySet().stream().map(e -> AiLlm.jsonString(e.getKey()) + ": " + AiLlm.jsonString(e.getValue())).toList()) + "}";
 	}
 
 	static void saveIfDue(long now)

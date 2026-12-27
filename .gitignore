@@ -21,8 +21,8 @@ L2J_Mobius/
 external/
 
 # ===== Инструменты и модели (скачиваются скриптами) =====
-tools/jdk-*/
-tools/apache-ant-*/
+tools/jdk-*
+tools/apache-ant-*
 # Переносной Git (MinGit) проекта: ставит setup\28_git
 tools/git/
 llm/bin/

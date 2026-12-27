@@ -154,6 +154,7 @@ final class AiCrewDesk
 		m.put("pack", crew.isEmpty() ? "" : pack == null ? AiCrewPack.CUSTOM : pack.name());
 		m.put("title", crew.isEmpty() ? "" : AiCrewPack.title(name));
 		m.put("auto", team.auto);
+		m.put("spread", team.spread && (chief != null));
 		m.put("stance", team.stance.name());
 		m.put("chief", chief == null ? "" : chief);
 		m.put("pull", team.puller != null);
@@ -162,6 +163,7 @@ final class AiCrewDesk
 		m.put("trip", trip == null ? "" : trip.place.name());
 		final TreeSet<String> away = new TreeSet<>(book.profs.keySet());
 		book.wolves.keySet().stream().filter(n -> AiCrewWolf.away(name, n)).forEach(away::add);
+		AiCrewBuild.all().stream().filter(n -> AiCrewQuest.away(name, n)).forEach(away::add);
 		m.put("away", away.stream().map(AiCompanion::title).toList());
 		final List<Object> people = new ArrayList<>();
 		crew.forEach(b -> people.add(one(owner, b)));

@@ -314,55 +314,6 @@ final class AiTacticsFight
 		return null;
 	}
 
-	/**
-	 * PvE (user 19.11): two and more monsters on the bot (or on the party's healer) - the one that is not its target is put to sleep /
-	 * rooted by the class plan's "addControl" (1-3 tries by the odds) and not touched until the first one dies.
-	 */
-	private static boolean addControl(AiBot bot, Player me, State st, long now)
-	{
-		final int[] ids = AiTacticsPlan.plan(me).addControl;
-		if ((ids.length == 0) || ((now - st.lastAdd) < 4000))
-		{
-			return false;
-		}
-		Monster add = null;
-		int on = 0;
-		for (Monster m : World.getVisibleObjectsInRange(me, Monster.class, 900))
-		{
-			if (m.isAlikeDead() || m.isRaid() || !(AiBot.onMe(m, me) || ((AiBot.victimOf(m) instanceof Player v) && (v != me) && v.isInParty() && (v.getParty() == me.getParty()) && AiGroup.isHealer(v))))
-			{
-				continue;
-			}
-			on++;
-			if ((m != me.getTarget()) && !held(m) && !AiTacticsOdds.asleep(m) && ((add == null) || (me.calculateDistance2D(m) > me.calculateDistance2D(add))))
-			{
-				add = m;
-			}
-		}
-		if ((on < 2) || (add == null))
-		{
-			return false;
-		}
-		final Monster target = add;
-		final double d = me.calculateDistance2D(target);
-		final Skill s = AiTacticsPlan.pick(bot, me, ids, target, x -> !has(target, x) && ((x.getCastRange() <= 0) || (d <= (x.getCastRange() + 100))));
-		if (s == null)
-		{
-			return false;
-		}
-		st.lastAdd = now;
-		AiTacticsOdds.noteTry(bot, target, s);
-		final org.l2jmobius.gameserver.entity.WorldObject keep = me.getTarget();
-		me.setTarget(target);
-		me.useMagic(s, false, false);
-		if ((keep != null) && (keep != target))
-		{
-			me.setTarget(keep);
-		}
-		AiDebugLog.log(bot.getName(), "COMBAT", "адд " + target.getName() + " - " + s.getName() + " (" + on + " мобов)");
-		return true;
-	}
-
 	/** Core 27.11j: Prophet, Hierophant, Elven Elder, Eva's Saint, Shillien Elder, Shillien Saint - no hits in a siege. */
 	private static final java.util.Set<Integer> PURE_SUPPORT = java.util.Set.of(17, 98, 30, 105, 43, 112);
 
@@ -777,10 +728,7 @@ final class AiTacticsFight
 				}
 			}
 		}
-		if ((on != null) && addControl(bot, me, st, now))
-		{
-			return true;
-		}
+		// AiBattle coordinates disables for all members, including healers who are not being attacked.
 		final Summon shield = on == null ? null : shieldPet(me);
 		if (shield != null)
 		{
@@ -797,6 +745,10 @@ final class AiTacticsFight
 				}
 			}
 			return false;
+		}
+		if ((on != null && AiBattle.blocked(me, on)) || (AiBattle.groupMoving(me) && (ri.kite() || AiGroup.isSupport(me))))
+		{
+			return false; // The party's move, current target and casting reservations have priority.
 		}
 		if ((on != null) && ri.kite())
 		{

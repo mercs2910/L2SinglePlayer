@@ -1,0 +1,646 @@
+package org.l2jmobius.gameserver.aibots;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.l2jmobius.commons.threads.ThreadPool;
+import org.l2jmobius.gameserver.aibots.AiBattleRules.Tactic;
+import org.l2jmobius.gameserver.ai.Intention;
+import org.l2jmobius.gameserver.entity.World;
+import org.l2jmobius.gameserver.entity.actor.Creature;
+import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.Summon;
+import org.l2jmobius.gameserver.entity.actor.instance.Monster;
+import org.l2jmobius.gameserver.entity.groups.Party;
+import org.l2jmobius.gameserver.entity.zone.ZoneId;
+import org.l2jmobius.gameserver.geoengine.GeoEngine;
+import org.l2jmobius.gameserver.mechanics.skill.BuffInfo;
+import org.l2jmobius.gameserver.mechanics.skill.Skill;
+import org.l2jmobius.gameserver.taskmanagers.AutoUseTaskManager;
+
+/**
+ * One local decision per party (or solo hunter). The encounter owns the focus, reservations and landing evidence.
+ * Only the actor's existing attack, useMagic, movement and supply paths can spend anything or affect the world.
+ */
+final class AiBattle
+{
+	private static final Logger LOG = Logger.getLogger(AiBattle.class.getName());
+	private static final Map<Player, AiBattleWatch> TRACKED = new ConcurrentHashMap<>();
+	private static final Map<Object, AiBattle> GROUPS = new ConcurrentHashMap<>();
+	private record BuffTarget(Party party, int target, String effect) {}
+	private static final Map<BuffTarget, Long> BUFFS = new ConcurrentHashMap<>();
+	private static AiBattleJev jev;
+	private static boolean initialized;
+	private static int pulse;
+	static boolean poleGuard;
+	private static final int TICK_MS = 200;
+
+	record View(List<Player> allies, List<Monster> threats, Monster focus, boolean spread, boolean ranged, boolean danger,
+		int lowest, Map<Player, Integer> pressure, Tactic tactic, long at)
+	{
+		static final View EMPTY = new View(List.of(), List.of(), null, false, false, false, 100, Map.of(), Tactic.FOCUS, 0);
+
+		int attackers(Player p)
+		{
+			return pressure.getOrDefault(p, 0);
+		}
+	}
+
+	final AiBattleLedger ledger = new AiBattleLedger();
+	volatile View view = View.EMPTY;
+	private final Map<Player, Long> busy = new ConcurrentHashMap<>();
+	private final Map<Player, Long> taunted = new HashMap<>();
+	private final Map<Player, Long> stepped = new HashMap<>();
+	private final AiBattleStrategy strategy = new AiBattleStrategy();
+	private long seen, engaged;
+	private double dps;
+	private AiCrew.Team crew;
+
+	static synchronized void init()
+	{
+		if (initialized) return;
+		initialized = true;
+		AiBattleMemory.init();
+		jev = AiBattleJev.configured();
+		try
+		{
+			Skill.class.getField("AIBOTS_EFFECT").set(null, (Consumer<BuffInfo>)AiBattle::result);
+			AutoUseTaskManager.class.getField("AIBOTS_SKILL").set(null, (BiFunction<Player, Skill, Skill>)AiBattle::choose);
+		}
+		catch (ReflectiveOperationException e)
+		{
+			LOG.warning("Battle: core callbacks H25/H26 are missing. Run setup 09 for outcome learning and skill selection.");
+		}
+		try
+		{
+			Creature.class.getField("AIBOTS_SPARE").set(null, (BiPredicate<Creature, Creature>)AiBattle::spare);
+			poleGuard = true;
+		}
+		catch (ReflectiveOperationException e) { LOG.warning("Battle: conservative polearm protection, hook H27 is absent."); }
+		ThreadPool.scheduleAtFixedRate(AiBattle::tick, TICK_MS, TICK_MS);
+	}
+
+	static void reset()
+	{
+		GROUPS.clear();
+		BUFFS.clear();
+		if (jev != null) jev.reset();
+		AiBattleMemory.reset();
+	}
+
+	static void join(Player p, AiBot bot)
+	{
+		if (p != null && initialized) TRACKED.computeIfAbsent(p, actor -> new AiBattleWatch(actor, bot));
+	}
+
+	static void leave(Player p)
+	{
+		if (p == null) return;
+		var watch = TRACKED.remove(p);
+		if (watch != null) watch.close();
+		GROUPS.remove(p);
+	}
+
+	static boolean normal(Monster m)
+	{
+		return (m != null) && m.isSpawned() && !m.isAlikeDead() && !m.isRaid() && !m.isRaidMinion() && !m.isFakePlayer()
+			&& m.isTargetable() && !m.isInsideZone(ZoneId.PEACE) && !m.isInsideZone(ZoneId.SIEGE);
+	}
+
+	private static Object key(Player p)
+	{
+		Party party = p.getParty();
+		return party == null ? p : party;
+	}
+
+	static AiBattle current(Player p)
+	{
+		return p == null ? null : GROUPS.get(key(p));
+	}
+
+	static boolean coordinated(Player p)
+	{
+		var battle = current(p);
+		if (battle == null || !battle.live()) return false;
+		var w = TRACKED.get(p);
+		return w != null && w.participates() && battle.view.allies.contains(p);
+	}
+
+	private static boolean spare(Creature actor, Creature target)
+	{
+		Player player = owner(actor);
+		if (!(target instanceof Monster m) || player == null || !normal(m)) return false;
+		var watch = TRACKED.get(player);
+		if (watch == null || !watch.participates()) return false;
+		var battle = current(player);
+		return m.isSleeping() || AiCrewFight.slept(m) || (battle != null && battle.ledger.pendingControl(m, System.currentTimeMillis(), true));
+	}
+
+	static boolean claimBuff(Player p, AiBuffs.Cast cast, long now)
+	{
+		var party = p.getParty();
+		if (party == null) return true;
+		var s = cast.skill();
+		int id = AiBuffs.castOnSelf(s) ? 0 : cast.target().getObjectId();
+		var key = new BuffTarget(party, id, s.getAbnormalType().isNone() ? Integer.toString(s.getId()) : s.getAbnormalType().name());
+		long until = now + AiBattleSkills.castMs(p, s) + 450;
+		Long last = BUFFS.putIfAbsent(key, until);
+		return last == null || last <= now && BUFFS.replace(key, last, until);
+	}
+
+	static boolean healing(Player caster, Player target)
+	{
+		var battle = current(caster);
+		return battle != null && battle.live() && battle.ledger.healing(target, System.currentTimeMillis());
+	}
+
+	boolean live()
+	{
+		return !view.threats.isEmpty() && System.currentTimeMillis() - view.at < 1000;
+	}
+
+	static Monster focus(Player p)
+	{
+		var battle = current(p);
+		if (battle == null || battle.view.spread || !coordinated(p)) return null;
+		Monster m = battle.view.focus;
+		return normal(m) && !AiCrewFight.slept(m) && m.isAutoAttackable(p) && p.calculateDistance3D(m) < 1500
+			&& Math.abs(p.getZ() - m.getZ()) < 350 && GeoEngine.getInstance().canSeeTarget(p, m) ? m : null;
+	}
+
+	static Creature allowed(Player p, Creature choice)
+	{
+		return choice instanceof Monster m && normal(m) && blocked(p, m) ? null : choice;
+	}
+
+	static boolean groupMoving(Player p)
+	{
+		var battle = current(p);
+		return battle != null && battle.live() && battle.view.allies.size() > 1 && battle.view.threats.size() > 1 && coordinated(p);
+	}
+
+	static boolean blocked(Player p, Monster m)
+	{
+		var battle = current(p);
+		return AiCrewFight.slept(m) || (battle != null && coordinated(p) && battle.avoid(m, System.currentTimeMillis()));
+	}
+
+	boolean avoid(Monster m, long now)
+	{
+		View state = view;
+		if (AiCrewFight.slept(m)) return true;
+		if (m == state.focus && !state.spread) return false; // Last remaining sleeper is deliberately woken.
+		if (ledger.pendingControl(m, now, true)) return true;
+		if (m.isSleeping() && state.threats.stream().anyMatch(other -> other != m && normal(other) && !other.isSleeping())) return true;
+		if (state.spread || !normal(state.focus)) return false;
+		return state.threats.contains(m) || AiBot.victimOf(m) == null;
+	}
+
+	boolean underFire(Monster m)
+	{
+		for (Player p : view.allies)
+		{
+			if ((p.isAttackingNow() && p.getAI().getAttackTarget() == m) ||
+				(p.isCastingNow() && p.getAI().getCastTarget() == m && p.getLastSkillCast() != null && AiTacticsOdds.harms(p.getLastSkillCast()))) return true;
+			var pet = p.getSummon();
+			if (pet != null && pet.isAttackingNow() && pet.getAI().getAttackTarget() == m) return true;
+		}
+		return false;
+	}
+
+	boolean free(Player p, long now)
+	{
+		return now >= busy.getOrDefault(p, 0L);
+	}
+
+	double remaining(Monster m, long now)
+	{
+		double life = ledger.lifeMs(m, now, Math.max(1, dps));
+		if (m != view.focus && normal(view.focus)) life += Math.min(12_000, ledger.lifeMs(view.focus, now, Math.max(1, dps)));
+		return life;
+	}
+
+	private static void result(BuffInfo info)
+	{
+		if (!(info.getEffector() instanceof Player p) || !(info.getEffected() instanceof Monster m)) return;
+		AiBattle battle = current(p);
+		if (battle == null || !TRACKED.containsKey(p)) return;
+		try
+		{
+			battle.ledger.feedback(p, m, info.getSkill(), info.isInUse() && !info.isRemoved() && m.getEffectList().getBuffInfoBySkillId(info.getSkill().getId()) == info, System.currentTimeMillis());
+		}
+		catch (RuntimeException e) { LOG.log(Level.WARNING, "Battle outcome", e); }
+	}
+
+	private static Skill choose(Player p, Skill fallback)
+	{
+		if (!(p.getTarget() instanceof Monster m) || !TRACKED.containsKey(p) || !normal(m)) return fallback;
+		var battle = current(p);
+		if (battle == null || !coordinated(p) || !battle.view.threats.contains(m)) return fallback;
+		try
+		{
+			return AiBattleSkills.choose(battle, p, m, fallback, System.currentTimeMillis());
+		}
+		catch (RuntimeException e)
+		{
+			LOG.log(Level.WARNING, "Battle skill", e);
+			return fallback;
+		}
+	}
+
+	private static void tick()
+	{
+		long now = System.currentTimeMillis();
+		Set<Object> visited = new HashSet<>();
+		for (var watch : TRACKED.values())
+		{
+			try
+			{
+				Player p = watch.player;
+				if (!p.isOnline() || (watch.bot == null && !AiCrewFight.driven(p)))
+				{
+					if (watch.bot == null && !p.isOnline()) AiCrewFight.disconnected(p);
+					leave(p);
+					continue;
+				}
+				watch.pet();
+				if (!watch.participates()) continue;
+				watch.supplies(now);
+				Object key = key(p);
+				if (!visited.add(key)) continue;
+				AiBattle battle = GROUPS.computeIfAbsent(key, id -> new AiBattle());
+				battle.seen = now;
+				// Idle hunters need less frequent scans. Active groups, including newly assaulted supports, react immediately.
+				if (battle.engaged == 0 && !p.isInCombat() && !(p.getTarget() instanceof Monster)
+					&& !(key instanceof Party) && ((p.getObjectId() + pulse) & 3) != 0) continue;
+				battle.decide(key, p, now);
+			}
+			catch (RuntimeException e) { LOG.log(Level.WARNING, "Party combat decision", e); }
+		}
+		if (++pulse % 25 == 0) BUFFS.entrySet().removeIf(e -> e.getValue() <= now);
+		GROUPS.entrySet().removeIf(e -> {
+			var battle = e.getValue();
+			if (!visited.contains(e.getKey()) && (now - battle.seen > 1200))
+			{
+				battle.end(now);
+				return now - battle.seen > 10_000;
+			}
+			return false;
+		});
+	}
+
+	private static Player owner(Creature victim)
+	{
+		return victim instanceof Player p ? p : victim instanceof Summon pet ? pet.getOwner() : null;
+	}
+
+	private void decide(Object key, Player anchor, long now)
+	{
+		ledger.reconcile(now);
+		List<Player> party = key instanceof Party group ? List.copyOf(group.getMembers()) : List.of(anchor);
+		List<Player> actors = new ArrayList<>(), allies = new ArrayList<>();
+		crew = null;
+		for (Player p : party)
+		{
+			if (p == null || !p.isOnline() || p.isAlikeDead() || p.isTeleporting() || (key(p) != key)
+				|| p.calculateDistance3D(anchor) > 1550 || Math.abs(p.getZ() - anchor.getZ()) > 350) continue;
+			allies.add(p);
+			var w = TRACKED.get(p);
+			if ((w != null) && w.participates()) actors.add(p);
+			if (w == null || w.bot == null)
+			{
+				var team = AiCrew.teamOf(p.getName());
+				if (team != null && (team.auto || team.slept != null || AiCompanion.picker(p.getName()) != null || team.retreatUntil > 0)) crew = team;
+			}
+		}
+		if (actors.isEmpty() || (crew != null && (crew.puller != null || crew.retreatUntil > 0 || crew.campUntil > 0 ||
+			AiCrewPack.gathering(crew) || AiCrewTrip.engaged(crew) != null)))
+		{
+			end(now);
+			return;
+		}
+		Set<Monster> engagedTargets = new HashSet<>();
+		for (Player p : allies)
+		{
+			if ((p.getTarget() instanceof Monster m) && normal(m) && (p.isAttackingNow() || p.isCastingNow() && p.getLastSkillCast() != null &&
+				AiTacticsOdds.offensive(p.getLastSkillCast()) || p.getAI().getIntention() == Intention.ATTACK)) engagedTargets.add(m);
+			if (p.getTarget() instanceof Creature c && c.isRaid()) { end(now); return; }
+		}
+		List<Monster> threats = new ArrayList<>();
+		for (Monster m : World.getVisibleObjectsInRange(anchor, Monster.class, 1500))
+		{
+			if (!normal(m) || Math.abs(m.getZ() - anchor.getZ()) > 350 || !m.isAutoAttackable(anchor)
+				|| (crew != null && AiCrewFight.ignored(crew, m))) continue;
+			Creature v = AiBot.victimOf(m);
+			Player victim = owner(v);
+			if (victim != null && !allies.contains(victim)) continue;
+			if (victim == null && !engagedTargets.contains(m) && !((AiBattleSkills.held(m) || ledger.pendingControl(m, now, false))
+				&& view.threats.contains(m))) continue;
+			if (!GeoEngine.getInstance().canSeeTarget(anchor, m) && actors.stream().noneMatch(p -> GeoEngine.getInstance().canSeeTarget(p, m))) continue;
+			threats.add(m);
+		}
+		if (threats.isEmpty())
+		{
+			if (engaged > 0 && now - engaged > 1500) end(now);
+			else view = View.EMPTY;
+			return;
+		}
+		engaged = now;
+		boolean spread = crew != null && crew.spread;
+		int lowest = 100, mana = 100, exposed = 0, loose = 0, closing = 0, ranged = 0, controllers = 0;
+		boolean tank = false;
+		for (Player p : allies)
+		{
+			lowest = Math.min(lowest, p.getCurrentHpPercent());
+			if (AiGroup.isTank(p)) tank = true;
+			if (AiGroup.isSupport(p)) { mana = Math.min(mana, p.getCurrentMpPercent()); controllers++; }
+			else if (AiTactics.ranged(p)) ranged++;
+		}
+		if (controllers == 0) mana = anchor.getCurrentMpPercent();
+		Map<Player, Integer> pressure = new HashMap<>();
+		int concentrated = 0;
+		for (Monster m : threats)
+		{
+			if (AiBattleSkills.held(m)) continue;
+			loose++;
+			Creature victim = AiBot.victimOf(m);
+			if (victim instanceof Player p)
+			{
+				int count = pressure.merge(p, 1, Integer::sum);
+				if (!AiGroup.isTank(p)) concentrated = Math.max(concentrated, count);
+				if (AiGroup.isSupport(p) || AiTactics.ranged(p)) exposed++;
+			}
+			if (victim != null && AiTactics.melee(m) && AiBattleSkills.arrival(m, victim) > 300) closing++;
+		}
+		int risk = Math.max(exposed, concentrated >= 2 ? concentrated : 0);
+		boolean danger = (lowest < 60) || (risk >= 2) || (loose >= 4);
+		Tactic local = AiBattleRules.local(loose, risk, lowest, mana, ranged, tank);
+		var state = new AiBattleJev.State(allies.size(), threats.size(), loose, exposed, lowest / 10 * 10, mana / 10 * 10, ranged,
+			controllers, tank, closing, Math.min(4, ledger.resisted.get()), 0, false, concentrated);
+		Tactic tactic = strategy.tactic(jev, state, local, now);
+		Monster main = primary(actors, allies, threats, pressure, now, tactic);
+		view = new View(List.copyOf(allies), List.copyOf(threats), main, spread, ranged > 0, danger, lowest, Map.copyOf(pressure), tactic, now);
+		dps = 0;
+		if (main != null)
+		{
+			for (Player p : allies)
+			{
+				if (!AiGroup.isSupport(p)) dps += Math.max(20, AiBattleSkills.damage(p, main, null) * 1000 / Math.max(700, p.calculateTimeBetweenAttacks()));
+			}
+		}
+		ledger.prune(threats, now);
+		// Life support comes before a taunt, a disable, an opener or a damage skill.
+		for (Player p : actors) if (AiGroup.isHealer(p)) heal(p, allies, now);
+		for (Player p : actors) if (AiGroup.isBuffer(p) || (actors.size() == 1 && !AiGroup.isHealer(p))) heal(p, allies, now);
+		for (Player p : actors) if (AiGroup.isTank(p)) peel(p, now);
+		AiBattleSkills.assign(this, actors, now);
+		for (Player p : actors) direct(p, now);
+	}
+
+	private void end(long now)
+	{
+		if (engaged != 0)
+		{
+			strategy.finish(jev, ledger, now);
+			ledger.clear();
+			engaged = 0;
+			busy.clear();
+			taunted.clear();
+			stepped.clear();
+		}
+		view = View.EMPTY;
+	}
+
+	private Monster primary(List<Player> actors, List<Player> allies, List<Monster> threats, Map<Player, Integer> pressure,
+		long now, Tactic stance)
+	{
+		Player caller = null;
+		for (Player p : actors)
+		{
+			caller = AiAssist.giver(p);
+			if (caller != null) break;
+		}
+		if (caller == null)
+		{
+			for (Player p : allies)
+			{
+				if (!TRACKED.containsKey(p) && (p.isAttackingNow() || p.isCastingNow() && p.getLastSkillCast() != null
+					&& AiTacticsOdds.harms(p.getLastSkillCast())) && p.getTarget() instanceof Monster)
+				{
+					caller = p;
+					break;
+				}
+			}
+		}
+		Monster named = caller != null && caller.getTarget() instanceof Monster m ? m : null;
+		Monster best = null, sleeping = null;
+		double bestScore = Double.NEGATIVE_INFINITY;
+		for (Monster m : threats)
+		{
+			if (AiCrewFight.slept(m) || ledger.pendingControl(m, now, true)) continue;
+			if (m.isSleeping())
+			{
+				if (sleeping == null || m.getCurrentHp() < sleeping.getCurrentHp()) sleeping = m;
+				continue;
+			}
+			if (m == named) return m;
+			double hp = m.getCurrentHp() / Math.max(1, m.getMaxHp());
+			double score = (1 - hp) * 100;
+			if (m == view.focus) score += 85;
+			if (AiBattleSkills.held(m) && m != view.focus) score -= 75;
+			if (ledger.pendingControl(m, now, false) && m != view.focus) score -= 40;
+			if (AiBot.victimOf(m) instanceof Player v)
+			{
+				if (!AiGroup.isTank(v)) score += 12 * Math.min(4, Math.max(0, pressure.getOrDefault(v, 0) - 1));
+				if (AiGroup.isHealer(v)) score += stance == Tactic.PROTECT ? 65 : 42;
+				else if (AiTactics.ranged(v)) score += 25;
+				if (v.getCurrentHpPercent() < 32 && hp > .1) score += 90;
+				if (AiGroup.isTank(v)) score -= 12;
+				score -= Math.min(12, m.calculateDistance2D(v) / 80);
+			}
+			for (Player p : actors) if (p.getTarget() == m && !AiGroup.isSupport(p)) score += 9;
+			if (score > bestScore || (score == bestScore && best != null && best.getObjectId() > m.getObjectId()))
+			{
+				best = m;
+				bestScore = score;
+			}
+		}
+		return best == null ? sleeping : best;
+	}
+
+	boolean issue(AiBattleSkills.Option o, long now)
+	{
+		Player p = o.caster();
+		Monster m = o.target();
+		if (!free(p, now) || !AiBattleSkills.ready(p) || !normal(m) || !TRACKED.containsKey(p)) return false;
+		var slot = ledger.slot(m, o.skill());
+		int cast = AiBattleSkills.castMs(p, o.skill());
+		var reservation = new AiBattleLedger.Pending(p.getObjectId(), o.skill().getId(), now + cast + 1100,
+			AiTacticsOdds.sleepKind(o.skill()), o.key());
+		if (!slot.book(reservation, now, o.limit())) return false;
+		boolean issued = false;
+		try
+		{
+			issued = cast(p, m, o.skill(), now);
+			if (issued && AiDebugLog.on(p.getName()))
+				AiDebugLog.log(p.getName(), "COMBAT", "PVE TRY " + o.skill().getName() + " -> " + m.getName() + "#" +
+					m.getObjectId() + " chance=" + Math.round(o.chance()) + " limit=" + o.limit() + " cast=" + cast);
+			return issued;
+		}
+		finally { if (!issued) slot.cancel(reservation, now); }
+	}
+
+	static boolean manual(Player p, Monster m, long now)
+	{
+		if (!normal(m) || !TRACKED.containsKey(p) || !AiBattleSkills.ready(p)) return false;
+		var watch = TRACKED.get(p);
+		if (watch == null || watch.bot == null || watch.bot.isEscaping() || watch.bot.getCombat().isFleeing() ||
+			watch.bot.getHunt().isFleeing() || watch.bot.getHunt().isRetreating() || AiSiege.busy(watch.bot)
+			|| p.isInDuel() || p.isInOlympiadMode() || p.isOnEvent() || p.isCursedWeaponEquipped()) return false;
+		var battle = GROUPS.computeIfAbsent(key(p), k -> new AiBattle());
+		battle.seen = now;
+		var choice = AiBattleSkills.manual(battle, p, m, now);
+		return choice != null && battle.issue(choice, now);
+	}
+
+	private boolean cast(Player p, Creature target, Skill s, long now)
+	{
+		if (!AiBattleSkills.ready(p) || !free(p, now) || !AiBattleSkills.canReach(p, target, s)) return false;
+		var old = p.getTarget();
+		busy.put(p, now + 300);
+		try
+		{
+			p.setTarget(target);
+			if (p.getTarget() != target || !p.useMagic(s, false, true)) return false;
+			busy.put(p, now + Math.max(250, AiBattleSkills.castMs(p, s) - 100));
+			return true;
+		}
+		finally
+		{
+			// The cast owns its own target. Don't leave an autoplay fighter pointing at a
+			// previous pull for the entire duration of Sleep, Stun Shot or a rescue cast.
+			if (p.getTarget() == target)
+			{
+				View state = view;
+				Monster main = state.focus;
+				if (p.isAutoPlaying() && !state.spread && old instanceof Monster && old != main && normal(main)
+					&& main.isAutoAttackable(p) && p.calculateDistance3D(main) <= 1500 && GeoEngine.getInstance().canSeeTarget(p, main))
+					old = main;
+				if (target != old) p.setTarget(old);
+			}
+		}
+	}
+
+	private void heal(Player p, List<Player> members, long now)
+	{
+		if (view.lowest > 84 || !free(p, now) || !AiBattleSkills.ready(p)) return;
+		Player ally = members.stream().filter(v -> !v.isAlikeDead() && v.getCurrentHpPercent() < (view.attackers(v) >= 2 ? 85 : 73)
+			&& v.calculateDistance3D(p) < 900 && !ledger.healing(v, now) && GeoEngine.getInstance().canSeeTarget(p, v))
+			.min(Comparator.comparingInt(v -> AiBattleRules.healPriority(v.getCurrentHpPercent(), view.attackers(v)))).orElse(null);
+		if (ally == null) return;
+		Skill s = AiTacticsPlan.heal(p, ally, ally.getCurrentHpPercent() < 48);
+		if (s != null && cast(p, ally, s, now)) ledger.healingUntil(ally, now + AiBattleSkills.castMs(p, s) + 250);
+	}
+
+	private void peel(Player p, long now)
+	{
+		if (!free(p, now) || !AiBattleSkills.ready(p) || now < taunted.getOrDefault(p, 0L)) return;
+		Monster need = view.threats.stream().filter(m -> !AiBattleSkills.held(m) && !AiCrewFight.slept(m) &&
+			!ledger.pendingControl(m, now, false) && AiBot.victimOf(m) instanceof Player v && v != p &&
+			(AiTactics.ranged(v) || AiGroup.isSupport(v) || view.attackers(v) >= 2 || v.getCurrentHpPercent() < 55))
+			.max(Comparator.comparingDouble(m -> {
+				if (!(AiBot.victimOf(m) instanceof Player v)) return Double.NEGATIVE_INFINITY;
+				return (AiGroup.isSupport(v) ? 550 : 0) + 250 * view.attackers(v)
+					+ 12 * (100 - v.getCurrentHpPercent()) - p.calculateDistance2D(m);
+			})).orElse(null);
+		if (need == null) return;
+		Skill s = AiTactics.first(p, AiTactics.profile(p), "taunt", need, skill -> !skill.isAOE() &&
+			AiBattleSkills.canReach(p, need, skill) && (p.getCurrentMp() - AiBattleSkills.cost(skill) > p.getMaxMp() * .1));
+		if (s != null && cast(p, need, s, now)) taunted.put(p, now + 2500);
+	}
+
+	private void direct(Player p, long now)
+	{
+		Monster main = view.focus;
+		if (!p.isAutoPlaying() || !free(p, now) || !AiBattleSkills.ready(p)) return;
+		var w = TRACKED.get(p);
+		if (w == null || !w.participates()) return;
+		if (view.spread)
+		{
+			if (p.getTarget() instanceof Monster selected && avoid(selected, now)) stop(p, selected);
+			return;
+		}
+		if (main == null || !normal(main) || !main.isAutoAttackable(p) || p.calculateDistance3D(main) > 1500 ||
+			!GeoEngine.getInstance().canSeeTarget(p, main)) return;
+		if (p.getTarget() != null && !(p.getTarget() instanceof Monster)) return;
+		if (p.getTarget() instanceof Monster other && other != main) stop(p, other);
+		if (AiGroup.isSupport(p) && view.allies.size() > 1 && (view.danger || view.lowest < 73))
+		{
+			if (!p.isMoving() && now >= stepped.getOrDefault(p, 0L)) position(p, now);
+			return;
+		}
+		if (p.getTarget() != main) p.setTarget(main);
+		var pet = p.getSummon();
+		if (pet != null && !pet.isAlikeDead() && !pet.isCastingNow() && pet.hasAI() && pet.getAI().getAttackTarget() instanceof Monster other && other != main)
+		{
+			pet.getAI().setIntentionActive();
+			if (GeoEngine.getInstance().canSeeTarget(pet, main)) pet.getAI().setIntentionAttack(main);
+		}
+		if (now < stepped.getOrDefault(p, 0L) || p.isMoving() || p.isAttackingNow()) return;
+		if (position(p, now)) return;
+		boolean hand = w.bot != null ? w.bot.getHunt().handAllowed(p) : !AiGroup.isMystic(p);
+		if (hand && (p.getAI().getIntention() != Intention.ATTACK || p.getAI().getAttackTarget() != main) &&
+			p.getAI().getIntention() != Intention.CAST) p.getAI().setIntentionAttack(main);
+	}
+
+	private void stop(Player p, Monster mob)
+	{
+		if (p.getAI().getAttackTarget() == mob && p.getAI().getIntention() == Intention.ATTACK) p.getAI().setIntentionActive();
+		if (p.getTarget() == mob) p.setTarget(null);
+	}
+
+	private boolean position(Player p, long now)
+	{
+		if ((!AiGroup.isSupport(p) && !AiTactics.ranged(p)) || p.isMovementDisabled() || view.threats.size() < 2) return false;
+		Monster near = view.threats.stream().filter(m -> AiBot.onMe(m, p) && !AiBattleSkills.held(m) && AiTactics.melee(m))
+			.min(Comparator.comparingDouble(p::calculateDistance2D)).orElse(null);
+		if (near == null || ledger.pendingControl(near, now, false)) return false;
+		double distance = p.calculateDistance2D(near);
+		boolean kite = view.tactic == Tactic.KITE && p.getMoveSpeed() > near.getMoveSpeed() * 1.02;
+		if (distance > (kite ? 420 : 210) || distance < 1) return false;
+		int step = kite ? 340 : 220;
+		double dx = (p.getX() - near.getX()) / distance;
+		double dy = (p.getY() - near.getY()) / distance;
+		var geo = GeoEngine.getInstance();
+		for (double angle : new double[]{0, .8, -.8, 1.35, -1.35})
+		{
+			int x = (int)(p.getX() + (dx * Math.cos(angle) - dy * Math.sin(angle)) * step);
+			int y = (int)(p.getY() + (dy * Math.cos(angle) + dx * Math.sin(angle)) * step);
+			if (view.threats.stream().anyMatch(m -> m != near && AiBot.onMe(m, p) && !AiBattleSkills.held(m) && AiTactics.melee(m)
+				&& Math.hypot(m.getX() - x, m.getY() - y) < Math.min(175, m.calculateDistance2D(p)))) continue;
+			int z = geo.getHeight(x, y, p.getZ());
+			if (Math.abs(z - p.getZ()) > 80 || !geo.canMoveToTarget(p, x, y, z)) continue;
+			Monster main = view.focus;
+			if (Math.hypot(main.getX() - x, main.getY() - y) > 850 ||
+				!geo.canSeeTarget(x, y, z, main.getX(), main.getY(), main.getZ(), p.getInstanceId())) continue;
+			if (view.allies.size() > 1 && view.allies.stream().noneMatch(v -> p != v && Math.hypot(v.getX() - x, v.getY() - y) < 650)) continue;
+			if (World.getFirstVisibleObjectInRange(p, Monster.class, 800, other -> normal(other) && !view.threats.contains(other)
+				&& other.isAggressive() && Math.hypot(other.getX() - x, other.getY() - y) < 480) != null) continue;
+			p.getAI().setIntentionMoveTo(new org.l2jmobius.gameserver.entity.Location(x, y, z));
+			stepped.put(p, now + 2800);
+			return true;
+		}
+		return false;
+	}
+}

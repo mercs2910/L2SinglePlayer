@@ -63,6 +63,11 @@ final class AiTacticsOdds
 
 	// ---------------------------------------------------------------- the core's formulas
 
+	static boolean pvpOnly(Skill skill)
+	{
+		return PVP_ONLY.contains(skill.getId());
+	}
+
 	/** The skill puts an effect that has to land (a debuff with an activate rate). */
 	static boolean rolls(Skill s)
 	{

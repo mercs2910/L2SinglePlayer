@@ -64,6 +64,11 @@ public class CrewTest
 		order("я вернулся", "AUTO_OFF");
 		order("я тут", "AUTO_OFF");
 		order("Клер, ти головна, всі по асисту Клер", "CHIEF Claire");
+		order("Кожен свого", "SPREAD");
+		order("кожен бере свого моба", "SPREAD");
+		order("пусть каждый бьёт своего", "SPREAD");
+		order("розбирайте мобів", "SPREAD");
+		order("кожен свого вовка любить", "-");
 		order("Клер, тягни", "PULL Claire");
 		order("Клэр, тяни мобов сюда", "PULL Claire");
 		order("не тягни більше", "PULL_OFF");
@@ -143,6 +148,7 @@ public class CrewTest
 
 		constructor();
 		wolves();
+		quests();
 
 		check("nobody takes", -1, AiCrewGear.taker(new long[]
 		{
@@ -200,9 +206,11 @@ public class CrewTest
 		book.pack = "ARCHERS";
 		book.people = List.of("Torak", "Annie");
 		book.wolves.put("Annie", "QUEST");
+		book.quests.put("Claire", new AiCrewQuest.Trip(104, List.of("Torak", "Annie")).text());
 		final AiCrewLife.Book read = AiCrewLife.parse(AiCrewLife.json(Map.of("echo", book))).get("echo");
 		check("file", "ARCHERS 7 2 500 адени на \"Лук\" 500 true", read.pack + " " + read.kills.get("Echo") + " " + read.saves.get("Annie") + " " + read.goalTitle + " " + read.goalTo + " " + read.half);
 		check("file of the constructor", "[Torak, Annie] {Annie=QUEST}", read.people + " " + read.wolves);
+		check("file of the quests", "Trip[id=104, helpers=[Torak, Annie]]", AiCrewQuest.Trip.of(read.quests.get("Claire")));
 
 		final List<AiData.Zone> zones = List.of(zone(1, "here", 0, 5), zone(2, "near", 3000, 5), zone(3, "strong", 6000, 7), zone(4, "mid", 9000, 5), zone(5, "far", 90000, 6), zone(6, "high", 4000, 30));
 		check("places", "[near, strong, far]", AiCrewTrip.choose(zones, 5, 0, 0).stream().map(AiData.Zone::name).toList());
@@ -313,6 +321,42 @@ public class CrewTest
 		check("carries", 2, AiCrewWolf.stage(id -> bag.getOrDefault(id, 0), 0));
 		bag.clear();
 		check("the friends, then the exam", "4 5 6 3", AiCrewWolf.stage(id -> 0, 1) + " " + AiCrewWolf.stage(id -> 0, 3) + " " + AiCrewWolf.stage(id -> 0, 7) + " " + AiCrewWolf.stage(id -> 0, 6));
+	}
+
+	private static void quests()
+	{
+		order("Клер, іди зроби квест 104", "QUEST Claire 104");
+		order("Клер, іди зроби квест на соски", "QUEST Claire -1");
+		order("Степане, сходи сделай задание", "QUEST Stepan");
+		order("Клер і Степане, зробіть квест 104 для Степана", "QUEST Stepan 104 Claire");
+		order("Магнусе, допоможи Степану з квестом 101", "QUEST Stepan 101 Magnus");
+		order("відправ бафера і ДДшника, щоб зробили баферу квест", "QUEST @BUFF @HIT");
+		order("отправь хила с танком сделать квест 158", "QUEST @HEAL 158 @TANK");
+		order("Клер, повертайся, квест почекає", "QUEST_OFF Claire");
+		order("Степане і Клер, повертайтесь, квест почекає", "QUEST_OFF Stepan,Claire");
+		order("бафере, повертайся, квест почекає", "QUEST_OFF @BUFF");
+		order("допоможи Степану з квестом 104, Торак", "QUEST Stepan 104 Torak");
+		order("Клер, помоги мне с квестом 104", "-");
+		order("Клер, давай разом робити квест 104", "-");
+		order("Степан, дякую за квест", "-");
+		order("Клер, квест здали, молодець", "-");
+		order("Клер, за квест дали 500 адени", "-");
+		order("Клер, по квесту осталось 10 мобов", "-");
+		order("Клер, не забудь про квест", "-");
+		order("Ну все, квест здав, йдемо назад", "-");
+		order("всі повертайтесь, квест почекає", "QUEST_OFF");
+		order("Клер, підемо зі мною зробимо квест", "-");
+		order("Клер, який у тебе квест?", "-");
+		order("мені треба зробити квест", "-");
+		order("Клер, пройди квест на профу", "PROF Claire Claire");
+		check("the quest is named", "true true true false false false", AiCrewWords.titled("Клер, зроби квест Spirit of Mirrors") + " " + AiCrewWords.titled("Клер, іди зроби квест про дзеркала") + " " + AiCrewWords.titled("Торак, допоможи Степану з квестом духи дзеркал") + " " + AiCrewWords.titled("Клер, іди зроби квест") + " " + AiCrewWords.titled("Торак, допоможи Степану з квестом") + " " + AiCrewWords.titled("відправ бафера і ДДшника, щоб зробили баферу квест"));
+		order("Клер, зроби квест Spirit of Mirrors", "QUEST Claire");
+		order("Торак, допоможи Степану з квестом духи дзеркал", "QUEST Stepan Torak");
+		check("trades", "true true false true", AiCrewQuest.trade("@BUFF", AiCrewTactics.Part.WARCRY) + " " + AiCrewQuest.trade("@HIT", AiCrewTactics.Part.BOW) + " " + AiCrewQuest.trade("@HIT", AiCrewTactics.Part.HEAL) + " " + AiCrewQuest.trade("@HEAL", AiCrewTactics.Part.MANA));
+		check("whose kill", "true true false false false false false", AiCrewQuest.shared(257) + " " + AiCrewQuest.shared(101) + " " + AiCrewQuest.shared(70) + " " + AiCrewQuest.shared(100) + " " + AiCrewQuest.shared(508) + " " + AiCrewQuest.shared(604) + " " + AiCrewQuest.shared(-1));
+		check("a kill that costs something is the killer's own", "false false true true false", AiCrewQuest.shared(415) + " " + AiCrewQuest.shared(334) + " " + AiCrewQuest.risky(420, 20589) + " " + AiCrewQuest.risky(224, 27090) + " " + AiCrewQuest.risky(420, 20600));
+		final java.util.Set<String> page = new java.util.LinkedHashSet<>(List.of("a", "b", "c"));
+		check("his click, what moves, the first", "c b a null", AiCrewQuest.choose(page, java.util.Set.of(), "c", java.util.Set.of("b")) + " " + AiCrewQuest.choose(page, java.util.Set.of(), "x", java.util.Set.of("b")) + " " + AiCrewQuest.choose(page, java.util.Set.of("b"), null, java.util.Set.of("b")) + " " + AiCrewQuest.choose(page, page, null, java.util.Set.of()));
 	}
 
 	private static AiData.Zone zone(int id, String name, int x, int level)

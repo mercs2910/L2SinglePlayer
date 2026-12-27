@@ -974,7 +974,8 @@ final class AiHunt
 			return false; // Owner report 11.12 (quiz 11.12): the sweep first - the monsters on the bot wait (below 40% HP the sweep waits instead, AiReflex).
 		}
 		final WorldObject was = player.getTarget();
-		final Monster best = pressTarget(player, press, was);
+		final Monster own = AiCrewFight.own(_bot, AiCrew.captain(_bot)); // Owner request 25.12: everyone his own.
+		final Monster best = own != null ? own : pressTarget(player, press, was);
 		if (best == null)
 		{
 			return false;
@@ -1146,7 +1147,7 @@ final class AiHunt
 		}
 		for (Monster m : World.getVisibleObjectsInRange(me, Monster.class, PRESS_RANGE))
 		{
-			if (m.isAlikeDead() || m.isRaid() || m.isRaidMinion() || !m.isTargetable() || m.isInsideZone(ZoneId.PEACE) || _pressIgnore.containsKey(m.getObjectId()) || (pressTier(me, AiBot.victimOf(m), ownOnly) < 0) || !m.isAutoAttackable(me))
+			if (m.isAlikeDead() || m.isRaid() || m.isRaidMinion() || !m.isTargetable() || m.isInsideZone(ZoneId.PEACE) || AiBattle.blocked(me, m) || _pressIgnore.containsKey(m.getObjectId()) || (pressTier(me, AiBot.victimOf(m), ownOnly) < 0) || !m.isAutoAttackable(me))
 			{
 				continue;
 			}
@@ -1169,6 +1170,11 @@ final class AiHunt
 	 */
 	Monster pressTarget(Player me, List<Monster> press, WorldObject keep)
 	{
+		final Monster shared = AiBattle.focus(me);
+		if (shared != null && !_pressIgnore.containsKey(shared.getObjectId()))
+		{
+			return shared;
+		}
 		final Player leader = me.isInParty() ? me.getParty().getLeader() : null;
 		final boolean member = (leader != null) && (leader != me);
 		final WorldObject leaderTarget = member ? leader.getTarget() : null;
@@ -1284,6 +1290,16 @@ final class AiHunt
 		if (_reflex.sweeping())
 		{
 			return null; // Owner report 11.12 (quiz 11.12): no new target while the bot sweeps a spoiled corpse (the core walked to the next monster).
+		}
+		final Monster own = AiCrewFight.own(_bot, AiCrew.captain(_bot)); // Owner request 25.12: everyone his own.
+		if (own != null)
+		{
+			return (AiBot.victimOf(own) == null) && lootWaiting() ? null : petFirst(me, own);
+		}
+		final Monster shared = AiBattle.focus(me);
+		if (shared != null && !_pressIgnore.containsKey(shared.getObjectId()))
+		{
+			return shared;
 		}
 		final Creature picked = assistPick(me, core);
 		if ((picked != null) && !picked.isMonster())

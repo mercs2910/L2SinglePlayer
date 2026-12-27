@@ -475,7 +475,8 @@ final class AiCrewPack
 		sb.append(AiCrew.grid("Удвох", "squads 2", "Утрьох", "squads 3", "П'ятеро", "squads 5", "Семеро", "squads 7", "Дев'ятеро", "squads 9"));
 		sb.append("<br1>Що більше людей, то безпечніше, але досвід і здобич діляться на всіх.<br1>");
 		sb.append(AiCrew.head("Конструктор")).append("Збери будь-який склад сам, тактику під нього напише ШІ.<br1>");
-		sb.append(now == 1 ? AiCrew.grid("Зібрати", "squadb") : AiCrew.grid("Зібрати", "squadb", "Тактика", "squadt", "Вовки", "squadw", "Профи", "squadp"));
+		final AiCrewLife.Book book = AiCrewLife.book(owner.getName());
+		sb.append((now == 1) && book.quests.isEmpty() && book.wolves.isEmpty() && book.profs.isEmpty() ? AiCrew.grid("Зібрати", "squadb") : AiCrew.grid("Зібрати", "squadb", "Тактика", "squadt", "Вовки", "squadw", "Профи", "squadp", "Квести", "squadq"));
 		sb.append(AiCrew.head("Знайти самому")).append("Візьми в ціль будь-кого у світі й поклич до себе. Рівень і речі в нього свої.<br1>");
 		sb.append(AiCrew.grid("Покликати", "recruit", "Відпустити", "dismiss"));
 		AiCrew.window(owner, now == 1 ? "Створити пак" : "Склад бригади", sb.toString());
@@ -564,6 +565,11 @@ final class AiCrewPack
 				missing.add(AiCompanion.title(name) + " (ще проходить профу)");
 				continue;
 			}
+			if (AiCrewQuest.away(captain, name))
+			{
+				missing.add(AiCompanion.title(name) + " (ще на квесті)");
+				continue;
+			}
 			final String serves = AiCompanion.owner(name);
 			if (captain.equalsIgnoreCase(serves) && (AiBotManager.getInstance().getBot(name) != null))
 			{
@@ -585,6 +591,7 @@ final class AiCrewPack
 				// shortcut: one body for all the captain's heroes, nobody goes back to the first level; a body per hero when he plays several.
 				AiCrew.note(owner, AiCompanion.title(name) + " уже " + bot.getPlayer().getLevel() + " рівня: виріс з іншим твоїм героєм.");
 			}
+			bot.getQuest().errandReset(); // Another hero may have sent him for a quest.
 			AiCompanionService.roundNow(bot);
 			came.add(name);
 		}
@@ -672,9 +679,9 @@ final class AiCrewPack
 		}
 		crew.packLookAt = now;
 		final List<String> team = people(owner.getName());
-		for (String name : CORE) // Every start of the server brings the usual four into the world: who is not in the pack rests.
+		for (String name : AiCrewBuild.all()) // Who is not in the pack rests out of the world: free, he would outgrow the captain.
 		{
-			final AiBot bot = team.contains(name) || AiCrewWolf.away(owner.getName(), name) || AiCrewProf.away(owner.getName(), name) ? null : AiBotManager.getInstance().getBot(name);
+			final AiBot bot = team.contains(name) || AiCrewWolf.away(owner.getName(), name) || AiCrewProf.away(owner.getName(), name) || AiCrewQuest.away(owner.getName(), name) ? null : AiBotManager.getInstance().getBot(name);
 			if ((bot != null) && bot.isSpawned() && (AiCompanion.owner(name) == null))
 			{
 				bench(bot);
@@ -692,6 +699,7 @@ final class AiCrewPack
 		}
 		AiCrewWolf.tick(owner, now);
 		AiCrewProf.errands(owner);
+		AiCrewQuest.tick(owner, now);
 		AiCrewProf.tick(owner, now);
 		AiCrewTactics.tick(owner, crew, now);
 		AiCrewGear.tick(owner, now);
@@ -795,7 +803,7 @@ final class AiCrewPack
 	static boolean crowdTick(AiBot bot, Player me, Player owner, AiCrew.Team team)
 	{
 		final AiCrewTactics.Tactic tactic = AiCrewTactics.of(owner.getName());
-		if (tactic.opening() != AiCrewTactics.Opening.CROWD)
+		if ((tactic.opening() != AiCrewTactics.Opening.CROWD) || team.spread)
 		{
 			team.crowdAt = 0;
 			return false;
