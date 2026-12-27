@@ -15,6 +15,9 @@ import { EffectSlots, SkillIcon, sideLabels, tabNames, type EffectTab, type Entr
 import { SupportFilter, SupportLevels, sourceLabel } from '../support-filter.tsx'
 import { SetLibrary } from '../set-library.tsx'
 import { AdvisorWindow } from '../advisor-window.tsx'
+import { PartyInstructions } from '../advisor-results.tsx'
+import { readBuildLink, toCode } from '../advisor-request.ts'
+import { planFor } from '../advisor-report.ts'
 import { LevelControls } from '../level-controls.tsx'
 import { previewLevels, type LevelPreview } from '../level-preview.ts'
 import { equipmentAtLevel, sameEquipment } from '../equipment.ts'
@@ -55,10 +58,10 @@ import {
   type Build,
 } from '../engine.ts'
 import { Sidebar, ids } from '../controls.tsx'
-import { fmt, signed, description, effectNote } from '../format.ts'
+import { fmt, signed, description, effectNote, memberText } from '../format.ts'
 import { s } from '../styles.ts'
 
-const { effects, magic, classes, weapons, monsters, limits } = db
+const { effects, magic, weapons, monsters, limits } = db
 const examples: Record<string, Partial<Build>> = {
   Лучник: {},
   Дагер: { job: 108, weapon: 6590, position: 'back' },
@@ -211,7 +214,7 @@ function BuffList({ b, r, apply, roster, setRoster }: BuffListProps) {
       const provider = own
         ? 'Власне вміння · рів. ' + own
         : source
-          ? sourceLabel(source)
+          ? sourceLabel(source, roster)
           : external && pool
             ? 'Поза складом'
             : ''
@@ -657,6 +660,7 @@ function Content() {
   const [linkedFile, setLinkedFile] = useState<ChatBuild | null>(null)
   const [levelError, setLevelError] = useState('')
   const [manualSource, setManualSource] = useState<Build>()
+  const [partyOpen, openParty] = useState(false)
   const [trial, setTrial] = useState<{
     preview: LevelPreview
     chat: ChatBuild | null
@@ -742,17 +746,38 @@ function Content() {
     setChat(next)
     setState((!restore && drafts[variant + '-' + index]) || chatState(next))
   }
+  function openBuild(text: string) {
+    const request = readBuildLink(text)
+    const link: ChatBuild = {
+      request,
+      report: planFor(initial, [], request),
+      variant: 0,
+      index: 0,
+      drafts: {},
+    }
+    const next = chatState(link)
+    setLinkedFile(link)
+    flagLink(false)
+    replace(next, link)
+    try {
+      window.history.replaceState(null, '', '#build=' + encodeURIComponent(toCode(request)))
+    } catch {
+      // A local HTML file can still display the build without history access.
+    }
+  }
   const { build: b, pin } = state
   const current = currentLevels(chat, state, manualSource)
   const r = calculate(b)
   const ref = pin && calculate(pin)
   function apply(build: Build) {
     const sameJob = build.job === b.job
-    replace(
-      { ...state, build: normalize(build) },
-      sameJob ? chat : null,
-      sameJob && sameEquipment(b, build) ? manualSource : undefined,
-    )
+    let source = sameJob && sameEquipment(b, build) ? manualSource : undefined
+    // A trip below a skill's unlock level is temporary. A deliberate edit
+    // of the spell or buff list instead becomes the new choice for this hero.
+    if (source && build.spell !== b.spell) source = { ...source, spell: build.spell }
+    if (source && (build.buffs !== b.buffs || build.buffOrder !== b.buffOrder))
+      source = { ...source, buffs: build.buffs, buffOrder: build.buffOrder }
+    replace({ ...state, build: normalize(build) }, sameJob ? chat : null, source)
   }
   function patch(change: Partial<Build>) {
     if (change.level !== undefined && change.level !== b.level) {
@@ -763,7 +788,14 @@ function Content() {
         setManualSource(source)
         setState({
           ...state,
-          build: normalize({ ...b, ...change, ...equipmentAtLevel(source, change.level) }),
+          build: normalize({
+            ...b,
+            spell: source.spell,
+            buffs: source.buffs,
+            buffOrder: source.buffOrder,
+            ...change,
+            ...equipmentAtLevel(source, change.level),
+          }),
         })
       }
       return
@@ -774,7 +806,13 @@ function Content() {
     const levels = current.players.map((m, i) => (i === index ? level : m.level))
     try {
       changeLevels(
-        previewLevels(trial?.preview.source ?? current, levels, current.builds, trial?.preview.autoGear),
+        previewLevels(
+          trial?.preview.source ?? current,
+          levels,
+          current.builds,
+          trial?.preview.autoGear,
+          current.players,
+        ),
       )
     } catch (e) {
       setLevelError((e as Error).message)
@@ -851,6 +889,8 @@ function Content() {
                     <AdvisorWindow
                       b={b}
                       roster={state.roster}
+                      partyOpen={partyOpen}
+                      closeParty={() => openParty(false)}
                       chat={chat ?? linkedFile}
                       selectChat={(v, i) => selectChat(v, i, true)}
                       apply={(plan, preview) => {
@@ -875,15 +915,26 @@ function Content() {
               {chat && (linkedFile || chat.report.party) && (
                 <ChatHeader chat={chat} builds={current.builds} select={selectChat} />
               )}
-              {ready && (state.roster.length > 0 || chat?.report.party) && (
+              {ready && (
                 <LevelControls
                   key={current.players.map((m) => m.job).join('-')}
                   current={current}
                   index={chat?.index ?? 0}
                   preview={trial?.preview}
                   change={changeLevels}
+                  manual={
+                    chat
+                      ? undefined
+                      : {
+                          initialLevel: manualSource?.level,
+                          openLink: openBuild,
+                          setLevel: (level) => patch({ level }),
+                          party: () => openParty(true),
+                        }
+                  }
                 />
               )}
+              {chat?.report.party && <PartyInstructions plan={chat.report.variants[chat.variant]} />}
               {levelError && (
                 <Text size="sm" xstyle={s.down}>
                   {levelError}
@@ -894,8 +945,7 @@ function Content() {
                 <HStack xstyle={s.pin} wrap="wrap" hAlign="between" gap={2} vAlign="center">
                   <VStack gap={1}>
                     <Text weight="semibold">
-                      База · {classes[pin.job].name} {pin.level} · {fmt(ref.dps, 1)} DPS ·{' '}
-                      {signed(r.dps - ref.dps)} DPS
+                      База · {memberText(pin)} · {fmt(ref.dps, 1)} DPS · {signed(r.dps - ref.dps)} DPS
                     </Text>
                     <Text type="supporting">
                       {weapons[pin.weapon].name} +{pin.enchant} · {magic[pin.spell]?.name ?? 'Автоатака'}{' '}
@@ -931,11 +981,7 @@ function Content() {
                   <section {...stylex.props(s.mobileOnly)}>
                     <Button
                       width="100%"
-                      label={
-                        showProfile
-                          ? 'Сховати налаштування'
-                          : classes[b.job].name + ' · ' + b.level + ' · Налаштування'
-                      }
+                      label={showProfile ? 'Сховати налаштування' : memberText(b) + ' · Налаштування'}
                       onClick={() => show(!showProfile)}
                     />
                   </section>

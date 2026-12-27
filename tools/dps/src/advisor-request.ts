@@ -295,8 +295,13 @@ const numberWords: Record<string, string> = {
   чотири: '4',
 }
 const skillNames = new Map<string, number>([
+  ['берсом', 1062],
+  ['берцем', 1062],
+  ['берцом', 1062],
   ['берса', 1062],
   ['берс', 1062],
+  ['берца', 1062],
+  ['берц', 1062],
   ['bers', 1062],
   ['ков', 1363],
   ['кову', 1363],
@@ -355,7 +360,7 @@ function readLocal(
   })
   const partyInput =
     asParty ||
-    /(?:^|[^\p{L}])(?:пачк[ауиі]|пак|паку|pack|party|склад групи|вся група|група з)(?!\p{L})/u.test(
+    /(?:^|[^\p{L}])(?:пачк[ауиі]|пак[ау]?|конст[ауиі]|pack|party|склад групи|вся група|група з)(?!\p{L})/u.test(
       clean,
     )
   if (partyInput && list.length) {
@@ -575,6 +580,22 @@ function readLocal(
   return validateRequest(r, roster)
 }
 
+// Decode only the inert build code. Never visit a pasted URL.
+export const isBuildLink = (value: string) => /^(?:https?:\/\/|#build=)/i.test(value.trim())
+export function readBuildLink(value: string) {
+  const text = value.trim()
+  if (/^ADEN1\b/i.test(text)) return readCode(text)
+  const fragment = text.match(/^(?:https?:\/\/[^#\s]+)?#build=(.+)$/i)?.[1]
+  if (!fragment || fragment.length > 18000)
+    throw new Error('Встав повне посилання з #build= або код ADEN1.')
+  let code: string
+  try {
+    code = decodeURIComponent(fragment)
+  } catch {
+    throw new Error('Посилання неповне. Скопіюй його повністю з чату.')
+  }
+  return readCode(code)
+}
 export const isCode = (value: string) => /^(?:ADEN1\b|\{|\x60{3})/i.test(value.trim())
 export function parseRequest(
   value: string,
@@ -584,6 +605,7 @@ export function parseRequest(
   defaultLevel?: number,
 ) {
   const text = value.trim()
+  if (isBuildLink(text)) return readBuildLink(text)
   return !text
     ? {}
     : isCode(text)

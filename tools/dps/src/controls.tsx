@@ -210,7 +210,10 @@ export function Sidebar({
               Професія
               <select
                 {...stylex.props(s.input)}
-                value={b.job}
+                value={actual}
+                title={lineage(b.job)
+                  .map((id) => classes[id].name)
+                  .join(' → ')}
                 onChange={(e) => patch({ job: +e.target.value, spell: 0 })}
               >
                 {[4, 3, 2, 1].map((n) => (
@@ -237,7 +240,6 @@ export function Sidebar({
               onChange={(level) => patch({ level })}
             />
           </section>
-          {actual !== b.job && <Text type="supporting">На цьому рівні діє {classes[actual].name}.</Text>}
           <section {...stylex.props(s.pair)}>
             <Picker
               label="Зброя та SA"

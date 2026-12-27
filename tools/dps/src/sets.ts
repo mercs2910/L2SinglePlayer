@@ -1,6 +1,5 @@
 import {
   db,
-  actualClass,
   attrs,
   calculate,
   normalize,
@@ -14,12 +13,20 @@ import {
   type Supporter,
   type SupportPool,
 } from './engine.ts'
-import { description, effectNote, fmt, profession, signed } from './format.ts'
+import {
+  description,
+  effectNote,
+  fmt,
+  casterName,
+  memberText,
+  removeInstruction,
+  signed,
+} from './format.ts'
 import { roleNames, roleFor, type Member } from './advisor.ts'
 import type { PartyPlan } from './party-advisor.ts'
 import { validateRequest } from './advisor-request.ts'
 
-const { classes, effects, weapons, sets, jewels, magic, monsters, limits } = db
+const { effects, weapons, sets, jewels, magic, monsters, limits } = db
 export const setsKey = 'aden-dps-sets-1'
 
 export type SavedSet = {
@@ -29,11 +36,17 @@ export type SavedSet = {
   required: number
   build: Build
   roster: Supporter[]
-  party?: { id: number; position: number; member: Member; goal?: 'dps' }
+  party?: {
+    id: number
+    position: number
+    member: Member
+    goal?: 'dps'
+    remove?: { id: number; rank: number }[]
+  }
 }
 
 export function setTitle(b: Build) {
-  return classes[actualClass(b)].name + ' ' + b.level
+  return memberText(b)
 }
 
 export function captureSet(build: Build, roster: Supporter[], library: SavedSet[]): SavedSet {
@@ -62,6 +75,10 @@ export function captureParty(plan: PartyPlan, library: SavedSet[]) {
     const item = captureSet(result.build, result.roster, next)
     item.party = { id, position: i, member: { ...member, role } }
     if (plan.fighterDamage !== undefined) item.party.goal = 'dps'
+    const remove = plan.common
+      .filter((p) => p.removeFrom?.includes(i + 1))
+      .map(({ id, rank }) => ({ id, rank }))
+    if (remove.length) item.party.remove = remove
     item.name = 'Пачка ' + id + ' · ' + (i + 1) + ' · ' + setTitle(item.build)
     item.required = result.priorities.filter((p) => p.locked).length
     next.push(item)
@@ -102,6 +119,24 @@ export function readSets(raw: string | null): SavedSet[] {
       )
         throw new Error('Invalid party member')
       validateRequest({ members: [member] })
+      const remove = item.party.remove
+      if (
+        remove !== undefined &&
+        (!Array.isArray(remove) ||
+          remove.length > 1 ||
+          member.role !== 'tank' ||
+          remove.some(
+            (p) =>
+              !p ||
+              !Number.isInteger(p.id) ||
+              !effects[p.id]?.removable ||
+              effects[p.id].group !== 'BERSERKER' ||
+              !Number.isInteger(p.rank) ||
+              p.rank < 1 ||
+              p.rank > effects[p.id].max,
+          ))
+      )
+        throw new Error('Invalid personal removal')
     }
     seen.add(item.id)
     return {
@@ -131,10 +166,7 @@ export function effectKind(id: number) {
 }
 
 export function rosterText(roster: Supporter[]) {
-  return (
-    roster.map(({ job, level }) => profession(job) + ' ' + level).join(', ') ||
-    'Без обмежень за професіями'
-  )
+  return roster.map(memberText).join(', ') || 'Без обмежень за професіями'
 }
 
 function sources(
@@ -142,6 +174,7 @@ function sources(
   rank: number,
   pool: SupportPool | null,
   changes: ReturnType<typeof supportChanges>,
+  roster: Supporter[],
 ) {
   if (effects[id].category === 'self') return ''
   const next = changes.get(id)
@@ -151,7 +184,7 @@ function sources(
   if (!skill) return 'Група не має цього вміння, запропонуй заміну'
   const available = Object.entries(skill.sources)
     .filter(([, max]) => max >= Math.min(rank, skill.max))
-    .map(([job]) => profession(+job))
+    .map(([job]) => casterName(+job, roster))
     .join(' або ')
   return skill.max >= rank ? available : `Група дає лише рів. ${skill.max} (${available})`
 }
@@ -196,7 +229,7 @@ function exampleText(item: SavedSet, index: number) {
     return details(
       `${i + 1}. ${prefix}${skillText(id, rank)}`,
       effectKind(id),
-      sources(id, rank, pool, changes),
+      sources(id, rank, pool, changes, roster),
       effectNote(id, rank),
       description(b, id, rank) || 'Без ефекту за цих умов',
     )
@@ -222,6 +255,9 @@ function exampleText(item: SavedSet, index: number) {
             'Учасник ' + (item.party.position + 1),
             'Роль — ' + roleNames[item.party.member.role ?? roleFor(b.job)],
             'Пріоритет ×' + (item.party.member.weight ?? 1),
+          ),
+          ...(item.party.remove ?? []).map(
+            ({ id, rank }) => 'Після групових бафів · ' + removeInstruction(b, id, rank),
           ),
         ]
       : []),
@@ -256,7 +292,7 @@ export function forAI(items: SavedSet[]) {
     'Використай мої набори як приклади для підбору схожого білда.',
     ...(items.some((item) => item.party)
       ? [
-          'Набори однієї пачки — одночасні учасники. Підбери спільні ефекти для всієї пачки та окремі доповнення для кожної ролі. Врахуй пріоритет кожного учасника.',
+          'Набори однієї пачки — одночасні учасники. Пісні, танці й ритми мають бути однаковими для всіх. Скороти кількість дій за допомогою масових бафів. Врахуй пріоритет кожного учасника й особисте зняття берса танком.',
         ]
       : items.length > 1
         ? ['Коли підходять кілька прикладів, віддавай перевагу тому, що вище у списку.']

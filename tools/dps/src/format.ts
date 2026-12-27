@@ -1,9 +1,36 @@
-import { db, operations, lineage, type Build } from './engine.ts'
+import { db, operations, lineage, actualClass, type Supporter, type Build } from './engine.ts'
 
 export const fmt = (value: number, digits = 0) =>
   value.toLocaleString('uk-UA', { maximumFractionDigits: digits })
 export const signed = (value: number, digits = 1) => (value > 0 ? '+' : '') + fmt(value, digits)
 export const profession = (job: number) => db.classes[lineage(job)[2] ?? job].name
+export const currentProfession = (member: Supporter) => db.classes[actualClass(member)].name
+export const memberText = (member: Supporter) => currentProfession(member) + ' ' + member.level
+export function numberedProfession(member: Supporter, index: number, players: Supporter[]) {
+  const job = actualClass(member)
+  const repeated = players.some((m, i) => i !== index && actualClass(m) === job)
+  return (repeated ? index + 1 + '. ' : '') + db.classes[job].name
+}
+export function casterName(job: number, roster: Supporter[]) {
+  const member = roster.find((m) => m.job === job)
+  return member ? currentProfession(member) : profession(job)
+}
+export function removeInstruction(b: Build, id: number, rank: number) {
+  const penalties = operations(b, id, rank, 'details')
+    .filter(({ stat, op, value }) => (stat === 'pDef' || stat === 'mDef') && op === 'mul' && value < 1)
+    .sort((a, b) => Number(b.stat === 'pDef') - Number(a.stat === 'pDef'))
+    .map(
+      ({ stat, value }) =>
+        '−' + fmt(100 * (1 - value), 1) + '% ' + (stat === 'pDef' ? 'P.Def' : 'M.Def'),
+    )
+  return (
+    'зняти ' +
+    db.effects[id].name +
+    ' ' +
+    rank +
+    (penalties.length ? ', щоб уникнути штрафів ' + penalties.join(' та ') : '')
+  )
+}
 
 const names: Record<string, string> = {
   pAtk: 'Фіз. атака',

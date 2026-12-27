@@ -9,7 +9,7 @@ import { Switch } from '@astryxdesign/core/Switch'
 import { Text } from '@astryxdesign/core/Text'
 import { Plus, X } from 'lucide-react'
 import { db, lineage, slots, type Build, type Supporter } from './engine.ts'
-import { profession } from './format.ts'
+import { profession, currentProfession } from './format.ts'
 import {
   roleFor,
   roleNames,
@@ -163,7 +163,7 @@ function GroupEditor({
               label: 'Пачка ' + id,
               description: items
                 .filter((item) => item.party?.id === id)
-                .map((item) => profession(item.build.job))
+                .map((item) => currentProfession(item.build))
                 .join(', '),
             }))}
             onChange={(value) => {
@@ -201,7 +201,15 @@ function GroupEditor({
                 <Selector
                   label={'Професія учасника ' + n}
                   value={String(m.job)}
-                  options={jobs}
+                  options={jobs.map((job) =>
+                    job.value === String(m.job)
+                      ? {
+                          ...job,
+                          label: currentProfession(m),
+                          description: profession(m.job) + ' → ' + db.classes[m.job].name,
+                        }
+                      : job,
+                  )}
                   isLabelHidden
                   width="100%"
                   size="sm"

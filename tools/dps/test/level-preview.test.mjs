@@ -34,7 +34,7 @@ function verify(preview) {
   const plan = report.variants[0]
   const decoded = readCode(toCode(request))
   assert.equal(decoded.mode, 'fixed')
-  for (const { member, result } of plan.characters) {
+  for (const [i, { member, result, role }] of plan.characters.entries()) {
     const b = result.build
     assert.equal(b.job, member.job)
     assert.equal(b.level, member.level)
@@ -52,7 +52,13 @@ function verify(preview) {
       assert.ok(rank <= max && rank > 0, id + ' at ' + member.level + ' exceeds ' + max)
       assert.equal(rank, b.buffs[id])
     }
-    for (const shared of plan.common) assert.equal(b.buffs[shared.id], shared.rank)
+    for (const shared of plan.common) {
+      if (shared.removeFrom?.includes(i + 1)) {
+        assert.equal(role, 'tank')
+        assert.equal(db.effects[shared.id].group, 'BERSERKER')
+        assert.equal(b.buffs[shared.id], undefined)
+      } else assert.equal(b.buffs[shared.id], shared.rank)
+    }
     const actual = calculate(b).dps
     assert.ok(Number.isFinite(actual))
     assert.equal(result.dps, actual)

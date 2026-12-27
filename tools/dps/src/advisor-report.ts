@@ -1,6 +1,6 @@
 import { db, slots, type Build, type Supporter } from './engine.ts'
 import { equipmentText } from './equipment.ts'
-import { fmt, signed, profession, description } from './format.ts'
+import { fmt, signed, memberText, currentProfession, removeInstruction, description } from './format.ts'
 import { rosterText } from './sets.ts'
 import {
   complete,
@@ -15,7 +15,7 @@ import {
 import { isFighter, partySearch, type PartyPlan, type PartyAdvice } from './party-advisor.ts'
 
 export type Report = PartyAdvice & { party: boolean; conditions: string[] }
-export const memberText = (s: Supporter) => profession(s.job) + ' ' + s.level
+export { memberText }
 export const roleHint: Record<Role, string> = {
   damage: 'Першими йдуть бафи з найбільшим внеском у середній DPS. Потім захист і підтримка.',
   tank: 'Важливі HP, CP, MP, захист, блок щитом та отримане лікування. За силу удару балів немає.',
@@ -134,6 +134,38 @@ export function variantText(plan: PartyPlan, party: boolean) {
 export function describePriority(p: Priority) {
   return db.effects[p.id].name + ' ' + p.rank + ' · ' + p.source + ' · ' + p.reason
 }
+export function actionSummary(plan: PartyPlan) {
+  const a = plan.actions
+  if (!a) return ''
+  return (
+    'Усього дій ' +
+    a.total +
+    ' · На всіх ' +
+    a.shared +
+    ' · Окремо ' +
+    a.individual +
+    ' · Зняття ' +
+    a.removals
+  )
+}
+export function removalLines(plan: PartyPlan, index?: number) {
+  return plan.common.flatMap(({ id, rank, removeFrom = [] }) =>
+    removeFrom
+      .filter((n) => index === undefined || index === n - 1)
+      .map((n) => {
+        const { member, role, result } = plan.characters[n - 1]
+        return (
+          roleNames[role] +
+          ' №' +
+          n +
+          ' (' +
+          currentProfession(member) +
+          ') · ' +
+          removeInstruction(result.build, id, rank)
+        )
+      }),
+  )
+}
 export function reportText(report: Report, index = 0, brief = false) {
   const plan = report.variants[index]
   const lines = [
@@ -151,11 +183,14 @@ export function reportText(report: Report, index = 0, brief = false) {
   }
   const damage = report.party && fighterSummary(plan)
   if (damage) lines.push(damage)
+  if (plan.actions) lines.push(actionSummary(plan))
   const shared = new Set(plan.common.map((p) => p.id))
   if (plan.common.length) {
     lines.push('', 'На всю пачку за пріоритетом')
     for (const [i, p] of plan.common.entries())
       lines.push(i + 1 + '. ' + db.effects[p.id].name + ' ' + p.rank + ' · ' + p.source)
+    const removals = removalLines(plan)
+    if (removals.length) lines.push('', 'Після групових бафів, перед персональними', ...removals)
   }
   for (const [n, { member, role, result }] of plan.characters.entries()) {
     lines.push(
@@ -182,7 +217,7 @@ export function reportText(report: Report, index = 0, brief = false) {
             .map((p) => db.effects[p.id].name)
             .join(', '),
       )
-      lines.push(rows.length ? 'Окремо на персонажа' : 'Досить спільних ефектів')
+      lines.push(rows.length ? 'Окремо на персонажа' : 'Додаткові бафи не потрібні')
     }
     for (const [i, p] of rows.slice(0, brief ? 8 : undefined).entries())
       lines.push(i + 1 + '. ' + describePriority(p))

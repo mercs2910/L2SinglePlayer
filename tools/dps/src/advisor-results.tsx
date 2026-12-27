@@ -8,6 +8,8 @@ import { Selector } from '@astryxdesign/core/Selector'
 import { db, type Build } from './engine.ts'
 import { roleNames, type Priority } from './advisor.ts'
 import {
+  actionSummary,
+  removalLines,
   battleText,
   fighterSummary,
   memberText,
@@ -17,7 +19,7 @@ import {
   variantText,
   type Report,
 } from './advisor-report.ts'
-import { splitCasts } from './party-advisor.ts'
+import { splitCasts, type PartyPlan } from './party-advisor.ts'
 import { fmt } from './format.ts'
 import { SkillIcon } from './slots.tsx'
 import { s } from './styles.ts'
@@ -65,6 +67,22 @@ function Effects({ rows, b }: { rows: Priority[]; b: Build }) {
   )
 }
 
+export function PartyInstructions({ plan, index }: { plan: PartyPlan; index?: number }) {
+  if (!plan.actions) return null
+  return (
+    <VStack gap={1}>
+      <Text type="supporting" size="sm">
+        {actionSummary(plan)}
+      </Text>
+      {removalLines(plan, index).map((line) => (
+        <Text key={line} weight="semibold" xstyle={s.gold} size="sm">
+          {line}
+        </Text>
+      ))}
+    </VStack>
+  )
+}
+
 export function AdvisorResults({
   report,
   variant,
@@ -86,7 +104,12 @@ export function AdvisorResults({
   const ids = new Set(plan.common.map((p) => p.id))
   const shared = plan.common.map((p) => ({
     ...p,
-    reason: p.dpsGain && p.dpsGain > 0.05 ? '+' + fmt(p.dpsGain, 1) + ' DPS бійців' : '',
+    reason: [
+      p.dpsGain && p.dpsGain > 0.05 ? '+' + fmt(p.dpsGain, 1) + ' DPS бійців' : '',
+      p.removeFrom?.length ? 'Потім зняти · №' + p.removeFrom.join(', №') : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
     locked: false,
   }))
   const individual = splitCasts(plan, index)
@@ -149,6 +172,7 @@ export function AdvisorResults({
       {party && (
         <>
           {damage && <Text weight="semibold">{damage}</Text>}
+          <PartyInstructions plan={plan} index={view === 'shared' ? undefined : index} />
           <Text type="supporting" size="sm">
             {plan.characters.map(({ member }, n) => n + 1 + '. ' + memberText(member)).join(' · ')}
           </Text>
@@ -192,7 +216,9 @@ export function AdvisorResults({
       )}
       {view === 'shared' ? (
         <Text type="supporting" size="sm">
-          Наклади ці бафи на всю пачку. У «Окремо» є додаткові вміння для кожного учасника.
+          Спочатку наклади спільні бафи. Пісні, танці й ритми однакові для всіх.
+          {!!plan.actions?.removals && ' Потім танк знімає із себе позначений баф.'} Наприкінці додай
+          персональні бафи з «Окремо».
         </Text>
       ) : (
         <VStack gap={1}>

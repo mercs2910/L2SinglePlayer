@@ -37,6 +37,15 @@ export const s = stylex.create({
   up: { color: 'var(--color-text-success)' },
   down: { color: 'var(--color-text-error)' },
   muted: { color: 'var(--color-text-secondary)' },
+  levelHeading: { lineHeight: '1.75rem' },
+  levelBar: {
+    backgroundColor: 'var(--color-background-card)',
+    borderInlineStart: '3px solid var(--color-text-warning)',
+    borderRadius: 'var(--radius-container)',
+    paddingInline: 'var(--spacing-3)',
+    paddingBlock: 'var(--spacing-2)',
+    minWidth: 0,
+  },
   faint: { opacity: 0.65 },
   details: {
     backgroundColor: 'var(--color-background-card)',

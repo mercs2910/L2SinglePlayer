@@ -23,6 +23,7 @@ export type Effect = {
   pair?: { types: string[]; replaces: number[]; strength: number[]; note: string; tooltip: string[] }
   massOf?: number
   party?: boolean
+  removable?: boolean
   clan?: boolean
   mp?: number[]
   duration?: number
@@ -143,7 +144,9 @@ export type SupportPool = Record<number, { max: number; sources: Ranks }>
 
 export function learned(b: Supporter, tree: 'learn' | 'gives' = 'learn') {
   const ranks: Ranks = {}
-  for (let id = b.job; id !== -1; id = classes[id].parent) {
+  // job remembers the chosen branch. Only the class attained at this level
+  // and its ancestors can contribute skills, even for early custom grants.
+  for (let id = actualClass(b); id !== -1; id = classes[id].parent) {
     for (const [level, skill, rank] of classes[id][tree]) {
       if (level <= b.level) ranks[skill] = Math.max(ranks[skill] ?? 0, rank)
     }
@@ -176,7 +179,7 @@ export function restoreSupporters(saved: Supporter[] = []) {
 
 export const tankSkills = [...db.support, ...db.debuffs].filter((id) => effects[id].tank)
 export function ownTankSkills(b: Supporter): Ranks {
-  const known = learned({ job: actualClass(b), level: b.level }, 'gives')
+  const known = learned(b, 'gives')
   return Object.fromEntries(tankSkills.filter((id) => known[id]).map((id) => [id, known[id]]))
 }
 
@@ -195,7 +198,7 @@ export function supportPool(roster: Supporter[], player?: Supporter): SupportPoo
       item.max = Math.max(item.max, rank)
     }
   }
-  for (const member of roster) include(member, learned({ ...member, job: actualClass(member) }, 'gives'))
+  for (const member of roster) include(member, learned(member, 'gives'))
   if (player) include(player, ownTankSkills(player))
   return pool
 }

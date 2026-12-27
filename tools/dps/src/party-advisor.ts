@@ -23,18 +23,28 @@ import {
   type Request,
   type Role,
 } from './advisor.ts'
-import { profession } from './format.ts'
+import { currentProfession, casterName } from './format.ts'
 
 const { effects } = db
 export const maxParty = 9
 export type CharacterPlan = { member: Member; role: Role; result: Recommendation }
-export type SharedCast = { id: number; rank: number; source: string; gain: number; dpsGain?: number }
+export type SharedCast = {
+  id: number
+  rank: number
+  source: string
+  gain: number
+  dpsGain?: number
+  // One-based positions, matching the numbered party and the CLI report.
+  removeFrom?: number[]
+}
+export type PartyActions = { shared: number; individual: number; removals: number; total: number }
 export type PartyPlan = {
   characters: CharacterPlan[]
   common: SharedCast[]
   extra: Supporter[]
   score: number
   fighterDamage?: number
+  actions?: PartyActions
   notes: string[]
 }
 export type PartyAdvice = { compared: number; variants: PartyPlan[] }
@@ -50,11 +60,14 @@ function compare(a: Score, b: Score) {
   return Math.abs(dps) > 1e-7 ? dps : Math.abs(a.points - b.points) > 1e-7 ? a.points - b.points : 0
 }
 export const isFighter = (role: Role) => role === 'damage' || role === 'sustain'
+// A removed buff still takes a slot when it first lands. Keep the cast in
+// the plan until all group spells have been allocated, but never score it.
+type Cast = Candidate & { remove?: boolean }
 type Seat = {
   actor: Actor
   member: Member
   weight: number
-  picks: Candidate[]
+  picks: Cast[]
   remaining: Actor['available']
   single: Candidate[]
   score: Score
@@ -75,21 +88,58 @@ function providers(members: Supporter[]) {
 function accepts(seat: Seat, p: Candidate) {
   return seat.remaining[p.slot] > 0 && !seat.picks.some((other) => overlaps(p.id, other.id))
 }
-function evaluate(seat: Seat, picks: Candidate[]): Score {
-  const value = seat.actor.value(picks)
+function retained(picks: Cast[]) {
+  return picks.some((p) => p.remove) ? picks.filter((p) => !p.remove) : picks
+}
+function evaluate(seat: Seat, picks: Cast[]): Score {
+  const value = seat.actor.value(retained(picks))
   return {
     dps: seat.maximize ? value.average - seat.actor.baseAverage : 0,
     points: seat.weight * value.partyScore,
   }
 }
 const total = (seats: Seat[]) => seats.reduce((sum, s) => plus(sum, s.score), zero)
-function include(seat: Seat, p: Candidate) {
+function include(seat: Seat, p: Cast) {
   seat.picks.push(p)
   seat.remaining[p.slot]--
   seat.score = evaluate(seat, seat.picks)
 }
 function gain(seat: Seat, p: Candidate) {
   return minus(evaluate(seat, [...seat.picks, p]), seat.score)
+}
+
+// The only routine correction in this party: tanks remove the defence
+// penalty from group Berserker. Everyone keeps the same songs and dances.
+function tankDropsBerserker(s: Seat, p: Candidate) {
+  const effect = effects[p.id]
+  return (
+    s.actor.role === 'tank' &&
+    p.slot === 'normal' &&
+    effect.group === 'BERSERKER' &&
+    effect.party &&
+    effect.removable
+  )
+}
+function groupCast(seats: Seat[], ps: Candidate[]) {
+  let score = zero
+  const picks: Cast[] = ps.map((p, i) => {
+    if (tankDropsBerserker(seats[i], p)) return { ...p, remove: true }
+    score = plus(score, gain(seats[i], p))
+    return p
+  })
+  return { picks, score }
+}
+
+function effort(picks: (Cast | undefined)[]) {
+  const active = picks.filter((p): p is Cast => !!p)
+  const removals = active.filter((p) => p.remove).length
+  const casts = active.some((p) => effects[p.id].party) ? 1 : active.length
+  return { total: casts + removals, removals }
+}
+function simpler(a: (Cast | undefined)[], b: (Cast | undefined)[]) {
+  const x = effort(a),
+    y = effort(b)
+  return x.total < y.total || (x.total === y.total && x.removals < y.removals)
 }
 
 // A weaker single (for instance the Bishop's early rank of Improved
@@ -111,7 +161,7 @@ function refine(seats: Seat[], group: Candidate[][], required: Set<number>) {
     }
     const base = total(seats)
     let top = zero
-    let next = seats.map((s) => {
+    let next: (Cast | undefined)[] = seats.map((s) => {
       let value = zero,
         result: Candidate | undefined
       for (const p of s.single) {
@@ -127,14 +177,84 @@ function refine(seats: Seat[], group: Candidate[][], required: Set<number>) {
     })
     for (const ps of group) {
       if (!family(ps[0]) || !seats.every((s, i) => accepts(s, ps[i]))) continue
-      const n = seats.reduce((sum, s, i) => plus(sum, gain(s, ps[i])), zero)
-      if (compare(n, top) > 0) {
-        top = n
-        next = ps
+      const group = groupCast(seats, ps)
+      const diff = compare(group.score, top)
+      if (diff > 0 || (diff === 0 && simpler(group.picks, next))) {
+        top = group.score
+        next = group.picks
       }
     }
-    const winner = compare(plus(top, base), oldScore) > 0 ? next : old
+    const diff = compare(plus(top, base), oldScore)
+    const winner = diff > 0 || (diff === 0 && simpler(next, old)) ? next : old
     for (const [i, p] of winner.entries()) if (p) include(seats[i], p)
+  }
+}
+
+// Compare the actual number of commands. Harmless effects can stay in unused
+// slots, but a cast may never displace a member's higher-priority choice.
+function combineSingles(seats: Seat[], pool: SupportPool, required: Set<number>) {
+  const ids = new Set(seats.flatMap((s) => s.picks.map((p) => p.id)))
+  const moves = []
+  for (const id of ids) {
+    const mass = massSpells.get(id)
+    if (!mass || !pool[mass]) continue
+    const rank = pool[mass].max
+    const old = seats.map((s) => s.picks.find((p) => p.id === id))
+    const count = old.filter(Boolean).length
+    if (count < 2 || old.some((p) => p && p.rank !== rank)) continue
+    const berserker = effects[mass].group === 'BERSERKER'
+    const picks = seats.map((s, i): Cast | undefined => {
+      const p = s.actor.choice(mass, rank)
+      if (!p) return
+      if (old[i]) return p
+      if (!accepts(s, p)) return
+      if (tankDropsBerserker(s, p)) return { ...p, remove: true }
+      if (berserker && s.actor.role !== 'tank') return p
+      if (compare(gain(s, p), zero) >= 0) return p
+    })
+    if (!picks.every((p): p is Cast => !!p)) continue
+    const { total, removals } = effort(picks)
+    // One group cast plus one tank click is preferable to two separate
+    // targets. Do not add a mass cast for a lone damage dealer.
+    if (count > total || (berserker && count === total))
+      moves.push({ id, mass, old, picks, saved: count - total, removals })
+  }
+  // When several mass buffs compete for the same spare slot, use the one
+  // saving more clicks first. At equal cost avoid manual removals.
+  moves.sort((a, b) => b.saved - a.saved || a.removals - b.removals)
+  for (const { id, mass, old, picks } of moves) {
+    if (!seats.every((s, i) => old[i] || accepts(s, picks[i]))) continue
+    seats.forEach((s, i) => {
+      if (old[i]) {
+        s.picks[s.picks.indexOf(old[i])] = picks[i]
+        s.score = evaluate(s, s.picks)
+      } else include(s, picks[i])
+    })
+    if (required.delete(id)) required.add(mass)
+  }
+}
+
+// The player first receives every group buff, removes the ones marked in
+// the plan, then has space for personal casts. Never free a dance slot.
+function fillAfterRemoval(seats: Seat[]) {
+  for (const s of seats) {
+    const freed = s.picks.filter((p) => p.remove).length
+    if (!freed) continue
+    s.remaining.normal += freed
+    while (s.remaining.normal > 0) {
+      let best: Candidate | undefined,
+        merit = zero
+      for (const p of s.single) {
+        if (p.slot !== 'normal' || !accepts(s, p)) continue
+        const delta = gain(s, p)
+        if (compare(delta, merit) > 0) {
+          best = p
+          merit = delta
+        }
+      }
+      if (!best) break
+      include(s, best)
+    }
   }
 }
 
@@ -142,6 +262,12 @@ function refine(seats: Seat[], group: Candidate[][], required: Set<number>) {
 // the same slot on each member. A party-only spell never becomes a single.
 function planCasts(seats: Seat[], pool: SupportPool, request: Request) {
   const ids = availableIds(pool)
+  // An explicitly requested Berserker is a mandatory cast, not a demand
+  // to keep the defence penalty on tanks after it lands.
+  for (const id of request.require ?? []) {
+    const mass = massSpells.get(id) ?? id
+    if (effects[id].group === 'BERSERKER' && pool[mass] && !ids.includes(mass)) ids.push(mass)
+  }
   const group: Candidate[][] = []
   for (const id of ids) {
     if (!effects[id].party) continue
@@ -149,17 +275,41 @@ function planCasts(seats: Seat[], pool: SupportPool, request: Request) {
     if (ps.every((p) => p !== null)) group.push(ps)
   }
   const individual = ids.filter((id) => !effects[id].party)
-  for (const seat of seats) seat.single = seat.actor.options(pool, individual)
+  for (const seat of seats)
+    seat.single = seat.actor
+      .options(pool, individual)
+      .filter((p) => seat.actor.role !== 'tank' || effects[p.id].group !== 'BERSERKER')
   const required = new Set<number>()
+  // "Keep active" may start with music on only one saved character. Bring
+  // everyone to that rank, or reject the lineup if no bard or slot allows it.
+  for (const seat of seats)
+    for (const id of seat.actor.locked) {
+      if (effects[id].category !== 'music' || required.has(id)) continue
+      const rank = seat.actor.original.buffs[id]
+      for (const other of seats) {
+        if (other.actor.original.buffs[id] === rank) continue
+        if (pool[id]?.max !== rank) return
+        const p = other.actor.choice(id, rank)
+        if (!p || !accepts(other, p)) return
+        include(other, p)
+      }
+      required.add(id)
+    }
   for (const id of request.require ?? []) {
-    const cast = group.find((ps) => ps[0].id === id) ?? group.find((ps) => matches(ps[0].id, id))
+    if (required.has(id)) continue
+    const cast =
+      group.find((ps) => ps[0].id === id) ??
+      group.find((ps) => effects[ps[0].id].massOf === id) ??
+      group.find((ps) => matches(ps[0].id, id))
     if (cast) {
       if (required.has(cast[0].id)) continue
       if (!seats.every((s, i) => accepts(s, cast[i]))) return
-      seats.forEach((s, i) => include(s, cast[i]))
+      const { picks } = groupCast(seats, cast)
+      seats.forEach((s, i) => include(s, picks[i]))
       required.add(cast[0].id)
     } else {
       for (const seat of seats) {
+        if (effects[id].group === 'BERSERKER' && seat.actor.role === 'tank') continue
         if (seat.actor.locked.some((old) => matches(old, id))) continue
         const p = seat.single.find((p) => p.id === id) ?? seat.single.find((p) => matches(p.id, id))
         if (!p) return
@@ -193,14 +343,14 @@ function planCasts(seats: Seat[], pool: SupportPool, request: Request) {
         if (chosen) singleGain = plus(singleGain, merit)
         return chosen
       })
-      let together: Candidate[] | undefined
+      let together: Cast[] | undefined
       let max = singleGain
       for (const ps of group) {
         if (ps[0].slot !== slot || !seats.every((s, i) => accepts(s, ps[i]))) continue
-        const combined = seats.reduce((sum, s, i) => plus(sum, gain(s, ps[i])), zero)
-        if (compare(combined, max) > 0) {
-          max = combined
-          together = ps
+        const group = groupCast(seats, ps)
+        if (compare(group.score, max) > 0) {
+          max = group.score
+          together = group.picks
         }
       }
       const next = together ?? best
@@ -212,23 +362,8 @@ function planCasts(seats: Seat[], pool: SupportPool, request: Request) {
     }
   }
   refine(seats, group, required)
-  // A single-target effect can be cast as one mass spell only when it is
-  // present at the same rank in every plan and that rank is actually learned.
-  for (const p of seats[0].picks) {
-    const mass = massSpells.get(p.id)
-    if (
-      !mass ||
-      pool[mass]?.max !== p.rank ||
-      !seats.every((s) => s.picks.some((x) => x.id === p.id && x.rank === p.rank))
-    )
-      continue
-    const casts = seats.map((s) => s.actor.choice(mass, p.rank))
-    if (!casts.every((x) => x !== null)) continue
-    seats.forEach((s, i) => {
-      s.picks[s.picks.findIndex((x) => x.id === p.id)] = casts[i]
-    })
-    if (required.delete(p.id)) required.add(mass)
-  }
+  combineSingles(seats, pool, required)
+  fillAfterRemoval(seats)
   return required
 }
 
@@ -244,10 +379,11 @@ function assemble(
   const characters = seats.map(({ actor, picks, member }) => ({
     member,
     role: actor.role,
-    result: actor.finish(picks, required, pool, roster, true),
+    result: actor.finish(retained(picks), required, pool, roster, true),
   }))
-  const common = seats[0].picks
-    .filter((p) => effects[p.id].party)
+  const shared = new Map<number, Cast>()
+  for (const seat of seats) for (const p of seat.picks) if (effects[p.id].party) shared.set(p.id, p)
+  const common = [...shared.values()]
     .map(({ id, rank }) => {
       let lost = zero
       for (const s of seats)
@@ -263,9 +399,19 @@ function assemble(
         )
       const source = Object.entries(pool[id].sources)
         .filter(([, r]) => r >= rank)
-        .map(([job]) => profession(+job))
+        .map(([job]) => casterName(+job, roster))
         .join(' / ')
-      return { id, rank, source, gain: lost.points, dpsGain: lost.dps }
+      const removeFrom = seats.flatMap((s, i) =>
+        s.picks.some((p) => p.id === id && p.remove) ? [i + 1] : [],
+      )
+      return {
+        id,
+        rank,
+        source,
+        gain: lost.points,
+        dpsGain: lost.dps,
+        ...(removeFrom.length ? { removeFrom } : {}),
+      }
     })
     .sort(
       (a, b) =>
@@ -284,7 +430,15 @@ function assemble(
         ? 'За однакового DPS враховано пріоритети учасників.'
         : 'Під час вибору спільних ефектів враховано підвищений пріоритет позначених учасників.',
     )
-  return { characters, common, extra, score, fighterDamage, notes }
+  const individual = seats.reduce((n, s) => n + s.picks.filter((p) => !effects[p.id].party).length, 0)
+  const removals = common.reduce((n, c) => n + (c.removeFrom?.length ?? 0), 0)
+  const actions = {
+    shared: common.length,
+    individual,
+    removals,
+    total: common.length + individual + removals,
+  }
+  return { characters, common, extra, score, fighterDamage, notes, actions }
 }
 
 function order(
@@ -328,7 +482,7 @@ export function* partySearch(
     if (debuffs.length > db.limits.MaxDebuffAmount)
       throw new Error(
         'У ' +
-          profession(member.job) +
+          currentProfession(member) +
           ' разом із дебафами цілі понад чотири ефекти. Перевір набір і ціль.',
       )
     const current = { ...(own ?? b), target: b.target, custom: b.custom, night: b.night, debuffs }
@@ -379,12 +533,18 @@ export function* partySearch(
     if (best.length >= 3 && order(best[2], { score, fighterDamage }) < 0) continue
     const result = assemble(seats, required, extra, roster, pool, score, fighterDamage)
     best.push(result)
-    best.sort((a, b) => order(a, b) || a.extra.length - b.extra.length)
+    best.sort(
+      (a, b) =>
+        order(a, b) ||
+        a.actions!.total - b.actions!.total ||
+        a.actions!.removals - b.actions!.removals ||
+        a.extra.length - b.extra.length,
+    )
     best.splice(3)
   }
   if (!best.length)
     throw new Error(
-      'Не виходить дати обов’язкові бафи всім учасникам. Перевір професії, рівні та вільні місця.',
+      'Не виходить дати обов’язкові бафи й однакову музику всім учасникам. Перевір рівні, вільні місця та збережені ефекти.',
     )
   return { compared, variants: best }
 }

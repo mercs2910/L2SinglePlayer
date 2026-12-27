@@ -30,6 +30,7 @@ export type LevelPreview = {
   request: Request
   report: Report
   previous: Build[]
+  previousPlayers: Supporter[]
   skipped: number[]
   autoGear: boolean
 }
@@ -72,6 +73,7 @@ export function previewLevels(
   levels: number[],
   previous = source.builds,
   autoGear = true,
+  previousPlayers = source.players,
 ): LevelPreview {
   if (
     levels.length !== source.players.length ||
@@ -134,7 +136,7 @@ export function previewLevels(
   const report = planFor(gear[0], team, request, gear)
   if (skipped.length)
     report.conditions.push('Поки недоступно · ' + skipped.map((id) => db.effects[id].name).join(', '))
-  return { source, request, report, previous, skipped, autoGear }
+  return { source, request, report, previous, previousPlayers, skipped, autoGear }
 }
 
 function average(b: Build) {

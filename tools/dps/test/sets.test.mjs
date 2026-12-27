@@ -43,7 +43,7 @@ test('sets are independent snapshots including the roster, personal choices and 
 test('the AI sees a lower rank from a Bishop and can recognize legacy songs and dances', () => {
   const b = preset(initial, [11004, 269, 274])
   const text = forAI([captureSet(b, team, [])])
-  assert.match(text, /Improved Critical Attack .*рів\. 11.*Група дає лише рів\. 4 \(Bishop\)/)
+  assert.match(text, /Improved Critical Attack .*рів\. 11.*Група дає лише рів\. 4 \(Cardinal\)/)
   assert.match(text, /Song of Hunter .*Пісня/)
   assert.match(text, /Dance of Fire .*Танець/)
   assert.doesNotMatch(text, /\[Обов’язково\]/)
@@ -68,12 +68,12 @@ test('effect priority is stable, independent of DPS and explicit in the AI text'
   assert.match(text, /№1 — найважливіше/)
   assert.match(text, /Лучник для фарму/)
   assert.ok(text.includes(saved.note))
-  assert.match(text, /Warcryer 78, Bishop 80/)
+  assert.match(text, /Doom Cryer 78, Cardinal 80/)
   assert.match(
     text,
-    /1\. \[Обов’язково\] Chant of Movement \(ID 11017, рів\. 5\).*Комбінований баф · Warcryer/,
+    /1\. \[Обов’язково\] Chant of Movement \(ID 11017, рів\. 5\).*Комбінований баф · Doom Cryer/,
   )
-  assert.match(text, /2\. \[Обов’язково\] Chant of Critical Attack .*Warcryer.*Сила кріта \+35%/)
+  assert.match(text, /2\. \[Обов’язково\] Chant of Critical Attack .*Doom Cryer.*Сила кріта \+35%/)
   assert.match(text, /3\. Chant of Victory /)
   assert.match(text, /4\. Vicious Stance .*без слота/)
   assert.match(text, /5\. Rhythm of Critical .*Ритм · Група не має/)
@@ -115,7 +115,7 @@ test('one file can rank distinct examples and describe a manual target, magic, g
   assert.match(text, /INT \+4/)
   assert.ok(text.includes(db.jewels[6658].name))
   assert.ok(text.includes(db.sets[58].name))
-  assert.match(text, /Acumen .*Баф · Prophet ·/)
+  assert.match(text, /Acumen .*Баф · Hierophant ·/)
   assert.match(text, /Бафи не вибрані/)
   assert.equal(moveItem(all, 0, -1), all)
   assert.equal(moveItem(all, 1, 2), all)

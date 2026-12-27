@@ -16,7 +16,7 @@ import {
   meets,
 } from '../src/engine.ts'
 import { roleFor, advise, prepareHero, buffers, healers } from '../src/advisor.ts'
-import { parseRequest, readCode, toCode, modelPrompt } from '../src/advisor-request.ts'
+import { parseRequest, readCode, readBuildLink, toCode, modelPrompt } from '../src/advisor-request.ts'
 import { adviseParty, splitCasts } from '../src/party-advisor.ts'
 import { fighterDps, planFor, reportText } from '../src/advisor-report.ts'
 import { captureParty, captureSet, readSets, forAI } from '../src/sets.ts'
@@ -54,12 +54,24 @@ function verify(result, { keep = [], free = 24, music = 12 } = {}) {
 function checkParty(plan) {
   const shared = new Set(plan.common.map((c) => c.id))
   assert.ok(plan.characters.length <= 9)
+  assert.equal(shared.size, plan.common.length)
+  const music = plan.common.filter((c) => db.effects[c.id].category === 'music')
+  const removes = plan.common.reduce((n, c) => n + (c.removeFrom?.length ?? 0), 0)
+  assert.equal(plan.actions.shared, shared.size)
+  assert.equal(plan.actions.removals, removes)
+  assert.equal(plan.actions.total, shared.size + plan.actions.individual + removes)
   for (const [i, c] of plan.characters.entries()) {
     verify(c.result)
     for (const cast of plan.common) {
       assert.ok(db.effects[cast.id].party)
-      assert.equal(c.result.build.buffs[cast.id], cast.rank)
+      if (cast.removeFrom?.includes(i + 1)) {
+        assert.equal(c.role, 'tank')
+        assert.equal(db.effects[cast.id].group, 'BERSERKER')
+        assert.ok(db.effects[cast.id].removable)
+        assert.equal(c.result.build.buffs[cast.id], undefined)
+      } else assert.equal(c.result.build.buffs[cast.id], cast.rank)
     }
+    assert.equal(slots(c.result.build).music, music.length)
     for (const p of splitCasts(plan, i)) {
       assert.ok(!shared.has(p.id))
       assert.ok(!db.effects[p.id].party || p.locked)
@@ -75,8 +87,8 @@ test('fixed archer uses exactly named casters, real marginal DPS and one instanc
   assert.ok(v.build.buffs[1356])
   assert.ok(!v.build.buffs[1363])
   assert.equal(v.priorities[0].id, 11033)
-  assert.ok(v.priorities[0].source.includes('Bladedancer'))
-  assert.ok(v.priorities[0].source.includes('Sword Singer'))
+  assert.ok(v.priorities[0].source.includes('Spectral Dancer'))
+  assert.ok(v.priorities[0].source.includes('Sword Muse'))
   assert.equal(v.average.toFixed(1), '1844.9')
   for (const p of v.priorities)
     assert.ok(Math.abs(v.dps - calculate(withBuff(v.build, p.id, 0)).dps - p.gain) < 1e-6)
@@ -216,10 +228,11 @@ test('mixed party shares mass casts and gets targeted choices for physical, defe
   assert.equal(mage.result.build.spell, 1239)
   assert.ok(tank.result.build.buffs[1389] && !tank.result.build.buffs[1388])
   assert.ok(archer.result.build.buffs[1388] && !archer.result.build.buffs[1389])
-  assert.ok(!tank.result.build.buffs[1062] && archer.result.build.buffs[1062])
+  assert.ok(!tank.result.build.buffs[21062] && archer.result.build.buffs[21062])
+  assert.deepEqual(p.common.find((c) => c.id === 21062).removeFrom, [1])
   assert.ok(p.common.some((c) => c.id === 31005))
   assert.ok(p.common.some((c) => c.id === 11033))
-  assert.ok(!p.common.some((c) => c.id === 21388 || c.id === 21389 || c.id === 21062))
+  assert.ok(!p.common.some((c) => c.id === 21388 || c.id === 21389))
   assert.match(reportText(report), /На всю пачку.*\n.*Mass/)
   assert.match(reportText(report), /Окремо на персонажа/)
 })
@@ -236,7 +249,103 @@ test('reconsiders weak single buffs, handles one elemental rhythm, one knight au
   const low = group([member(92), member(100, 40), member(107, 80), member(90, 67)])
   checkParty(low)
   assert.ok(!low.common.some((p) => p.id === 11051))
-  assert.equal(low.common.find((p) => p.id === 11033).source, 'Bladedancer')
+  assert.equal(low.common.find((p) => p.id === 11033).source, 'Spectral Dancer')
+})
+test('one mass cast and one tank removal preserve roles, saved instructions and final defence', () => {
+  const r = request('Конста, два лучники 78, танк 78, ПП 78, БД 78, з берцем')
+  assert.deepEqual(r.require, [1062])
+  const report = planFor(initial, [], r)
+  const p = report.variants[0]
+  checkParty(p)
+  assert.ok(p.common.some((c) => c.id === 11033))
+  assert.deepEqual(p.common.find((c) => c.id === 21062).removeFrom, [3])
+  assert.equal(p.actions.removals, 1)
+  for (const [i, c] of p.characters.entries()) {
+    assert.equal(c.result.build.buffs[21062], i === 2 ? undefined : 2)
+    assert.ok(!c.result.build.buffs[1062])
+    assert.ok(!c.result.priorities.some((x) => x.id === 21062 && i === 2))
+  }
+  const text = reportText(report, 0, true)
+  assert.match(text, /Танк №3 .*зняти Mass Berserker Spirit 2.*−8% P.Def та −16% M.Def/)
+  const items = readSets(JSON.stringify(captureParty(p, [])))
+  assert.deepEqual(items[2].party.remove, [{ id: 21062, rank: 2 }])
+  assert.equal(items[0].party.remove, undefined)
+  assert.match(forAI(items), /зняти Mass Berserker Spirit 2/)
+  items[2].party.remove = [{ id: 11033, rank: 7 }]
+  assert.throws(() => readSets(JSON.stringify(items)))
+})
+test('party-only rage lands on the tank even in the first seat and never lets a bard drop music', () => {
+  const p = group(list(90, 92, 92, 115, 107), { goal: 'dps' })
+  checkParty(p)
+  assert.deepEqual(p.common.find((c) => c.id === 1261).removeFrom, [1])
+  assert.equal(p.actions.removals, 1)
+  assert.ok(!p.characters[0].result.build.buffs[1261])
+  assert.ok(p.characters.slice(1).every((c) => c.result.build.buffs[1261] === 2))
+  assert.ok(p.common.some((c) => c.id === 11033))
+  assert.ok(
+    db.support
+      .filter((id) => db.effects[id].category === 'music')
+      .every((id) => db.effects[id].party && !db.effects[id].removable),
+  )
+  const blocked = group([{ ...member(90), free: 0 }, ...list(92, 92, 115, 107)], { goal: 'dps' })
+  assert.ok(blocked.characters.every((c) => !c.result.build.buffs[1261]))
+  assert.equal(blocked.actions.removals, 0)
+})
+test('only tanks remove Berserker, a lone DD gets a single cast, all restrictions still apply', () => {
+  const one = group(list(90, 92, 98))
+  assert.equal(one.characters[1].result.build.buffs[1062], 2)
+  assert.ok(!one.common.some((p) => p.id === 21062))
+  assert.equal(one.actions.removals, 0)
+  const mixed = group(
+    [{ ...member(90), role: 'damage' }, { ...member(92), role: 'tank' }, ...list(92, 90, 92, 98)],
+    { require: [1062] },
+  )
+  assert.deepEqual(mixed.common.find((c) => c.id === 21062).removeFrom, [2, 4])
+  assert.equal(mixed.characters[0].result.build.buffs[21062], 2)
+  assert.equal(mixed.actions.removals, 2)
+  checkParty(mixed)
+  const ban = group(list(90, 92, 92, 98, 115), { exclude: [1062] })
+  assert.equal(ban.actions.removals, 0)
+  assert.ok(
+    ban.characters.every(
+      (c) => !c.result.priorities.some((p) => db.effects[p.id].group === 'BERSERKER'),
+    ),
+  )
+  const scarce = group([{ ...member(90), free: 0 }, ...list(92, 92, 98)])
+  assert.ok(scarce.characters.slice(1, 3).every((c) => c.result.build.buffs[1062] === 2))
+  assert.ok(!scarce.common.some((c) => c.id === 21062))
+})
+test('locked music must be shared at the same rank or the party cannot be performed', () => {
+  const saved = withBuff(initial, 11033, 7)
+  const p = adviseParty(saved, { members: list(92, 92, 107), keep: true }).variants[0]
+  assert.ok(p.common.some((c) => c.id === 11033 && c.rank === 7))
+  assert.ok(p.characters.every((c) => c.result.build.buffs[11033] === 7))
+  assert.throws(() => adviseParty(saved, { members: list(92, 92, 98), keep: true }), /однакову музику/)
+  assert.throws(
+    () =>
+      adviseParty(saved, {
+        members: [member(92), { ...member(92), music: 0 }, member(107)],
+        keep: true,
+      }),
+    /однакову музику/,
+  )
+})
+test('pasted links accept the validated build schema and reject malformed or unrelated input', () => {
+  const code = 'ADEN1 {"members":[[92,40],[97,40]]}'
+  const result = readCode(code)
+  const hash = '#build=' + encodeURIComponent(code)
+  for (const text of [code, hash, 'http://127.0.0.1:8798/' + hash]) {
+    assert.deepEqual(readBuildLink(text), result)
+    assert.deepEqual(parseRequest(text, initial, []), result)
+  }
+  for (const bad of [
+    'https://example.com/',
+    'javascript:alert(1)' + hash,
+    '#build=%',
+    '#build=' + encodeURIComponent('ADEN1 {"cmd":"test"}'),
+    '#build=' + 'x'.repeat(18001),
+  ])
+    assert.throws(() => readBuildLink(bad))
 })
 test('scarce slots and party-only skills never create a fictional selective cast', () => {
   const p = group([
@@ -454,8 +563,9 @@ test('party DPS is a separate goal that changes actual casts before ranking line
   const query = 'Пак, 2 лучники 78, танк 76, БД 77, добери до 2 сапортів, один хіл'
   const base = request(query)
   const balanced = adviseParty(initial, base).variants[0]
-  assert.deepEqual(balanced.extra, list(105, 98))
-  assert.equal(fighterDps(balanced).after.toFixed(1), '3751.3')
+  assert.deepEqual(balanced.extra, list(105, 115))
+  assert.deepEqual(balanced.common.find((p) => p.id === 1261).removeFrom, [3])
+  assert.equal(fighterDps(balanced).after.toFixed(1), '4060.9')
   const r = request('$dps ' + query + ', максимум DPS')
   assert.equal(r.goal, 'dps')
   assert.deepEqual(r, readCode(toCode(r)))
@@ -465,12 +575,14 @@ test('party DPS is a separate goal that changes actual casts before ranking line
   assert.deepEqual(p.extra, list(97, 116))
   assert.equal(p.fighterDamage.toFixed(1), '4134.8')
   assert.ok(p.common.some((c) => c.id === 1390) && !p.common.some((c) => c.id === 1391))
-  assert.ok(p.characters.slice(0, 2).every((c) => c.result.build.buffs[1062] === 1))
+  assert.ok(p.characters.slice(0, 2).every((c) => c.result.build.buffs[21062] === 1))
+  assert.deepEqual(p.common.find((c) => c.id === 21062).removeFrom, [3])
+  assert.equal(p.characters[2].result.build.buffs[21062], undefined)
   assert.ok(p.common.some((c) => c.id === 1363 && c.dpsGain > 0))
   assert.equal(p.characters[0].role, 'damage')
   assert.equal(p.characters[2].role, 'tank')
   assert.match(reportText(report), /Максимум DPS бійців/)
-  assert.match(reportText(report), /Bishop 80, Warcryer 80 · 4\s134,8 DPS бійців/)
+  assert.match(reportText(report), /Cardinal 80, Doom Cryer 80 · 4\s134,8 DPS бійців/)
   for (const [index, v] of report.variants.entries()) {
     checkParty(v)
     assert.ok(Math.abs(v.fighterDamage - fighterDps(v).after) < 1e-6)

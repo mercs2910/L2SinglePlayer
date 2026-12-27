@@ -439,6 +439,17 @@ def register(i):
         target = s.findtext("targetType")
         if target in ("PARTY", "PARTY_CLAN"):
             e["party"] = True
+            # RequestDispel and AiBattleSet.drop use the same three skill flags.
+            # A party plan always keeps its music identical across all members.
+            if (
+                category != "music"
+                and s.findtext("canBeDispeled", "true").lower() == "true"
+                and s.findtext("stayAfterDeath", "false").lower() == "false"
+                and s.findtext("isDebuff", "false").lower() == "false"
+            ):
+                e["removable"] = True
+        elif category == "music":
+            raise ValueError(f"Review non-party music skill {i}")
         if target == "PARTY_CLAN":
             e["clan"] = True
         if (

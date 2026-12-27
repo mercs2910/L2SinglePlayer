@@ -16,7 +16,14 @@ import { levelSource, type LevelPreview } from './level-preview.ts'
 import { AdvisorForm, startingForm, type Form } from './advisor-form.tsx'
 import { AdvisorResults } from './advisor-results.tsx'
 import type { ChatBuild } from './chat-build.tsx'
-import { parseRequest, readCode, toCode, modelPrompt, validateRequest } from './advisor-request.ts'
+import {
+  parseRequest,
+  readCode,
+  toCode,
+  modelPrompt,
+  validateRequest,
+  isBuildLink,
+} from './advisor-request.ts'
 import { memberText, planSearch, reportText, type Report } from './advisor-report.ts'
 import { s } from './styles.ts'
 
@@ -32,6 +39,7 @@ const packs = [
 
 function resolveForm(b: Build, roster: Supporter[], form: Form, value: string): Form {
   const changes = parseRequest(value, b, roster, !!form.r.members, form.r.supportLevel)
+  if (isBuildLink(value)) return { r: changes, gear: [] }
   const r = { ...form.r, ...changes }
   if (changes.members) {
     delete r.job
@@ -71,11 +79,21 @@ function resolveForm(b: Build, roster: Supporter[], form: Form, value: string): 
 type Props = {
   b: Build
   roster: Supporter[]
+  partyOpen: boolean
+  closeParty: () => void
   apply: (selection: ChatBuild, preview: LevelPreview | null) => void
   chat: ChatBuild | null
   selectChat: (variant: number, index: number) => void
 }
-export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Props) {
+export function AdvisorWindow({
+  b,
+  roster,
+  apply,
+  chat: linked,
+  selectChat,
+  partyOpen,
+  closeParty,
+}: Props) {
   const [open, show] = useState(false)
   const [form, setForm] = useState(() => startingForm(b, roster))
   const [items, library] = useState<SavedSet[]>([])
@@ -120,15 +138,16 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
       warn('Не вдалося прочитати набори. Підбір працює без збереження.')
     }
   }
-  function start() {
+  function start(group = false) {
     clear()
     if (
+      group ||
       !last.current ||
       last.current.b !== b ||
       last.current.roster !== roster ||
       found === linked?.report
     ) {
-      setForm(startingForm(b, roster))
+      setForm(startingForm(b, roster, group))
       write('')
       reset()
     }
@@ -136,6 +155,9 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
     last.current = { b, roster }
     show(true)
   }
+  useEffect(() => {
+    if (partyOpen) start(true)
+  }, [partyOpen])
   function openLinkedPlan() {
     if (!linked) return
     reset()
@@ -151,6 +173,7 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
     window.clearTimeout(timer.current)
     wait(false)
     show(false)
+    closeParty()
   }
   function run(next: Form) {
     reset()
@@ -264,7 +287,12 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
           onClick={openLinkedPlan}
         />
       )}
-      <Button size="sm" icon={<Icon icon={WandSparkles} />} label="Підібрати білд" onClick={start} />
+      <Button
+        size="sm"
+        icon={<Icon icon={WandSparkles} />}
+        label="Підібрати білд"
+        onClick={() => start()}
+      />
       <Dialog
         isOpen={open}
         onOpenChange={(v) => {

@@ -6,7 +6,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
 import { UsersRound, X } from 'lucide-react'
 import { db, supportJobs, type Supporter, type SupportPool } from './engine.ts'
-import { profession } from './format.ts'
+import { profession, currentProfession, numberedProfession } from './format.ts'
 import { s } from './styles.ts'
 
 const { classes, limits } = db
@@ -34,10 +34,14 @@ const options = jobs.map((job) => ({
 }))
 const levels = Array.from({ length: limits.MaximumPlayerLevel }, (_, i) => limits.MaximumPlayerLevel - i)
 
-export function sourceLabel(buff: SupportPool[number]) {
+export function sourceLabel(buff: SupportPool[number], roster: Supporter[]) {
   return Object.entries(buff.sources)
     .sort((a, b) => b[1] - a[1])
-    .map(([job, rank]) => shortName(+job) + ' · рів. ' + rank)
+    .map(([job, rank]) => {
+      const member = roster.find((s) => s.job === +job)
+      const name = member && member.level < 40 ? currentProfession(member) : shortName(+job)
+      return name + ' · рів. ' + rank
+    })
     .join(' / ')
 }
 
@@ -86,36 +90,42 @@ export function SupportFilter({ roster, onChange }: Props) {
 export function SupportLevels({ roster, onChange }: Props) {
   return (
     <HStack gap={2} wrap="wrap" vAlign="center">
-      {roster.map((member) => (
-        <HStack key={member.job} xstyle={s.supporter} gap={2} vAlign="center">
-          <Text size="sm" weight="semibold">
-            {shortName(member.job)}
-          </Text>
-          <select
-            aria-label={'Рівень сапорта ' + profession(member.job)}
-            {...stylex.props(s.rank)}
-            value={member.level}
-            onChange={(event) =>
-              onChange(
-                roster.map((item) => (item === member ? { ...item, level: +event.target.value } : item)),
-              )
-            }
-          >
-            {levels.map((level) => (
-              <option value={level} key={level}>
-                Рів. {level}
-              </option>
-            ))}
-          </select>
-          <IconButton
-            label={'Прибрати ' + profession(member.job)}
-            icon={<X size={15} />}
-            size="sm"
-            variant="ghost"
-            onClick={() => onChange(roster.filter((item) => item !== member))}
-          />
-        </HStack>
-      ))}
+      {roster.map((member, i) => {
+        const name = numberedProfession(member, i, roster)
+        return (
+          <HStack key={member.job} xstyle={s.supporter} gap={2} vAlign="center">
+            <Text size="sm" weight="semibold">
+              {name}
+            </Text>
+            <select
+              aria-label={'Рівень сапорта ' + name}
+              title={profession(member.job) + ' → ' + classes[member.job].name}
+              {...stylex.props(s.rank)}
+              value={member.level}
+              onChange={(event) =>
+                onChange(
+                  roster.map((item) =>
+                    item === member ? { ...item, level: +event.target.value } : item,
+                  ),
+                )
+              }
+            >
+              {levels.map((level) => (
+                <option value={level} key={level}>
+                  Рів. {level}
+                </option>
+              ))}
+            </select>
+            <IconButton
+              label={'Прибрати ' + name}
+              icon={<X size={15} />}
+              size="sm"
+              variant="ghost"
+              onClick={() => onChange(roster.filter((item) => item !== member))}
+            />
+          </HStack>
+        )
+      })}
       <Button size="sm" variant="ghost" label="Усі сапорти" onClick={() => onChange([])} />
     </HStack>
   )

@@ -239,6 +239,7 @@ function main(words) {
           score: v.score,
           fighterDps: party ? fighterDps(v) : undefined,
           supports: v.extra,
+          actions: v.actions,
           shared: v.common,
           members: v.characters.map(({ member, role, result }) => ({
             ...member,

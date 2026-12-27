@@ -1,7 +1,6 @@
 import {
   db,
   initial,
-  actualClass,
   learned,
   calculate,
   normalize,
@@ -17,7 +16,7 @@ import {
   type Supporter,
   type SupportPool,
 } from './engine.ts'
-import { profession, signed, description } from './format.ts'
+import { casterName, signed, description } from './format.ts'
 import { equipmentAtLevel, exampleEquipment, sameEquipment } from './equipment.ts'
 
 const { effects, limits } = db
@@ -352,7 +351,7 @@ const uptimeFor = (id: number, rank: number) => {
   return e.tank && e.duration ? e.duration / e.tank.reuse[rank - 1] : 1
 }
 
-function sourceName(id: number, pool: SupportPool, hero: Build) {
+function sourceName(id: number, pool: SupportPool, hero: Build, team: Supporter[]) {
   if (effects[id].category === 'self') return 'Своє'
   const item = pool[id]
   if (!item) return 'Вже активний'
@@ -361,9 +360,7 @@ function sourceName(id: number, pool: SupportPool, hero: Build) {
     .filter((job) => item.sources[job] >= item.max)
   return names
     .map((job) =>
-      job === hero.job && learned({ job: actualClass(hero), level: hero.level }, 'gives')[id] >= item.max
-        ? 'Своє'
-        : profession(job),
+      job === hero.job && learned(hero, 'gives')[id] >= item.max ? 'Своє' : casterName(job, team),
     )
     .join(' / ')
 }
@@ -537,7 +534,7 @@ export function makeAdvisor(hero: Build, r: Request) {
           ? 'Своє'
           : (pool[id]?.max ?? 0) < build.buffs[id]
             ? 'Поза складом'
-            : sourceName(id, pool, hero),
+            : sourceName(id, pool, hero, team),
     }))
     for (const { p, gain, needed } of ranked) {
       const reasons = p.reasons.slice(0, 3).join(' · ')
@@ -552,11 +549,15 @@ export function makeAdvisor(hero: Build, r: Request) {
         locked: needed,
         reason: (needed ? 'Обов’язково · ' : '') + benefit,
         gain,
-        source: sourceName(p.id, pool, hero),
+        source: sourceName(p.id, pool, hero, team),
       })
     }
     const notes: string[] = []
-    if (team.some((s) => s.job === 100) && team.some((s) => s.job === 107))
+    if (
+      Object.entries(pool).some(
+        ([id, item]) => effects[+id].category === 'music' && item.sources[100] && item.sources[107],
+      )
+    )
       notes.push('СвС і БД знають спільні ритми. Кожен ритм врахований один раз.')
     if (picked.some((p) => p.uptime < 1))
       notes.push('Короткий баф танка враховано в середньому за повний відкат.')
