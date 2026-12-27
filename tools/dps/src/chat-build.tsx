@@ -15,6 +15,7 @@ import { readCode } from './advisor-request.ts'
 import { memberText, type Report } from './advisor-report.ts'
 import { isFighter } from './party-advisor.ts'
 import { levelSource, rosterSource } from './level-preview.ts'
+import { sameEquipment } from './equipment.ts'
 import { rosterText } from './sets.ts'
 import { fmt } from './format.ts'
 import { s } from './styles.ts'
@@ -22,19 +23,25 @@ import { s } from './styles.ts'
 export type CalculatorState = { build: Build; pin: Build | null; roster: Supporter[] }
 export type ChatBuild = {
   origin?: 'advisor' | 'levels'
+  equipment?: Build[]
   request: Request
   report: Report
   variant: number
   index: number
   drafts: Record<string, CalculatorState>
 }
-export function currentLevels(chat: ChatBuild | null, current: CalculatorState) {
-  if (!chat) return rosterSource(current.build, current.roster)
+export function currentLevels(chat: ChatBuild | null, current: CalculatorState, manual?: Build) {
+  if (!chat) return rosterSource(current.build, current.roster, manual)
   const plan = chat.report.variants[chat.variant]
   const builds = plan.characters.map((c, i) =>
     i === chat.index ? current.build : (chat.drafts[chat.variant + '-' + i]?.build ?? c.result.build),
   )
-  return levelSource(chat.request, plan, builds)
+  // Edits to buffs, shots or targets do not discard temporarily removed items.
+  // A deliberate equipment change replaces the reference for this seat only.
+  const original = chat.equipment?.map((b, i) =>
+    sameEquipment(builds[i], plan.characters[i].result.build) ? b : builds[i],
+  )
+  return levelSource(chat.request, plan, builds, original)
 }
 
 // Only the bundled, inert data block contains precomputed results. A URL or

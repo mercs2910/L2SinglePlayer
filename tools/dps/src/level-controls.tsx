@@ -4,10 +4,12 @@ import { Icon } from '@astryxdesign/core/Icon'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { HStack, VStack } from '@astryxdesign/core/Layout'
 import { Selector } from '@astryxdesign/core/Selector'
+import { Switch } from '@astryxdesign/core/Switch'
 import { Text } from '@astryxdesign/core/Text'
 import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react'
 import { calculate, db, lineage } from './engine.ts'
 import { roleFor } from './advisor.ts'
+import { equipmentText, sameEquipment } from './equipment.ts'
 import { memberText } from './advisor-report.ts'
 import { signed } from './format.ts'
 import { levelChanges, previewLevels, type LevelPreview, type LevelSource } from './level-preview.ts'
@@ -41,6 +43,36 @@ function groups({ players, request }: LevelSource) {
     })
   }
   return groups
+}
+
+function EquipmentChanges({
+  preview,
+  index,
+  toggle,
+}: {
+  preview: LevelPreview
+  index: number
+  toggle: (value: boolean) => void
+}) {
+  const { source, report, autoGear } = preview
+  const actors = report.variants[0].characters
+  const changed = actors.map((c, i) => !sameEquipment(source.equipment[i], c.result.build))
+  const first = changed.indexOf(true)
+  if (autoGear && first < 0) return null
+  const seat = changed[index] || first < 0 ? index : first
+  const before = source.equipment[seat]
+  const after = actors[seat].result.build
+  const removed = before.jewelry.filter((id) => !after.jewelry.includes(id))
+  return (
+    <HStack wrap="wrap" gap={2} vAlign="center">
+      <Switch size="sm" label="Спорядження за рівнем" value={autoGear} onChange={toggle} />
+      <Text size="sm" type="supporting" xstyle={s.tiny}>
+        {seat !== index && seat + 1 + '. ' + memberText(after) + ' · '}
+        {equipmentText(after, preview.previous[seat])}
+        {removed.length > 0 && ' · Знято ' + removed.map((id) => db.jewels[id].name).join(', ')}
+      </Text>
+    </HStack>
+  )
 }
 
 function Changes({ preview, index }: { preview: LevelPreview; index: number }) {
@@ -106,10 +138,10 @@ export function LevelControls({ current, preview, index, change }: Props) {
   const levels = selected.indices.map((i) => players[i].level)
   const low = Math.min(...levels),
     high = Math.max(...levels)
-  function update(move: (level: number) => number) {
+  function update(move: (level: number) => number, autoGear = preview?.autoGear ?? true) {
     const next = players.map((p, i) => (selected.indices.includes(i) ? move(p.level) : p.level))
     try {
-      const result = previewLevels(preview?.source ?? current, next, builds)
+      const result = previewLevels(preview?.source ?? current, next, builds, autoGear)
       warn('')
       change(result)
     } catch (e) {
@@ -183,10 +215,17 @@ export function LevelControls({ current, preview, index, change }: Props) {
           <Changes preview={preview} index={index} />
         ) : (
           <Text type="supporting" size="sm" xstyle={s.tiny}>
-            Склад і спорядження залишаться тими самими
+            Склад збережеться, спорядження підлаштується під рівень
           </Text>
         )}
       </HStack>
+      {preview && (
+        <EquipmentChanges
+          preview={preview}
+          index={index}
+          toggle={(value) => update((level) => level, value)}
+        />
+      )}
       {error && (
         <Text size="sm" xstyle={s.down}>
           {error}

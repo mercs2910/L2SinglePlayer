@@ -8,6 +8,7 @@ import { Switch } from '@astryxdesign/core/Switch'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { ChevronDown, Crosshair, UserRound } from 'lucide-react'
 import { db, attrs, actualClass, grades, lineage, learned, clamp, type Build } from './engine.ts'
+import { gradeName } from './equipment.ts'
 import { s } from './styles.ts'
 import { fmt } from './format.ts'
 
@@ -16,8 +17,7 @@ export const ids = (record: object) => Object.keys(record).map(Number)
 const { classes, weapons, sets, monsters, magic, jewels } = db
 const byGrade = (a: { grade: string; name: string }, b: { grade: string; name: string }) =>
   grades.indexOf(b.grade) - grades.indexOf(a.grade) || a.name.localeCompare(b.name)
-const equipmentName = (e: { grade: string; name: string }) =>
-  (e.grade === 'NONE' ? 'NG' : e.grade) + ' · ' + e.name
+const equipmentName = (e: { grade: string; name: string }) => gradeName(e.grade) + ' · ' + e.name
 const weaponChoices: Choice[] = Object.values(weapons)
   .sort(byGrade)
   .map((w) => [w.id, equipmentName(w)])
@@ -269,8 +269,7 @@ export function Sidebar({
           </label>
           {penalty && (
             <Text size="sm" xstyle={s.gold}>
-              Штраф за ранг спорядження. Доступний ранг — {grades[ranks[239] ?? 0].replace('NONE', 'NG')}
-              .
+              Штраф за ранг спорядження. Доступний ранг — {gradeName(grades[ranks[239] ?? 0])}.
             </Text>
           )}
           <label {...stylex.props(s.field)}>

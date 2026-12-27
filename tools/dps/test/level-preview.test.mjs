@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   calculate,
   db,
+  grades,
   initial,
   learned,
   withBuff,
@@ -18,6 +19,8 @@ import { planFor, fighterDps } from '../src/advisor-report.ts'
 import { parseRequest, readCode, toCode } from '../src/advisor-request.ts'
 import { levelSource, rosterSource, previewLevels, levelChanges } from '../src/level-preview.ts'
 import { captureParty, readSets } from '../src/sets.ts'
+import { prepareHero } from '../src/advisor.ts'
+import { equipmentAtLevel, exampleEquipment, expertise, sameEquipment } from '../src/equipment.ts'
 
 const sourceFor = (text, choice = 0) => {
   const r = parseRequest(text, initial, [])
@@ -95,8 +98,12 @@ test('all 80 levels use the server tree, including no skills, split skills, rank
       const p = previewLevels(base, [level, level])
       verify(p)
       const { build } = first(p)
-      assert.equal(build.weapon, base.builds[0].weapon)
-      assert.equal(build.armor, base.builds[0].armor)
+      const grade = grades[learned(build)[239] ?? 0]
+      assert.equal(db.weapons[build.weapon].grade, grade)
+      assert.equal(db.weapons[build.weapon].kind, 'BOW')
+      assert.equal(db.sets[build.armor].grade, grade)
+      assert.equal(db.sets[build.armor].kind, 'LIGHT')
+      assert.equal(calculate(build).penalty, false)
       assert.equal(build.target, base.builds[0].target)
       if (level === 1) assert.deepEqual(build.buffOrder, [])
       if (support === 107 && level === 40) {
@@ -156,7 +163,7 @@ test('manual gear, debuffs, self skills and spells survive an excursion to low l
   assert.equal(first(late).build.buffs[313], 8)
   for (const v of [early, late]) {
     const b = first(v).build
-    assert.equal(b.enchant, 8)
+    assert.equal(b.enchant, b.level < 20 ? 0 : 8)
     assert.equal(b.shots, false)
     assert.equal(b.night, true)
     assert.deepEqual(b.debuffs, manual.debuffs)
@@ -204,4 +211,117 @@ test('party step preserves identical archers, recruited supports, role weights a
     assert.ok(!item.build.buffs[1363])
     assert.equal(item.roster.find((m) => m.job === 116).level, 77)
   }
+})
+
+test('every class crosses the server Expertise boundaries in both directions without a penalty', () => {
+  const thresholds = [1, 20, 40, 52, 61, 76]
+  const levels = thresholds.flatMap((n) => (n === 1 ? [1] : [n - 1, n])).concat(80)
+  for (let job = 88; job <= 118; job++) {
+    for (const start of thresholds) {
+      const source = prepareHero(initial, { job, level: start }, true)
+      for (const level of levels) {
+        const rank = thresholds.findLastIndex((n) => n <= level)
+        const b = { ...source, level, ...equipmentAtLevel(source, level) }
+        const note = job + ' at ' + start + ' → ' + level
+        assert.equal(expertise(b), rank, note)
+        assert.equal(db.weapons[b.weapon].grade, grades[rank], note)
+        assert.equal(db.sets[b.armor].grade, grades[rank], note)
+        assert.deepEqual(exampleEquipment(b), { weapon: b.weapon, armor: b.armor }, note)
+        assert.equal(b.enchant, rank ? 3 : 0, note)
+        assert.equal(calculate(b).penalty, false, note)
+      }
+    }
+  }
+})
+
+test('downlevelling selects player equipment before optimising buffs, like a new request at that level', () => {
+  const source = sourceFor('Лучник 78, варк 78')
+  for (const [level, weapon, armor] of [
+    [76, 7577, 57],
+    [75, 8807, 49],
+    [60, 287, 34],
+    [51, 286, 15],
+    [39, 280, 6],
+    [19, 273, 1],
+  ]) {
+    const p = previewLevels(source, [level, level])
+    const b = first(p).build
+    const direct = sourceFor('Лучник ' + level + ', варк ' + level).builds[0]
+    assert.deepEqual(b, direct)
+    assert.equal(b.weapon, weapon)
+    assert.equal(b.armor, armor)
+    assert.equal(calculate(b).penalty, false)
+    verify(p)
+  }
+})
+
+test('custom gear, enchant and eligible epic jewelry are preserved, excluded slots never fill themselves', () => {
+  const manual = { ...initial, weapon: 6595, armor: 48, enchant: 11, jewelry: [6658, 6660, 8191] }
+  const source = rosterSource(manual, [{ job: 116, level: 78 }])
+  const snapshot = structuredClone(source)
+  const levels = (level, gear = true) => first(previewLevels(source, [level, 78], undefined, gear)).build
+  assert.ok(sameEquipment(manual, levels(77)))
+  const a = levels(75)
+  assert.deepEqual(a.jewelry, [6660, 8191])
+  assert.equal(a.armor, 48)
+  assert.equal(a.enchant, 11)
+  assert.equal(calculate(a).penalty, false)
+  const b = levels(60)
+  assert.deepEqual(b.jewelry, [6660])
+  assert.equal(db.weapons[b.weapon].kind, 'BOW')
+  assert.equal(db.sets[b.armor].kind, 'LIGHT')
+  assert.equal(calculate(b).penalty, false)
+  const c = levels(51)
+  assert.deepEqual(c.jewelry, [])
+  assert.equal(calculate(c).penalty, false)
+  const ng = levels(1)
+  assert.equal(ng.enchant, 0)
+  const locked = levels(51, false)
+  assert.ok(sameEquipment(locked, manual))
+  assert.equal(calculate(locked).penalty, true)
+  assert.ok(sameEquipment(manual, levels(78)))
+  assert.deepEqual(source, snapshot)
+  const dagger = equipmentAtLevel({ ...initial, weapon: 6590, armor: 0 }, 60)
+  assert.equal(db.weapons[dagger.weapon].kind, 'DAGGER')
+  assert.equal(dagger.armor, 0)
+  const tank = equipmentAtLevel({ ...initial, job: 90, weapon: 6365, armor: 56 }, 60)
+  assert.equal(db.weapons[tank.weapon].kind, 'BLUNT')
+  assert.equal(db.weapons[tank.weapon].two, false)
+  assert.equal(db.sets[tank.armor].kind, 'HEAVY')
+})
+
+test('different party seats fit their own gear, caster-only adjustments leave the hero unchanged', () => {
+  const source = sourceFor(
+    'ADEN1 {"members":[[92,78],[92,78],[94,78],[90,78],[116,78],[107,78]],"goal":"dps"}',
+  )
+  const preview = previewLevels(source, [78, 75, 60, 51, 39, 19])
+  verify(preview)
+  const adjusted = preview.report.variants[0].characters.map((c) => c.result.build)
+  assert.ok(sameEquipment(adjusted[0], source.builds[0]))
+  assert.deepEqual(
+    adjusted.map((b) => db.weapons[b.weapon].grade),
+    ['S', 'A', 'B', 'C', 'D', 'NONE'],
+  )
+  assert.deepEqual(
+    adjusted.map((b) => db.sets[b.armor].kind),
+    ['LIGHT', 'LIGHT', 'MAGIC', 'HEAVY', 'MAGIC', 'LIGHT'],
+  )
+  assert.ok(adjusted.every((b) => !calculate(b).penalty))
+  const stored = readSets(JSON.stringify(captureParty(preview.report.variants[0], [])))
+  assert.deepEqual(
+    stored.map((item) => item.build),
+    adjusted,
+  )
+  const restored = previewLevels(
+    source,
+    source.players.map((p) => p.level),
+    adjusted,
+  )
+  assert.deepEqual(
+    restored.report.variants[0].characters.map((c) => c.result.build),
+    source.builds,
+  )
+  const support = previewLevels(source, [78, 78, 78, 78, 1, 1])
+  for (const [i, c] of support.report.variants[0].characters.slice(0, 4).entries())
+    assert.ok(sameEquipment(c.result.build, source.builds[i]))
 })

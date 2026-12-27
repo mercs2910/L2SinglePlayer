@@ -71,7 +71,7 @@ function resolveForm(b: Build, roster: Supporter[], form: Form, value: string): 
 type Props = {
   b: Build
   roster: Supporter[]
-  apply: (selection: ChatBuild) => void
+  apply: (selection: ChatBuild, preview: LevelPreview | null) => void
   chat: ChatBuild | null
   selectChat: (variant: number, index: number) => void
 }
@@ -327,7 +327,12 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
                   <VStack gap={3}>
                     <LevelControls
                       key={variant}
-                      current={levelSource(request, plan)}
+                      current={levelSource(
+                        request,
+                        plan,
+                        undefined,
+                        report === linked?.report ? linked.equipment : undefined,
+                      )}
                       preview={preview ?? undefined}
                       index={index}
                       change={(next) => {
@@ -455,14 +460,18 @@ export function AdvisorWindow({ b, roster, apply, chat: linked, selectChat }: Pr
                       onClick={() => {
                         if (report === linked?.report) selectChat(shown, index)
                         else
-                          apply({
-                            report,
-                            request,
-                            variant: shown,
-                            index,
-                            drafts: {},
-                            origin: 'advisor',
-                          })
+                          apply(
+                            {
+                              report,
+                              request,
+                              variant: shown,
+                              index,
+                              drafts: {},
+                              origin: 'advisor',
+                              equipment: preview?.source.equipment,
+                            },
+                            preview,
+                          )
                         close()
                       }}
                     />

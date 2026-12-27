@@ -1,4 +1,5 @@
 import { db, slots, type Build, type Supporter } from './engine.ts'
+import { equipmentText } from './equipment.ts'
 import { fmt, signed, profession, description } from './format.ts'
 import { rosterText } from './sets.ts'
 import {
@@ -42,7 +43,7 @@ export function slotText(b: Build) {
 }
 export function battleText(b: Build) {
   return [
-    db.weapons[b.weapon].name + ' +' + b.enchant,
+    equipmentText(b),
     db.magic[b.spell]?.name ?? 'Автоатака',
     db.monsters[b.target]?.name ?? 'Власна ціль',
   ].join(' · ')

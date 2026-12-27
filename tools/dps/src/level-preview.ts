@@ -12,6 +12,7 @@ import {
   type Supporter,
 } from './engine.ts'
 import { matches, roleFor, type Request } from './advisor.ts'
+import { equipmentAtLevel } from './equipment.ts'
 import { planFor, type Report } from './advisor-report.ts'
 import type { PartyPlan } from './party-advisor.ts'
 
@@ -21,6 +22,7 @@ export type LevelSource = {
   request: Request
   players: Supporter[]
   builds: Build[]
+  equipment: Build[]
   kept: number[][]
 }
 export type LevelPreview = {
@@ -29,6 +31,7 @@ export type LevelPreview = {
   report: Report
   previous: Build[]
   skipped: number[]
+  autoGear: boolean
 }
 
 const ownSkills = (b: Build) => orderedBuffs(b).filter((id) => db.effects[id].category === 'self')
@@ -37,6 +40,7 @@ export function levelSource(
   request: Request,
   plan: PartyPlan,
   builds = plan.characters.map((c) => c.result.build),
+  equipment = builds,
 ): LevelSource {
   const players = builds.map(({ job, level }) => ({ job, level }))
   if (!request.members) players.push(...plan.extra)
@@ -49,15 +53,16 @@ export function levelSource(
       : []
     return request.self ? locked : [...new Set([...locked, ...ownSkills(b)])]
   })
-  return { request, players, builds, kept }
+  return { request, players, builds, equipment, kept }
 }
 
 // The main calculator also allows a direct selection without an advisor plan.
-export function rosterSource(b: Build, roster: Supporter[]): LevelSource {
+export function rosterSource(b: Build, roster: Supporter[], equipment = b): LevelSource {
   return {
     request: { role: roleFor(b.job) },
     players: [{ job: b.job, level: b.level }, ...roster],
     builds: [b],
+    equipment: [equipment],
     kept: [ownSkills(b)],
   }
 }
@@ -66,6 +71,7 @@ export function previewLevels(
   source: LevelSource,
   levels: number[],
   previous = source.builds,
+  autoGear = true,
 ): LevelPreview {
   if (
     levels.length !== source.players.length ||
@@ -106,7 +112,11 @@ export function previewLevels(
           return [id, promoteSelf ? (selfAfter[id] ?? 0) : rank]
         }),
     )
-    const next = normalize({ ...b, ...players[i], buffs, buffOrder: source.kept[i] })
+    // Equipment affects passives, weapon restrictions and the value of buffs.
+    // Equip it before filtering skills and optimising the new build.
+    const base = source.equipment[i]
+    const equipment = equipmentAtLevel(base, autoGear ? players[i].level : base.level)
+    const next = normalize({ ...b, ...players[i], ...equipment, buffs, buffOrder: source.kept[i] })
     return fitSupport(next, pool)
   })
   const skipped: number[] = []
@@ -124,7 +134,7 @@ export function previewLevels(
   const report = planFor(gear[0], team, request, gear)
   if (skipped.length)
     report.conditions.push('Поки недоступно · ' + skipped.map((id) => db.effects[id].name).join(', '))
-  return { source, request, report, previous, skipped }
+  return { source, request, report, previous, skipped, autoGear }
 }
 
 function average(b: Build) {

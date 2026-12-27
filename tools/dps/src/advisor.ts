@@ -18,6 +18,7 @@ import {
   type SupportPool,
 } from './engine.ts'
 import { profession, signed, description } from './format.ts'
+import { equipmentAtLevel, exampleEquipment, sameEquipment } from './equipment.ts'
 
 const { effects, limits } = db
 export const healers = [97, 105, 112]
@@ -90,63 +91,21 @@ export const roleFor = (id: number): Role =>
       : [...buffers, ...bards, 96, 104, 111].includes(id)
         ? 'support'
         : 'damage'
-const exampleGear = {
-  bow: [1307, 280, 286, 287, 8684, 7577],
-  dagger: [219, 225, 228, 234, 8682, 6590],
-  magic: [177, 187, 204, 210, 213, 6608],
-  pole: [16, 297, 299, 97, 8683, 6370],
-  sword: [68, 2499, 135, 79, 8678, 6582],
-  greatsword: [5284, 70, 5286, 7883, 8679, 6607],
-  fists: [257, 262, 266, 268, 8685, 6602],
-  dual: [68, 2529, 2572, 2626, 8938, 6580],
-  blunt: [87, 7896, 7897, 7901, 8681, 6365],
-  robe: [2, 8, 14, 30, 44, 58],
-  light: [1, 6, 15, 34, 49, 57],
-  heavy: [0, 7, 23, 32, 40, 56],
-}
 export function prepareHero(b: Build, request: Request, example = false) {
   const { job = b.job, level = b.level } = request
-  if (
-    !example &&
-    job === b.job &&
-    (level === b.level || b.weapon !== initial.weapon || b.armor !== initial.armor)
-  )
-    return normalize({ ...b, level })
+  if (!example && job === b.job) return normalize({ ...b, level, ...equipmentAtLevel(b, level) })
+  const equipment = exampleEquipment({ job, level })
   const spell = ({ 94: 1230, 95: 1148, 103: 1235, 110: 1239 } as Record<number, number>)[job]
-  const mage = !!spell || [96, 97, 98, 104, 105, 111, 112, 115, 116].includes(job)
-  const bow = [92, 102, 109].includes(job),
-    dagger = [93, 101, 108].includes(job)
-  const grade = learned({ job, level })[239] ?? 0
-  const kind = bow
-    ? 'bow'
-    : dagger
-      ? 'dagger'
-      : mage
-        ? 'magic'
-        : job === 89
-          ? 'pole'
-          : job === 113
-            ? 'greatsword'
-            : job === 114
-              ? 'fists'
-              : [88, 107].includes(job)
-                ? 'dual'
-                : [117, 118].includes(job)
-                  ? 'blunt'
-                  : 'sword'
-  const weapon = exampleGear[kind][grade]
-  const armor = exampleGear[mage ? 'robe' : bow || dagger || job === 114 ? 'light' : 'heavy'][grade]
-  const base = job === b.job && !example ? b : initial
   return normalize({
-    ...base,
+    ...initial,
     job,
     level,
-    weapon,
-    armor,
+    ...equipment,
+    enchant: db.weapons[equipment.weapon].grade === 'NONE' ? 0 : initial.enchant,
     spell: spell ?? 0,
     target: b.target,
     custom: b.custom,
-    position: dagger ? 'back' : b.position,
+    position: db.weapons[equipment.weapon].kind === 'DAGGER' ? 'back' : b.position,
     night: b.night,
     debuffs: b.debuffs,
     buffs: request.keep === false ? {} : b.buffs,
@@ -638,7 +597,7 @@ export function* soloSearch(b: Build, roster: Supporter[], r: Request): Search<A
   const { role, original, locked, value, available } = actor
   const teams = parties(r, roster)
   const notices: string[] = []
-  if (hero.job !== b.job || hero.weapon !== b.weapon)
+  if (hero.job !== b.job || !sameEquipment(hero, b))
     notices.push('Взято приклад спорядження за професією та рівнем. Ціль та дебафи залишилися ті самі.')
   if (calculate(hero).penalty) notices.push('Спорядження вище за доступний ранг. Діє штраф.')
   if (locked.length) notices.push('Поточні ефекти залишаться першими. Їхні місця вже враховано.')

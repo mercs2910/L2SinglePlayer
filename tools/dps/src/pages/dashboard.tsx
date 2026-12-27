@@ -17,6 +17,7 @@ import { SetLibrary } from '../set-library.tsx'
 import { AdvisorWindow } from '../advisor-window.tsx'
 import { LevelControls } from '../level-controls.tsx'
 import { previewLevels, type LevelPreview } from '../level-preview.ts'
+import { equipmentAtLevel, sameEquipment } from '../equipment.ts'
 import {
   ChatHeader,
   chatState,
@@ -655,6 +656,7 @@ function Content() {
   const [chat, setChat] = useState<ChatBuild | null>(null)
   const [linkedFile, setLinkedFile] = useState<ChatBuild | null>(null)
   const [levelError, setLevelError] = useState('')
+  const [manualSource, setManualSource] = useState<Build>()
   const [trial, setTrial] = useState<{
     preview: LevelPreview
     chat: ChatBuild | null
@@ -719,14 +721,16 @@ function Content() {
       variant: 0,
       drafts: {},
       origin: 'levels',
+      equipment: preview.source.equipment,
     }
     setTrial({ preview, chat: trial ? trial.chat : chat, state: trial?.state ?? state })
     setChat(next)
     setState({ ...chatState(next), pin: state.pin })
   }
-  function replace(next: State, plan: ChatBuild | null = null) {
+  function replace(next: State, plan: ChatBuild | null = null, manual?: Build) {
     setLevelError('')
     setTrial(null)
+    setManualSource(manual)
     setChat(plan)
     setState(next)
   }
@@ -739,15 +743,29 @@ function Content() {
     setState((!restore && drafts[variant + '-' + index]) || chatState(next))
   }
   const { build: b, pin } = state
-  const current = currentLevels(chat, state)
+  const current = currentLevels(chat, state, manualSource)
   const r = calculate(b)
   const ref = pin && calculate(pin)
   function apply(build: Build) {
-    replace({ ...state, build: normalize(build) }, build.job === b.job ? chat : null)
+    const sameJob = build.job === b.job
+    replace(
+      { ...state, build: normalize(build) },
+      sameJob ? chat : null,
+      sameJob && sameEquipment(b, build) ? manualSource : undefined,
+    )
   }
   function patch(change: Partial<Build>) {
-    if (chat && change.level !== undefined && change.level !== b.level) {
-      updateMember(chat.index, change.level)
+    if (change.level !== undefined && change.level !== b.level) {
+      if (chat) updateMember(chat.index, change.level)
+      else {
+        // A standalone character can change level without a buff plan.
+        const source = manualSource ?? b
+        setManualSource(source)
+        setState({
+          ...state,
+          build: normalize({ ...b, ...change, ...equipmentAtLevel(source, change.level) }),
+        })
+      }
       return
     }
     apply({ ...b, ...change })
@@ -755,7 +773,9 @@ function Content() {
   function updateMember(index: number, level: number) {
     const levels = current.players.map((m, i) => (i === index ? level : m.level))
     try {
-      changeLevels(previewLevels(trial?.preview.source ?? current, levels, current.builds))
+      changeLevels(
+        previewLevels(trial?.preview.source ?? current, levels, current.builds, trial?.preview.autoGear),
+      )
     } catch (e) {
       setLevelError((e as Error).message)
     }
@@ -780,7 +800,7 @@ function Content() {
         }
       }
     }
-    replace({ ...state, roster })
+    replace({ ...state, roster }, null, current.equipment[chat?.index ?? 0])
   }
   return (
     <section {...stylex.props(s.root)}>
@@ -833,7 +853,10 @@ function Content() {
                       roster={state.roster}
                       chat={chat ?? linkedFile}
                       selectChat={(v, i) => selectChat(v, i, true)}
-                      apply={(plan) => replace({ ...chatState(plan), pin: pin ?? b }, plan)}
+                      apply={(plan, preview) => {
+                        replace({ ...chatState(plan), pin: pin ?? b }, plan)
+                        if (preview) setTrial({ preview, chat, state })
+                      }}
                     />
                   )}
                   <SetLibrary
