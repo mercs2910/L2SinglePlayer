@@ -7,7 +7,9 @@ import { s } from './styles.ts'
 export const tabNames = {
   all: 'Усі',
   support: 'Бафи',
-  music: 'Пісні й танці',
+  party: 'Групові',
+  tanks: 'Танки',
+  music: 'Ритми, пісні й танці',
   self: 'Свої',
   debuff: 'Дебафи',
   active: 'Активні',

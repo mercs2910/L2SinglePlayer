@@ -94,6 +94,10 @@ export const s = stylex.create({
     lineHeight: 1.28,
   },
   secondary: { display: { default: 'flex', '@media (max-width: 52rem)': 'none' } },
+  cycle: {
+    rowGap: 'var(--spacing-1)',
+    backgroundColor: 'var(--color-background-muted)',
+  },
   small: { fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)', lineHeight: 1.4 },
   strip: {
     borderTop: '1px solid var(--color-border)',

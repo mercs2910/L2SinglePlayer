@@ -40,10 +40,10 @@ test('sets are independent snapshots including the roster, personal choices and 
   assert.throws(() => readSets(JSON.stringify([first, first])))
 })
 
-test('the AI sees the actual lower rank from a Bishop and the difference between music and buffs', () => {
-  const b = preset(initial, [1077, 269, 274])
+test('the AI sees a lower rank from a Bishop and can recognize legacy songs and dances', () => {
+  const b = preset(initial, [11004, 269, 274])
   const text = forAI([captureSet(b, team, [])])
-  assert.match(text, /Focus .*рів\. 3.*Група дає лише рів\. 1 \(Bishop\)/)
+  assert.match(text, /Improved Critical Attack .*рів\. 11.*Група дає лише рів\. 4 \(Bishop\)/)
   assert.match(text, /Song of Hunter .*Пісня/)
   assert.match(text, /Dance of Fire .*Танець/)
   assert.doesNotMatch(text, /\[Обов’язково\]/)
@@ -51,7 +51,7 @@ test('the AI sees the actual lower rank from a Bishop and the difference between
 
 test('effect priority is stable, independent of DPS and explicit in the AI text', () => {
   const b = withDebuff(
-    withDebuff(preset(initial, [1253, 1363, 1204, 312, 274]), 122, 15, 'target'),
+    withDebuff(preset(initial, [11014, 1363, 11017, 312, 11033]), 122, 15, 'target'),
     115,
     1,
     'player',
@@ -64,17 +64,20 @@ test('effect priority is stable, independent of DPS and explicit in the AI text'
   const [loaded] = readSets(JSON.stringify([saved]))
   const text = forAI([loaded])
   assert.equal(calculate(b).dps, calculate(loaded.build).dps)
-  assert.deepEqual(orderedBuffs(loaded.build), [1204, 1253, 1363, 312, 274])
+  assert.deepEqual(orderedBuffs(loaded.build), [11017, 11014, 1363, 312, 11033])
   assert.match(text, /№1 — найважливіше/)
   assert.match(text, /Лучник для фарму/)
   assert.ok(text.includes(saved.note))
   assert.match(text, /Warcryer 78, Bishop 80/)
-  assert.match(text, /1\. \[Обов’язково\] Wind Walk \(ID 1204, рів\. 2\).*Баф · Bishop/)
-  assert.match(text, /2\. \[Обов’язково\] Chant of Rage .*Warcryer.*Сила кріта \+35%/)
+  assert.match(
+    text,
+    /1\. \[Обов’язково\] Chant of Movement \(ID 11017, рів\. 5\).*Комбінований баф · Warcryer/,
+  )
+  assert.match(text, /2\. \[Обов’язково\] Chant of Critical Attack .*Warcryer.*Сила кріта \+35%/)
   assert.match(text, /3\. Chant of Victory /)
   assert.match(text, /4\. Vicious Stance .*без слота/)
-  assert.match(text, /5\. Dance of Fire .*Група не має/)
-  assert.match(text, /бафи 3\/24, пісні й танці 1\/12, дебафи 2\/4/)
+  assert.match(text, /5\. Rhythm of Critical .*Ритм · Група не має/)
+  assert.match(text, /бафи 3\/24, ритми, пісні й танці 1\/12, дебафи 2\/4/)
   assert.match(text, /На цілі · Hex .*рів\. 15/)
   assert.match(text, /На персонажі · Power Break .*рів\. 1/)
   assert.equal(text.match(/\[Обов’язково\]/g).length, 2)

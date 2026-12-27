@@ -1,9 +1,9 @@
-import { db, operations, type Build } from './engine.ts'
+import { db, operations, lineage, type Build } from './engine.ts'
 
 export const fmt = (value: number, digits = 0) =>
   value.toLocaleString('uk-UA', { maximumFractionDigits: digits })
 export const signed = (value: number, digits = 1) => (value > 0 ? '+' : '') + fmt(value, digits)
-export const profession = (job: number) => db.classes[db.classes[job].parent].name
+export const profession = (job: number) => db.classes[lineage(job)[2] ?? job].name
 
 const names: Record<string, string> = {
   pAtk: 'Фіз. атака',
@@ -33,14 +33,20 @@ const names: Record<string, string> = {
   rShld: 'Шанс блоку',
   sDef: 'Захист щита',
   cancel: 'Переривання магії',
-  reflectDam: 'Відбиття шкоди',
-  absorbDam: 'Вампіризм',
+  reflectDam: 'Відбиття ближніх ударів',
+  allDamage: 'Відбиття всієї вхідної шкоди',
+  instantHeal: 'Разове лікування від макс. HP',
+  healPerSecond: 'HP щосекунди',
+  manaBurn: 'Опір спалюванню мани',
+  absorbDam: 'Вампіризм у ближньому бою',
   healEffect: 'Ефект лікування',
   cancelVuln: 'Вразливість до зняття бафів',
   debuffVuln: 'Вразливість до дебафів',
   magicalMpConsumeRate: 'Витрати MP на магію',
   physicalMpConsumeRate: 'Витрати MP на фіз. уміння',
   pReuse: 'Відкат фіз. умінь',
+  dReuse: 'Відкат ритмів',
+  danceMpConsumeRate: 'Витрати MP на ритми',
   damageZoneVuln: 'Шкода від зон',
   weightPenalty: 'Ліміт ваги',
   breath: 'Запас повітря',
@@ -57,7 +63,43 @@ const names: Record<string, string> = {
   POISON: 'Опір отруєнню',
   SHOCK: 'Опір оглушенню',
 }
-const percentStats = new Set(['hpPercent', 'absorbDam', 'reflectDam'])
+const percentStats = new Set([
+  'hpPercent',
+  'absorbDam',
+  'reflectDam',
+  'allDamage',
+  'instantHeal',
+  'manaBurn',
+])
+
+export function effectNote(id: number, rank: number) {
+  const e = db.effects[id]
+  const time = e.duration ? (e.duration < 120 ? e.duration + ' с' : e.duration / 60 + ' хв') : ''
+  if (e.tank) {
+    const { job, levels, reuse, cost, power } = e.tank
+    const n = rank - 1
+    return [
+      db.classes[job].name + ' від ' + levels[n] + ' рів.',
+      time,
+      'відкат ' + reuse[n] + ' с',
+      (cost[n] ?? cost[0]) + (power ? ' MP' : ' HP'),
+      power && 'Сила удару ' + power[n] + '. Разовий удар не входить до DPS.',
+      e.mods.some(([stat]) => stat === 'critRate') &&
+        'Рейтинг кріта для меча й кинджала, сила кріта для дробильної зброї й кастетів.',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }
+  if (!e.mp) return ''
+  const music = e.category === 'music'
+  const target = music ? '' : e.clan ? 'На групу й клан' : e.party ? 'На групу' : 'На одного'
+  const price = (music ? 'Базово ' : '') + e.mp[rank - 1] + ' MP'
+  const note =
+    e.group === 'SONG_OF_ELEMENTAL'
+      ? 'Відкат 180 с. Один стихійний ритм на групу. Зникає при виході. Після вступу зачекай 30 с.'
+      : e.pair?.note || (music && e.pair?.replaces.map((i) => db.effects[i].name).join(' + '))
+  return [target, time, price, note].filter(Boolean).join(' · ')
+}
 
 export function description(b: Build, id: number, rank: number) {
   const ops = [
@@ -71,6 +113,11 @@ export function description(b: Build, id: number, rank: number) {
         op === 'mul'
           ? signed(Math.round((value - 1) * 1000) / 10) + '%'
           : signed(op === 'sub' ? -value : value) + (percentStats.has(stat) ? '%' : '')
+      if (stat === 'critRate' && op === 'add') return 'Рейтинг кріта ' + v
+      if (db.effects[id].pair && (stat === 'cancel' || stat.endsWith('Res')))
+        return names[stat] + ' ' + v + '%'
+      if (stat === 'debuffVuln' && db.effects[id].tank)
+        return 'Опір дебафам ' + signed(op === 'sub' ? value : -value) + '%'
       return (names[stat] ?? stat) + ' ' + v
     })
     .join(' · ')

@@ -8,11 +8,13 @@ import {
   restoreSupporters,
   slots,
   supportPool,
+  supportChanges,
+  tankCycle,
   type Build,
   type Supporter,
   type SupportPool,
 } from './engine.ts'
-import { description, fmt, profession, signed } from './format.ts'
+import { description, effectNote, fmt, profession, signed } from './format.ts'
 
 const { classes, effects, weapons, sets, jewels, magic, monsters, limits } = db
 export const setsKey = 'aden-dps-sets-1'
@@ -85,6 +87,8 @@ export function effectKind(id: number) {
   const e = effects[id]
   if (e.toggle) return 'Перемикач без слота'
   if (e.category === 'self') return 'Власний баф'
+  if (e.tank) return 'Групове вміння танка'
+  if (e.pair) return e.category === 'music' ? 'Ритм' : 'Комбінований баф'
   if (e.category === 'music') return e.name.startsWith('Song') ? 'Пісня' : 'Танець'
   return 'Баф'
 }
@@ -96,8 +100,16 @@ export function rosterText(roster: Supporter[]) {
   )
 }
 
-function sources(id: number, rank: number, pool: SupportPool | null) {
-  if (!pool || effects[id].category === 'self') return ''
+function sources(
+  id: number,
+  rank: number,
+  pool: SupportPool | null,
+  changes: ReturnType<typeof supportChanges>,
+) {
+  if (effects[id].category === 'self') return ''
+  const next = changes.get(id)
+  if (next && next.id !== id) return 'Заміна на сервері — ' + skillText(next.id, next.rank)
+  if (!pool) return next === null ? 'Поступається місцем важливішому стихійному ритму' : ''
   const skill = pool[id]
   if (!skill) return 'Група не має цього вміння, запропонуй заміну'
   const available = Object.entries(skill.sources)
@@ -116,6 +128,7 @@ export function debuffText(b: Build) {
       side === 'target' ? 'На цілі' : 'На персонажі',
       skillText(id, rank),
       description(b, id, rank),
+      effectNote(id, rank),
     ),
   )
 }
@@ -123,7 +136,9 @@ export function debuffText(b: Build) {
 function exampleText(item: SavedSet, index: number) {
   const { build: b, name, required, roster, note } = item
   const result = calculate(b)
-  const pool = supportPool(roster)
+  const pool = supportPool(roster, b)
+  const changes = supportChanges(b, pool)
+  const cycle = tankCycle(b, result.dps)
   const space = slots(b)
   const target = monsters[b.target]
   const defence = target ?? b.custom
@@ -144,7 +159,8 @@ function exampleText(item: SavedSet, index: number) {
     return details(
       `${i + 1}. ${prefix}${skillText(id, rank)}`,
       effectKind(id),
-      sources(id, rank, pool),
+      sources(id, rank, pool, changes),
+      effectNote(id, rank),
       description(b, id, rank) || 'Без ефекту за цих умов',
     )
   })
@@ -157,7 +173,7 @@ function exampleText(item: SavedSet, index: number) {
   ].join(', ')
   const counts = [
     `бафи ${space.used}/${space.max}`,
-    `пісні й танці ${space.music}/${limits.MaxDanceAmount}`,
+    `ритми, пісні й танці ${space.music}/${limits.MaxDanceAmount}`,
     `дебафи ${space.debuffs}/${limits.MaxDebuffAmount}`,
   ].join(', ')
   return [
@@ -176,6 +192,11 @@ function exampleText(item: SavedSet, index: number) {
     'Сапорти — ' + rosterText(roster),
     'Слоти — ' + counts,
     `Оцінка калькулятора — ${fmt(result.dps, 1)} DPS · шанс кріта ${fmt(result.crit * 100, 1)}%`,
+    ...(cycle
+      ? [
+          `DPS вище діє під час ${cycle.name}. З одним танком за умови застосування кожні ${cycle.reuse} с на ${cycle.duration} с середній DPS — ${fmt(cycle.average, 1)}. Одночасно діє тільки одне підсилення танка.`,
+        ]
+      : []),
     '',
     ...(priorities.length ? ['Мій порядок важливості', ...priorities] : ['Бафи не вибрані.']),
     ...(b.debuffs.length ? ['', 'Дебафи як умови бою', ...debuffText(b)] : []),
@@ -191,6 +212,7 @@ export function forAI(items: SavedSet[]) {
       : []),
     'У кожному наборі №1 — найважливіше вміння. Що більший номер, то нижчий пріоритет. Дотримуйся цього порядку незалежно від приросту DPS.',
     'Збережи все позначене «Обов’язково». Якщо бракує місця, прибирай з кінця відповідної групи слотів. Перемикачі не займають слотів.',
+    'Комбінований баф або ритм займає одне місце й успадковує найвищий пріоритет складових. Не додавай їх повторно. Масова версія дає той самий ефект. Обери щонайбільше один стихійний ритм.',
     'Врахуй професії та рівні сапортів. Якщо обов’язковий баф недоступний, поясни причину й запропонуй заміну. Дебафи описують умови бою.',
     '',
     items.map(exampleText).join('\n\n---\n\n'),

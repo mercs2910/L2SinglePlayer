@@ -1,3 +1,4 @@
+import { gunzipSync, strFromU8 } from 'fflate/browser'
 import snapshot from './server.json' with { type: 'json' }
 
 export const attrs = ['STR', 'DEX', 'INT', 'WIT'] as const
@@ -19,6 +20,20 @@ export type Effect = {
   name: string
   max: number
   group: string
+  pair?: { types: string[]; replaces: number[]; strength: number[]; note: string; tooltip: string[] }
+  massOf?: number
+  party?: boolean
+  clan?: boolean
+  mp?: number[]
+  duration?: number
+  tank?: {
+    job: number
+    levels: number[]
+    reuse: number[]
+    cost: number[]
+    power?: number[]
+    tooltip: string[]
+  }
   toggle: boolean
   category: 'music' | 'support' | 'passive' | 'self' | 'debuff'
   requires: Condition
@@ -69,7 +84,11 @@ type Catalog = {
   debuffs: number[]
   icons: Record<number, string>
 }
-export const db = snapshot as unknown as Catalog
+function readTables(): Catalog {
+  const bytes = Uint8Array.from(atob(snapshot.tables), (c) => c.charCodeAt(0))
+  return { ...JSON.parse(strFromU8(gunzipSync(bytes))), limits: snapshot.limits, icons: snapshot.icons }
+}
+export const db = readTables()
 const { classes, weapons, sets, jewels, effects, magic, limits, bonus } = db
 export type Side = 'player' | 'target'
 export type Debuff = { id: number; rank: number; side: Side }
@@ -155,19 +174,36 @@ export function restoreSupporters(saved: Supporter[] = []) {
   return roster
 }
 
+export const tankSkills = [...db.support, ...db.debuffs].filter((id) => effects[id].tank)
+export function ownTankSkills(b: Supporter): Ranks {
+  const known = learned({ job: actualClass(b), level: b.level }, 'gives')
+  return Object.fromEntries(tankSkills.filter((id) => known[id]).map((id) => [id, known[id]]))
+}
+
 // null means no filter. An empty pool means the selected casters know no buffs yet.
-export function supportPool(roster: Supporter[]): SupportPool | null {
+export function supportPool(roster: Supporter[], player?: Supporter): SupportPool | null {
   if (!roster.length) return null
   const pool: SupportPool = {}
-  for (const member of roster) {
-    for (const [id, rank] of Object.entries(learned(member, 'gives'))) {
+  function include(member: Supporter, known: Ranks) {
+    // Skill lists resolve replacements per caster. One bard or shaman may
+    // already have the upgrade while another party member still knows a half.
+    for (const id of Object.keys(known).map(Number))
+      for (const old of effects[id].pair?.replaces ?? []) delete known[old]
+    for (const [id, rank] of Object.entries(known)) {
       const item = (pool[+id] ??= { max: 0, sources: {} })
-      item.sources[member.job] = rank
+      item.sources[member.job] = Math.max(item.sources[member.job] ?? 0, rank)
       item.max = Math.max(item.max, rank)
     }
   }
+  for (const member of roster) include(member, learned({ ...member, job: actualClass(member) }, 'gives'))
+  if (player) include(player, ownTankSkills(player))
   return pool
 }
+
+// The unfiltered catalogue also keeps older ranks for comparison and for
+// opening builds saved before the server gave these spells a replacement.
+const endgame = supportPool(supportJobs.map((job) => ({ job, level: limits.MaximumPlayerLevel })))!
+export const legacySkills = new Set(db.support.filter((id) => !endgame[id]))
 
 export function unavailableBuffs(b: Build, pool: SupportPool | null) {
   if (!pool) return []
@@ -176,11 +212,90 @@ export function unavailableBuffs(b: Build, pool: SupportPool | null) {
   )
 }
 
-export function fitSupport(b: Build, pool: SupportPool) {
-  return unavailableBuffs(b, pool).reduce((build, id) => withBuff(build, id, pool[id]?.max ?? 0), b)
+export function effectTypes(id: number) {
+  const e = effects[id]
+  // Angelic Icon supersedes Flame Icon only on the paladin using it.
+  // It can coexist with Touch of Eva and Spirit of Shillien.
+  if (id === 406 || id === 11051) return [e.group, '406/11051']
+  return e.pair?.types ?? [e.group]
 }
 
-export function actualClass(b: Build) {
+export function overlaps(a: number, b: number) {
+  return effectTypes(a).some((type) => effectTypes(b).includes(type))
+}
+
+function strength(id: number, rank: number) {
+  const pair = effects[id].pair
+  return pair ? at(pair.strength, rank) : 0
+}
+
+// A saved shortcut has a specific upgrade. Do not replace unrelated effects
+// just because they also use the same slot (e.g. two different prophecies).
+function supportReplacement(b: Build, id: number, pool: SupportPool) {
+  if (pool[id]) return { id, rank: Math.min(b.buffs[id], pool[id].max) }
+  const base = effects[id].massOf ?? id
+  const sameCast = (e: Effect) =>
+    !!e.massOf === !!effects[id].massOf && e.party === effects[id].party && e.clan === effects[id].clan
+  const options = Object.keys(pool)
+    .map(Number)
+    .filter((next) => {
+      const candidate = effects[next]
+      if ((candidate.massOf ?? next) === base) return true
+      const replaces =
+        candidate.pair?.replaces.includes(id) ||
+        effects[candidate.massOf ?? next].pair?.replaces.includes(base)
+      return replaces && !buffBlocker(b, next, pool[next].max)
+    })
+  const [next] = options.sort(
+    (a, b) =>
+      strength(b, pool[b].max) - strength(a, pool[a].max) ||
+      Number(sameCast(effects[b])) - Number(sameCast(effects[a])),
+  )
+  if (!next) return null
+  return {
+    id: next,
+    rank:
+      (effects[next].massOf ?? next) === base ? Math.min(b.buffs[id], pool[next].max) : pool[next].max,
+  }
+}
+
+export function supportChanges(b: Build, pool: SupportPool | null) {
+  const ids = pool ? unavailableBuffs(b, pool) : orderedBuffs(b).filter((id) => legacySkills.has(id))
+  const changes = new Map<number, ReturnType<typeof supportReplacement>>()
+  const claimed = new Map<string, { id: number; rank: number }>()
+  for (const id of ids) {
+    const next = supportReplacement(b, id, pool ?? endgame)
+    if (!next) {
+      // Without a roster, keep any spell without a valid upgrade.
+      if (pool) changes.set(id, null)
+      continue
+    }
+    const group = effects[next.id].group
+    // The two halves can point to different casters of the same combined
+    // buff. Keep the higher-priority choice, including its single/mass form.
+    // Different elemental wards compete for one slot and cannot be merged.
+    const first = claimed.get(group)
+    if (!first) claimed.set(group, next)
+    changes.set(
+      id,
+      first && group === 'SONG_OF_ELEMENTAL' && first.id !== next.id ? null : (first ?? next),
+    )
+  }
+  return changes
+}
+
+export function fitSupport(b: Build, pool: SupportPool | null) {
+  const changes = supportChanges(b, pool)
+  if (!changes.size) return b
+  let build: Build = { ...b, buffs: {}, buffOrder: [] }
+  for (const id of orderedBuffs(b)) {
+    const item = changes.has(id) ? changes.get(id) : { id, rank: b.buffs[id] }
+    if (item && !build.buffs[item.id]) build = withBuff(build, item.id, item.rank)
+  }
+  return build
+}
+
+export function actualClass(b: Supporter) {
   const path = lineage(b.job)
   return path[Math.min(path.length - 1, b.level >= 76 ? 3 : b.level >= 40 ? 2 : b.level >= 20 ? 1 : 0)]
 }
@@ -219,28 +334,50 @@ export function slots(b: Build) {
       if (e.toggle) return true
       if (e.category === 'debuff') return debuffs < limits.MaxDebuffAmount
       const song = e.category === 'music'
-      if (active.some((v) => !v.toggle && v.group === e.group && (v.category === 'music') === song))
+      if (active.some((v) => !v.toggle && overlaps(v.id, e.id) && (v.category === 'music') === song))
         return true
       return song ? music < limits.MaxDanceAmount : used < max
     },
   }
 }
 
+// Mirrors AiCombined.accept. A pair blocks either original while it lasts,
+// and a blocking debuff on the player prevents the pair from being applied.
+export function buffBlocker(b: Build, id: number, rank: number) {
+  const incoming = effects[id]
+  if (id === 11051 && b.buffs[406]) return 406
+  if (incoming.pair) {
+    const blocked = b.debuffs.find((d) => d.side === 'player' && overlaps(d.id, id))
+    if (blocked) return blocked.id
+  }
+  return orderedBuffs(b).find(
+    (old) =>
+      old !== id &&
+      effects[old].pair &&
+      overlaps(old, id) &&
+      (!incoming.pair || strength(old, b.buffs[old]) > strength(id, rank)),
+  )
+}
+
 export function withBuff(b: Build, id: number, rank: number): Build {
   const e = effects[id]
   if (!e || e.category === 'debuff' || e.category === 'passive') return b
-  if (rank > 0 && !slots(b).canAdd(e)) return b
+  rank = Math.min(rank, e.max)
+  if (rank > 0 && (!slots(b).canAdd(e) || buffBlocker(b, id, rank))) return b
   const buffs = { ...b.buffs }
-  const buffOrder = orderedBuffs(b).filter((old) => {
-    if (rank > 0 && old === id) return true
-    if (old !== id && (rank <= 0 || effects[old].group !== e.group)) return true
-    delete buffs[old]
-    return false
-  })
+  const buffOrder: number[] = []
+  for (const old of orderedBuffs(b)) {
+    if (old !== id && (rank <= 0 || !overlaps(old, id))) buffOrder.push(old)
+    else {
+      delete buffs[old]
+      // A merged pair inherits the position of its highest-priority half.
+      if (rank > 0 && !buffOrder.includes(id)) buffOrder.push(id)
+    }
+  }
   if (rank <= 0) return { ...b, buffs, buffOrder }
-  if (!buffs[id]) buffOrder.push(id)
-  buffs[id] = Math.min(rank, e.max)
-  const debuffs = b.debuffs.filter((d) => d.side !== 'player' || effects[d.id].group !== e.group)
+  if (!buffOrder.includes(id)) buffOrder.push(id)
+  buffs[id] = rank
+  const debuffs = b.debuffs.filter((d) => d.side !== 'player' || !overlaps(d.id, id))
   return { ...b, buffs, buffOrder, debuffs }
 }
 
@@ -258,7 +395,7 @@ export function withDebuff(b: Build, id: number, rank: number, side: Side): Buil
   }
   if (index < 0 && debuffs.length >= limits.MaxDebuffAmount) return b
   debuffs[index < 0 ? debuffs.length : index] = { id, rank: Math.min(rank, e.max), side }
-  const conflict = side === 'player' && orderedBuffs(b).find((i) => effects[i].group === e.group)
+  const conflict = side === 'player' && orderedBuffs(b).find((i) => overlaps(i, id))
   return { ...(conflict ? withBuff(b, conflict, 0) : b), debuffs }
 }
 
@@ -289,9 +426,9 @@ export function preset(b: Build, ids: number[], pool: SupportPool | null = null)
   if (pool) {
     // A Warcryer's Chants can fill the same slots as a Prophet's buffs.
     // Compare actual contributions instead of assuming equal ranks or bonuses.
-    const groups = new Set(ids.map((id) => effects[id].group))
+    const groups = new Set(ids.flatMap(effectTypes))
     const matches = Object.fromEntries(
-      Object.entries(pool).filter(([id]) => groups.has(effects[+id].group)),
+      Object.entries(pool).filter(([id]) => effectTypes(+id).some((type) => groups.has(type))),
     )
     return suggest(next, groups.size, matches)
   }
@@ -529,6 +666,24 @@ export function calculate(b: Build) {
   }
 }
 
+// The selected build represents the active window. The cycle estimate assumes
+// an ally refreshes the same aura on cooldown and all other effects stay up.
+export function tankCycle(b: Build, activeDps: number) {
+  const id = orderedBuffs(b).find((id) => effects[id].group === 'KNIGHT_AURA')
+  if (!id) return null
+  const { tank, duration, name } = effects[id]
+  if (!tank || !duration) return null
+  const reuse = at(tank.reuse, b.buffs[id])
+  const baseline = calculate(withBuff(b, id, 0)).dps
+  return {
+    name,
+    duration,
+    reuse,
+    baseline,
+    average: baseline + ((activeDps - baseline) * duration) / reuse,
+  }
+}
+
 // Recalculate marginal DPS after each addition: a buff can lose its benefit
 // when another one caps attack speed or critical rate. Never replace a choice.
 export function suggest(b: Build, count: number, pool: SupportPool | null = null) {
@@ -536,10 +691,12 @@ export function suggest(b: Build, count: number, pool: SupportPool | null = null
   const own = Object.keys(ranks)
     .map(Number)
     .filter((i) => effects[i]?.category === 'self')
-  const ids = pool
-    ? db.support.filter((i) => pool[i])
-    : [...db.support, ...own].filter((i) => meets(b, effects[i].requires))
-  const groups = new Set(orderedBuffs(b).map((i) => effects[i].group))
+  const available = pool ?? endgame
+  const ids = db.support.filter(
+    (i) => available[i] && (!effects[i].massOf || !available[effects[i].massOf!]),
+  )
+  if (!pool) ids.push(...own.filter((i) => meets(b, effects[i].requires)))
+  const groups = new Set(orderedBuffs(b).flatMap(effectTypes))
   for (const d of b.debuffs) if (d.side === 'player') groups.add(effects[d.id].group)
   let best = b,
     score = calculate(b).dps
@@ -549,8 +706,13 @@ export function suggest(b: Build, count: number, pool: SupportPool | null = null
     let added = 0
     for (const id of ids) {
       const effect = effects[id]
-      if (!effect.mods.length || groups.has(effect.group) || !space.canAdd(effect)) continue
-      const trial = withBuff(base, id, pool?.[id].max ?? ranks[id] ?? effect.max)
+      if (
+        !effect.mods.length ||
+        effectTypes(id).some((type) => groups.has(type)) ||
+        !space.canAdd(effect)
+      )
+        continue
+      const trial = withBuff(base, id, available[id]?.max ?? ranks[id] ?? effect.max)
       const damage = calculate(trial).dps
       if (damage > score + 1e-8) {
         best = trial
@@ -559,7 +721,7 @@ export function suggest(b: Build, count: number, pool: SupportPool | null = null
       }
     }
     if (!added) break
-    groups.add(effects[added].group)
+    for (const type of effectTypes(added)) groups.add(type)
   }
   return best
 }

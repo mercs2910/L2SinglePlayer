@@ -159,8 +159,10 @@ test('local data overlays supply Shining Bow Focus and the epic doubles', () => 
 })
 
 test('24 regular, 12 music and 4 debuff slots are independent, with or without passives', () => {
-  const normal = db.support.filter((i) => db.effects[i].category === 'support')
-  const music = db.support.filter((i) => db.effects[i].category === 'music')
+  // Stock Interlude effects are still valid for old builds.
+  const original = db.support.filter((i) => !db.effects[i].pair && !db.effects[i].massOf)
+  const normal = original.filter((i) => db.effects[i].category === 'support')
+  const music = original.filter((i) => db.effects[i].category === 'music')
   function check(b, n, songs, debuffs) {
     const s = slots(b)
     assert.deepEqual([s.max, s.used, s.music, s.debuffs], [24, n, songs, debuffs])
@@ -175,7 +177,7 @@ test('24 regular, 12 music and 4 debuff slots are independent, with or without p
     check(withBuff(songs, 1242, 3), 1, 12, 0)
     const filled = preset(start, [...normal, ...music])
     check(filled, 24, 12, 0)
-    const extra = db.support.filter(
+    const extra = original.filter(
       (i) => !orderedBuffs(filled).some((j) => db.effects[i].group === db.effects[j].group),
     )
     assert.ok(extra.some((i) => music.includes(i)) && extra.some((i) => normal.includes(i)))
@@ -287,21 +289,22 @@ test('server support trees combine by skill, inherit lower professions and cap e
   assert.equal(supportPool([]), null)
   assert.deepEqual(supportPool([{ ...warcryer, level: 1 }]), {})
   const party = supportPool([warcryer, bishop])
-  assert.equal(keys(party).length, 34)
-  assert.deepEqual(party[1077], { max: 1, sources: { 97: 1 } }) // Focus from Cleric
-  assert.equal(party[1068].max, 2)
-  assert.equal(party[1253].max, 3)
+  assert.deepEqual(party[11004], { max: 4, sources: { 97: 4 } }) // Improved Critical Attack from Cleric
+  assert.equal(party[11001].max, 5)
+  assert.equal(party[11014].max, 11)
   assert.equal(party[1363].max, 1)
   assert.equal(party[1353].max, 1)
-  for (const id of [1242, 1356, 274, 269, 4699, 99, 122]) assert.equal(party[id], undefined)
+  for (const id of [1077, 1068, 1253, 1242, 1356, 274, 269, 4699, 99, 122])
+    assert.equal(party[id], undefined)
   const combined = supportPool([bishop, prophet])
-  assert.deepEqual(combined[1077], { max: 3, sources: { 97: 1, 98: 3 } })
+  assert.deepEqual(combined[11004], { max: 11, sources: { 97: 4, 98: 11 } })
+  assert.deepEqual(combined[31004], combined[11004])
   assert.deepEqual(combined, supportPool([prophet, bishop]))
   assert.deepEqual(supportPool([bishop]), supportPool([bishop, bishop]))
   assert.equal(supportPool([{ ...warcryer, level: 77 }])[1363], undefined)
   assert.equal(supportPool([{ ...warcryer, level: 78 }])[1363].max, 1)
   assert.equal(supportPool([{ ...warcryer, level: 78 }])[1413], undefined)
-  assert.equal(supportPool([{ ...warcryer, level: 52 }])[1253].max, 2)
+  assert.equal(supportPool([{ ...warcryer, level: 52 }])[11014].max, 7)
   assert.equal(supportPool([{ ...bishop, level: 76 }])[1353], undefined)
   assert.deepEqual(restoreSupporters(), [])
   assert.deepEqual(
@@ -311,16 +314,20 @@ test('server support trees combine by skill, inherit lower professions and cap e
 })
 
 test('every buff has a caster, including songs, dances and the correct summoned NPC ranks', () => {
-  const every = supportPool(supportJobs.map((job) => ({ job, level: db.limits.MaximumPlayerLevel })))
+  const roster = supportJobs.map((job) => ({ job, level: db.limits.MaximumPlayerLevel }))
+  const all = new Set(roster.flatMap((member) => keys(learned(member, 'gives'))))
+  const every = supportPool(roster)
   assert.deepEqual(
-    keys(every),
-    [...db.support].sort((a, b) => a - b),
+    [...all].sort((a, b) => a - b),
+    [...db.support, 11054].sort((a, b) => a - b),
   )
-  for (const id of db.support) {
+  for (const id of keys(every)) {
     assert.ok(every[id].max > 0 && every[id].max <= db.effects[id].max)
   }
-  assert.deepEqual(every[274].sources, { 107: 1 })
-  assert.deepEqual(every[269].sources, { 100: 1 })
+  assert.equal(every[274], undefined)
+  assert.equal(every[269], undefined)
+  assert.deepEqual(every[11033].sources, { 100: 7, 107: 7 })
+  assert.deepEqual(every[311].sources, { 107: 1 })
   assert.equal(actualClass({ job: 104, level: 70 }), 28)
   assert.equal(actualClass({ job: 107, level: 70 }), 34)
   for (const [job, id] of [
@@ -339,14 +346,14 @@ test('every buff has a caster, including songs, dances and the correct summoned 
   }
 })
 
-test('applying the roster is explicit, keeps personal skills and debuffs and only lowers ranks', () => {
+test('applying a roster merges learned replacements while preserving order, personal skills and debuffs', () => {
   const pool = supportPool([bishop])
   const build = withDebuff(preset(initial, [99, 1077, 274, 1242, 1043]), 122, 10, 'target')
   assert.deepEqual(unavailableBuffs(build, null), [])
   assert.deepEqual(unavailableBuffs(build, pool), [1077, 274, 1242])
   const fit = fitSupport(build, pool)
-  assert.deepEqual(fit.buffs, { 99: 2, 1077: 1, 1043: 1 })
-  assert.deepEqual(orderedBuffs(fit), [99, 1077, 1043])
+  assert.deepEqual(fit.buffs, { 99: 2, 11004: 4, 1043: 1 })
+  assert.deepEqual(orderedBuffs(fit), [99, 11004, 1043])
   assert.deepEqual(fit.debuffs, build.debuffs)
   assert.equal(build.buffs[1077], 3)
   assert.equal(fitSupport(fit, supportPool([bishop, prophet])), fit)
@@ -356,9 +363,9 @@ test('applying the roster is explicit, keeps personal skills and debuffs and onl
 test('automatic and preset choices honour available ranks and use matching chants', () => {
   const party = supportPool([warcryer, bishop])
   const kit = preset(initial, [1242, 1077, 1086, 1068, 1062, 274, 269, 1363, 4699], party)
-  assert.deepEqual(kit.buffs, { 1007: 3, 1062: 1, 1251: 2, 1253: 3, 1308: 3, 1363: 1 })
+  assert.deepEqual(kit.buffs, { 11011: 10, 1062: 1, 11013: 10, 11014: 11, 1363: 1 })
   assert.equal(suggest(initial, 30, {}), initial)
-  assert.equal(suggest(initial, 30, supportPool([bishop])).buffs[1077], 1)
+  assert.equal(suggest(initial, 30, supportPool([bishop])).buffs[11004], 4)
   const existing = withBuff(initial, 1077, 1)
   assert.equal(suggest(existing, 30, party).buffs[1077], 1)
   for (const job of supportJobs) {

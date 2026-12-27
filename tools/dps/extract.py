@@ -1,15 +1,34 @@
-"""Compile only public combat data from the installed Mobius datapack. No DB or game process."""
+"""Compile combat data from Mobius and this server's datapack overlays. No DB or game process."""
 
 import base64
+import gzip
 import importlib.util
 import json
+import os
 import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
-GAME = HERE.parents[1] / "server/game"
+ROOT = HERE.parents[1]
+GAME = ROOT / "server/game"
 DATA = GAME / "data/stats"
+OVERLAY = ROOT / "src/datapack/stats"
+sys.path.insert(0, str(ROOT / "kb/tools"))
+import combined_buffs
+
+
+def overlay(path):
+    # Setup copies these files over the stock data. Read each once, even if
+    # the local game has not yet been restarted with the new skill pack.
+    source = OVERLAY / path
+    installed = DATA / path
+    if not installed.exists() or source.read_text() != installed.read_text():
+        print(f"Using project overlay ahead of installed data: {path}")
+    return ET.parse(source)
 
 
 def rows(pattern, tag):
@@ -76,6 +95,18 @@ hit = {
     s.tag: int(s.get("val")) for s in ET.parse(DATA / "hitConditionBonus.xml").getroot()
 }
 skills = {int(s.get("id")): s for s in datapack("skills", "skill", "CustomSkillsLoad")}
+additional_trees = []
+mass_versions = {}
+combined = {s.id: s for s in combined_buffs.skills()}
+tanks = {s.id: s for s in combined_buffs.tank_skills()}
+for name, tree in (("mass_buffs", "MassBuffs"), ("combined_buffs", "CombinedBuffs")):
+    extra = overlay(f"skills/custom/{name}.xml")
+    additional_trees.append(overlay(f"players/skillTrees/{tree}.xml"))
+    for node in extra.iter("skill"):
+        i = int(node.get("id"))
+        skills[i] = node
+        if i >= combined_buffs.MASS:
+            mass_versions[i] = i - combined_buffs.MASS
 items = {int(s.get("id")): s for s in datapack("items", "item", "CustomItemsLoad")}
 kinds = ["BOW", "DAGGER", "DUAL", "DUALFIST", "BLUNT", "SWORD", "POLE"]
 elements = ["fire", "water", "wind", "earth", "holy", "dark"]
@@ -130,6 +161,8 @@ utility = defence | {
     "physicalMpConsumeRate",
     "magicalMpConsumeRate",
     "pReuse",
+    "dReuse",
+    "danceMpConsumeRate",
     "damageZoneVuln",
     "weightPenalty",
     "breath",
@@ -141,6 +174,16 @@ def values(s, text):
     if text.startswith("#"):
         return [float(x) for x in s.findtext(f"table[@name='{text}']").split()]
     return [float(text)]
+
+
+def by_rank(skill, field, default=None):
+    result = values(skill, skill.findtext(field, default))
+    count = int(skill.get("levels"))
+    if len(result) == 1:
+        return result * count
+    if len(result) != count:
+        raise ValueError(f"Unexpected {field} table for skill {skill.get('id')}")
+    return result
 
 
 def conditions(node):
@@ -216,8 +259,7 @@ support = [
     1364,
     1365,
 ]
-# Include non-damage party buffs, protections, songs and dances. Mass versions
-# share their single-target effect and icon and do not take a second slot.
+# Include non-damage party buffs, protections, songs and dances.
 support += [
     1040,
     1036,
@@ -284,6 +326,10 @@ support += [
     364,
     366,
 ]
+# Keep the original spells for low-level casters and saved builds. Each caster
+# hides only those for which they learned a replacement, as in AiCombined.
+support = list(dict.fromkeys([*combined, *support, *mass_versions]))
+support += [i for i in tanks if skills[i].findtext("isDebuff") != "true"]
 spells = [
     1230,
     1235,
@@ -367,16 +413,91 @@ def register(i):
     else:
         return False
     effects[i] = effect(i, category, changes)
-    if not changes:
-        effects[i]["details"] = support_details(s)
-        if not effects[i]["details"]:
+    if i in support:
+        e = effects[i]
+        details = support_details(s)
+        if i in combined:
+            spec = combined[i]
+            assert spec.name == e["name"] and spec.types[0] == e["group"]
+            assert len(spec.grades) == e["max"]
+            e["pair"] = {
+                "types": spec.types,
+                "replaces": spec.old,
+                "strength": values(s, s.findtext("abnormalLevel")),
+                "note": spec.note,
+            }
+            # The server handles reflection of all incoming damage in Java,
+            # separately from Interlude's melee reflect stat.
+            if "allDamage" in spec.stats:
+                details.append(["allDamage", "add", spec.stats["allDamage"], {}])
+        if details:
+            e["details"] = details
+        if not changes and not details:
             raise ValueError(f"Missing skill description for {i}")
+        if i in mass_versions:
+            e["massOf"] = mass_versions[i]
+        target = s.findtext("targetType")
+        if target in ("PARTY", "PARTY_CLAN"):
+            e["party"] = True
+        if target == "PARTY_CLAN":
+            e["clan"] = True
+        if (
+            i in combined
+            or i in mass_versions
+            or i + combined_buffs.MASS in mass_versions
+        ):
+            e["duration"] = int(s.findtext("abnormalTime"))
+            # MP is paid in two stages, once at cast start and again on completion.
+            initial = by_rank(s, "mpInitialConsume", "0")
+            e["mp"] = [
+                int(a + b) for a, b in zip(initial, by_rank(s, "mpConsume", "0"))
+            ]
+            if i in combined:
+                assert tuple(e["mp"]) == spec.mp and spec.duration == e["duration"]
+                e["pair"]["tooltip"] = [
+                    combined_buffs.description(spec, n) for n in range(e["max"])
+                ]
     return True
 
 
 for i in support + [4267]:
     if not register(i):
         raise ValueError(f"Missing combat effect {i}")
+
+# Tank auras and the Dark Avenger's offensive skill are learned through the
+# same extension. Crusher targets enemies, never a fourth friendly aura.
+debuffs = []
+for i, spec in tanks.items():
+    skill = skills[i]
+    if i not in support:
+        debuffs.append(i)
+        effects[i] = effect(i, "debuff", mods(skill, attack))
+        effects[i]["defence"] = mods(skill, defence)
+        effects[i]["details"] = support_details(skill)
+    e = effects[i]
+    assert spec.name == e["name"] and len(spec.grades) == e["max"]
+    reuse = by_rank(skill, "reuseDelay")
+    assert skill.findtext("staticReuse") == "true" and all(v % 1000 == 0 for v in reuse)
+    e["duration"] = int(skill.findtext("abnormalTime"))
+    e["tank"] = {
+        "job": spec.jobs[0],
+        "levels": spec.grades,
+        "reuse": [int(v / 1000) for v in reuse],
+        "cost": by_rank(skill, "hpConsume" if i in support else "mpConsume"),
+        "tooltip": [combined_buffs.description(spec, n) for n in range(e["max"])],
+    }
+    if i in debuffs:
+        e["tank"]["power"] = by_rank(skill, "power")
+        assert tuple(e["tank"]["power"]) == combined_buffs.CRUSHER_POWER
+    expected_cost = spec.mp if i in debuffs else combined_buffs.TANK_COST
+    assert tuple(e["tank"]["cost"]) == expected_cost
+    assert e["duration"] == spec.duration and tuple(reuse) == spec.reuse
+    for stat in ("manaBurn", "healPerSecond"):
+        if stat in spec.stats:
+            e["details"].append([stat, "add", spec.stats[stat], {}])
+    heal = skill.findtext("effects/effect[@name='HealPercent']/power")
+    if heal:
+        e["details"].append(["instantHeal", "add", values(skill, heal), {}])
 
 classes = {
     int(c.get("classId")): {"name": c.get("name")}
@@ -411,19 +532,37 @@ for tree in rows("players/skillTrees/*/*.xml", "skillTree"):
 for c in classes.values():
     assert "base" in c and "learn" in c, c
 
+# Class extensions live at the root of skillTrees, outside the profession
+# folders. Append them without resetting the stock parent or learned skills.
+for extension in additional_trees:
+    for tree in extension.iter("skillTree"):
+        c = classes[int(tree.get("classId"))]
+        for t in tree.findall("skill"):
+            i = int(t.get("skillId"))
+            rank = int(t.get("skillLevel"))
+            assert (i in support or i in tanks) and 1 <= rank <= effects[i]["max"], (
+                t.attrib
+            )
+            if i in tanks:
+                assert int(t.get("getLevel")) == tanks[i].grades[rank - 1]
+            c["gives"].append([int(t.get("getLevel")), i, rank])
+
 
 # Debuffs are assumed landed. Vortices are available both as direct spells
 # and as persistent debuffs, hence this separate pass over the class skills.
-debuffs = []
 for i in sorted(class_skills):
     skill = skills[i]
     if skill.findtext("isDebuff") != "true":
         continue
     outgoing = mods(skill, attack)
     incoming = mods(skill, defence)
-    if outgoing or incoming:
+    # Block Wind Walk has no direct damage modifier, but also blocks the
+    # combined Movement spell. The same lock applies to Block Shield / Combat.
+    if outgoing or incoming or skill.findtext("abnormalType") == "SPEED_UP":
         effects[i] = effect(i, "debuff", outgoing)
         effects[i]["defence"] = incoming
+        if not outgoing and not incoming:
+            effects[i]["details"] = support_details(skill)
         debuffs.append(i)
 
 
@@ -436,7 +575,89 @@ def client_rgb565(value):
     )
 
 
+def build_icon_reader(workspace, folder):
+    # Share the client's pinned compiler and downloaded crates, but never its
+    # target directory. A simultaneous client rebuild can remove files between
+    # cargo finishing the library and rustc linking the icon reader.
+    env = os.environ.copy()
+    env["CARGO_PROFILE_DEV_DEBUG"] = "0"
+    env["CARGO_PROFILE_DEV_INCREMENTAL"] = "false"
+    toolchain = ROOT.parent / "tools/rust"
+    if (toolchain / "cargo/bin").is_dir():
+        env["CARGO_HOME"] = str(toolchain / "cargo")
+        env["RUSTUP_HOME"] = str(toolchain / "rustup")
+        env["PATH"] = str(toolchain / "cargo/bin") + os.pathsep + env["PATH"]
+    opts = {"cwd": workspace, "env": env, "text": True}
+    output = subprocess.check_output(
+        [
+            "cargo",
+            "build",
+            "--locked",
+            "--offline",
+            "--target-dir",
+            folder / "target",
+            "-p",
+            "killer-assets",
+            "--message-format=json-render-diagnostics",
+        ],
+        **opts,
+    )
+    library = next(
+        Path(file)
+        for item in map(json.loads, output.splitlines())
+        if item["reason"] == "compiler-artifact"
+        and item["target"]["name"] == "killer_assets"
+        for file in item["filenames"]
+        if file.endswith(".rlib")
+    )
+    reader = folder / ("skill_icons.exe" if os.name == "nt" else "skill_icons")
+    subprocess.run(
+        [
+            "rustc",
+            "--edition=2024",
+            HERE / "skill_icons.rs",
+            "-L",
+            f"dependency={library.parent / 'deps'}",
+            "--extern",
+            f"killer_assets={library}",
+            "-o",
+            reader,
+        ],
+        check=True,
+        **opts,
+    )
+    return reader
+
+
+def native_icons(workspace):
+    ids = [i for i, e in effects.items() if e["category"] != "passive"]
+    with tempfile.TemporaryDirectory(prefix="aden-dps-") as temp:
+        folder = Path(temp)
+        reader = build_icon_reader(workspace, folder)
+        subprocess.run(
+            [reader, ROOT / "client", folder],
+            input="\n".join(map(str, ids)),
+            check=True,
+            text=True,
+        )
+        icons = {
+            i: "data:image/png;base64,"
+            + base64.b64encode((folder / f"{i}.png").read_bytes()).decode("ascii")
+            for i in ids
+        }
+        for mass, single in mass_versions.items():
+            if icons[mass] == icons[single]:
+                raise ValueError(f"Missing client mass icon for {mass}")
+        return icons
+
+
 def client_icons():
+    native = ROOT.parent / "lineage-rust"
+    if (native / "crates/killer-assets/src/combined.rs").exists():
+        return native_icons(native)
+    print(
+        "No native client sources. Using original Interlude icons without custom frames."
+    )
     # Same texture reader as the local crystal calculator. The skill icon
     # names in the installed XML were checked against Interlude skillgrp.dat.
     # Load a private copy so the original item converter stays unchanged.
@@ -608,7 +829,9 @@ for n in datapack("npcs", "npc", "CustomNpcData"):
     ):
         monsters[npc_id] = monster(n)
 
-missing = set(support) - {i for c in classes.values() for _, i, _ in c["gives"]}
+missing = (set(support) | tanks.keys()) - {
+    i for c in classes.values() for _, i, _ in c["gives"]
+}
 if missing:
     raise ValueError(f"No support class for buffs {sorted(missing)}")
 data = {
@@ -627,6 +850,12 @@ data = {
     "icons": client_icons(),
 }
 print(" · ".join(f"{k} {len(v)}" for k, v in data.items()))
+# The standalone exporter embeds the data twice (runtime and editable sources).
+# Compress the repetitive tables, keeping already compressed PNGs byte-exact
+# and the limits available to the TypeScript compiler.
+snapshot = {"limits": data.pop("limits"), "icons": data.pop("icons")}
+tables = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+snapshot["tables"] = base64.b64encode(gzip.compress(tables, mtime=0)).decode("ascii")
 (HERE / "src/server.json").write_text(
-    json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+    json.dumps(snapshot, separators=(",", ":")), encoding="utf-8"
 )

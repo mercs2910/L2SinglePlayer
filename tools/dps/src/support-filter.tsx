@@ -21,6 +21,10 @@ const aliases = new Map([
   [100, 'СвС'],
   [96, 'Кіт'],
   [104, 'Кінь'],
+  [90, 'Паладин'],
+  [91, 'ДА'],
+  [99, 'ТК'],
+  [106, 'ШК'],
 ])
 const shortName = (job: number) => aliases.get(job) ?? profession(job)
 const jobs = [...aliases.keys(), ...supportJobs.filter((job) => !aliases.has(job))]
