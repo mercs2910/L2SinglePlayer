@@ -15,6 +15,9 @@ import {
   type SupportPool,
 } from './engine.ts'
 import { description, effectNote, fmt, profession, signed } from './format.ts'
+import { roleNames, roleFor, type Member } from './advisor.ts'
+import type { PartyPlan } from './party-advisor.ts'
+import { validateRequest } from './advisor-request.ts'
 
 const { classes, effects, weapons, sets, jewels, magic, monsters, limits } = db
 export const setsKey = 'aden-dps-sets-1'
@@ -26,6 +29,7 @@ export type SavedSet = {
   required: number
   build: Build
   roster: Supporter[]
+  party?: { id: number; position: number; member: Member }
 }
 
 export function setTitle(b: Build) {
@@ -47,6 +51,23 @@ export function captureSet(build: Build, roster: Supporter[], library: SavedSet[
   }
 }
 
+// One storage write for the entire party. Individual sets stay editable
+// through the existing library, and their IDs survive priority reordering.
+export function captureParty(plan: PartyPlan, library: SavedSet[]) {
+  const next = [...library]
+  const used = new Set(library.map((item) => item.party?.id))
+  let id = 1
+  while (used.has(id)) id++
+  for (const [i, { member, role, result }] of plan.characters.entries()) {
+    const item = captureSet(result.build, result.roster, next)
+    item.party = { id, position: i, member: { ...member, role } }
+    item.name = 'Пачка ' + id + ' · ' + (i + 1) + ' · ' + setTitle(item.build)
+    item.required = result.priorities.filter((p) => p.locked).length
+    next.push(item)
+  }
+  return next
+}
+
 // A damaged library must never be silently replaced with an empty one.
 export function readSets(raw: string | null): SavedSet[] {
   if (raw === null) return []
@@ -66,6 +87,20 @@ export function readSets(raw: string | null): SavedSet[] {
       throw new Error('Invalid saved set')
     const build = normalize(item.build)
     if (!Number.isFinite(calculate(build).dps)) throw new Error('Invalid saved build')
+    if (item.party) {
+      const { id, position, member } = item.party
+      if (
+        !Number.isSafeInteger(id) ||
+        id < 1 ||
+        !Number.isInteger(position) ||
+        position < 0 ||
+        position > 8 ||
+        member?.job !== build.job ||
+        member?.level !== build.level
+      )
+        throw new Error('Invalid party member')
+      validateRequest({ members: [member] })
+    }
     seen.add(item.id)
     return {
       ...item,
@@ -178,6 +213,16 @@ function exampleText(item: SavedSet, index: number) {
   ].join(', ')
   return [
     `Набір ${index + 1} · ${name.trim() || setTitle(b)}`,
+    ...(item.party
+      ? [
+          details(
+            'Пачка ' + item.party.id,
+            'Учасник ' + (item.party.position + 1),
+            'Роль — ' + roleNames[item.party.member.role ?? roleFor(b.job)],
+            'Пріоритет ×' + (item.party.member.weight ?? 1),
+          ),
+        ]
+      : []),
     ...(note.trim() ? ['Мої побажання — ' + note.trim()] : []),
     details(
       'Персонаж — ' + setTitle(b),
@@ -207,9 +252,13 @@ export function forAI(items: SavedSet[]) {
   return [
     'Lineage II Interlude · Echoes of Aden · PvE',
     'Використай мої набори як приклади для підбору схожого білда.',
-    ...(items.length > 1
-      ? ['Коли підходять кілька прикладів, віддавай перевагу тому, що вище у списку.']
-      : []),
+    ...(items.some((item) => item.party)
+      ? [
+          'Набори однієї пачки — одночасні учасники. Підбери спільні ефекти для всієї пачки та окремі доповнення для кожної ролі. Врахуй пріоритет кожного учасника.',
+        ]
+      : items.length > 1
+        ? ['Коли підходять кілька прикладів, віддавай перевагу тому, що вище у списку.']
+        : []),
     'У кожному наборі №1 — найважливіше вміння. Що більший номер, то нижчий пріоритет. Дотримуйся цього порядку незалежно від приросту DPS.',
     'Збережи все позначене «Обов’язково». Якщо бракує місця, прибирай з кінця відповідної групи слотів. Перемикачі не займають слотів.',
     'Комбінований баф або ритм займає одне місце й успадковує найвищий пріоритет складових. Не додавай їх повторно. Масова версія дає той самий ефект. Обери щонайбільше один стихійний ритм.',

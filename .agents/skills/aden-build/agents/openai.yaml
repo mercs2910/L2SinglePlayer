@@ -1,0 +1,4 @@
+interface:
+  display_name: "Білди Echoes of Aden"
+  short_description: "Підбір бафів і сапортів для героя чи пачки"
+  default_prompt: "Підбери через $aden-build бафи для лучника 78, якщо є БД, СвС, один хіл і один бафер."

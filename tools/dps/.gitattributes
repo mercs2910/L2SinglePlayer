@@ -1,0 +1,3 @@
+# Executed directly by macOS, so the shebang must end in LF.
+Aden-Advisor.command text eol=lf
+advise.mjs text eol=lf

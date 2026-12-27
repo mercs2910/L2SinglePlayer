@@ -284,7 +284,11 @@ export function SetLibrary({ build, roster, load }: LibraryProps) {
     }
     sync()
     window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
+    window.addEventListener('aden-party-saved', sync)
+    return () => {
+      window.removeEventListener('storage', sync)
+      window.removeEventListener('aden-party-saved', sync)
+    }
   }, [selected, problem])
 
   useEffect(() => {

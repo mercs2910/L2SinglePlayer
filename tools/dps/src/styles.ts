@@ -377,6 +377,13 @@ export const s = stylex.create({
     fontVariantNumeric: 'tabular-nums',
     color: 'var(--color-text-secondary)',
   },
+  person: {
+    borderBottom: '1px solid var(--color-border)',
+    paddingBottom: 'var(--spacing-2)',
+    minWidth: 0,
+  },
+  personJob: { flexGrow: 1, flexBasis: '10rem', minWidth: 0 },
+  personRole: { flexGrow: 1, flexBasis: '10rem', minWidth: 0 },
   examples: {
     fontFamily: 'inherit',
     fontSize: 'var(--font-size-sm)',

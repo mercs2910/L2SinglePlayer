@@ -14,6 +14,7 @@ import { Swords, Sparkles, Check, Pin, RotateCcw, ArrowDownWideNarrow, WandSpark
 import { EffectSlots, SkillIcon, sideLabels, tabNames, type EffectTab, type Entry } from '../slots.tsx'
 import { SupportFilter, SupportLevels, sourceLabel } from '../support-filter.tsx'
 import { SetLibrary } from '../set-library.tsx'
+import { AdvisorWindow } from '../advisor-window.tsx'
 import { themes } from '../astryx-themes.js'
 import {
   db,
@@ -722,6 +723,15 @@ function Content() {
                     icon={<Pin size={14} />}
                     onClick={() => setState({ ...state, pin: b })}
                   />
+                  {ready && (
+                    <AdvisorWindow
+                      b={b}
+                      roster={state.roster}
+                      apply={({ build, roster }) =>
+                        setState({ build: normalize(build), roster, pin: pin ?? b })
+                      }
+                    />
+                  )}
                   <SetLibrary
                     build={b}
                     roster={state.roster}

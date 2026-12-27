@@ -617,3 +617,206 @@ test('roster changes leave active effects alone until applied and keep shared sp
   await button('Dance of Fire').waitFor()
   await near(original)
 })
+
+test('advisor previews without changing the build, compares buffers, explains, applies and preserves priorities', async (t) => {
+  const { page, button, pick, near } = await openCalculator(t)
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text) => {
+          window.copied = text
+        },
+      },
+    }),
+  )
+  await button('Підібрати білд').click()
+  const dialog = page.getByRole('dialog')
+  const text = pick('Опиши ситуацію або встав відповідь ADEN1')
+  await button('Порівняти сапортів').click()
+  assert.match(await text.inputValue(), /BD, SVS/)
+  await button('Запит для чату').click()
+  assert.match(await page.evaluate(() => window.copied), /ADEN1 .*[\s\S]*BD, SVS/)
+  await button('Підібрати').click()
+  await button('Застосувати білд').waitFor()
+  const content = await dialog.innerText()
+  assert.match(content, /Перевірено складів · 9/)
+  assert.match(content, /Warcryer 80/)
+  assert.match(content, /Prophet 80/)
+  assert.match(content, /Overlord 80/)
+  assert.match(content, /2\s033,4 DPS/)
+  assert.deepEqual(await currentBuild(page), initial)
+  await dialog.getByText('Chant of Victory · 1', { exact: true }).click()
+  assert.match(await dialog.innerText(), /Сила кріта \+20%/)
+  await dialog.getByText(/3\. .*Prophet 80/).click()
+  assert.match(await dialog.innerText(), /1\s844,9 DPS у середньому/)
+  await dialog.getByText(/1\. .*Warcryer 80/).click()
+  await button('Копіювати план').click()
+  assert.match(await page.evaluate(() => window.copied), /1\. Chant of Victory 1 · Warcryer/)
+  await button('Застосувати білд').click()
+  await button('Зняти Chant of Victory').waitFor()
+  const b = await currentBuild(page)
+  assert.equal(b.buffOrder[0], 1363)
+  await near(b)
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aden-dps-1')))
+  assert.deepEqual(saved.pin, initial)
+  assert.deepEqual(
+    saved.roster.map((m) => m.job),
+    [107, 100, 97, 116],
+  )
+  await button('Зберегти набір').click()
+  await button('Закрити набори').waitFor()
+  assert.deepEqual((await readLibrary(page))[0].build.buffOrder, b.buffOrder)
+})
+
+test('party advisor can manually add, configure, save, reopen and apply an individual without altering other sets', async (t) => {
+  const { page, button, pick, near } = await openCalculator(t)
+  const dialog = page.getByRole('dialog')
+  const party = () => dialog.getByText('Вся пачка', { exact: true }).click()
+  await button('Підібрати білд').click()
+  await party()
+  await button('Додати персонажа').click()
+  await page.getByRole('button', { name: /Професія учасника 2/ }).click()
+  await page
+    .getByRole('listbox')
+    .getByRole('option', { name: /Prophet/ })
+    .click()
+  await page.getByRole('button', { name: /Рівень учасника 2/ }).click()
+  await page
+    .getByRole('listbox')
+    .getByRole('option', { name: /Рів. 74$/ })
+    .click()
+  await button('Підібрати').click()
+  await button('Зберегти пачку').waitFor()
+  assert.match(await dialog.innerText(), /2\. Prophet 74/)
+  await button('Змінити умови').click()
+  await button('Змішана пачка').click()
+  await button('Підібрати').click()
+  await button('Зберегти пачку').waitFor()
+  assert.match(await dialog.innerText(), /Спільні ефекти/)
+  assert.match(await dialog.innerText(), /DPS бійців \(2\).*→.*\(\+/)
+  assert.match(await dialog.innerText(), /Mass Improved Condition/)
+  await button('Окремо').click()
+  assert.match(await dialog.innerText(), /Greater Shield · 3/)
+  await page.getByRole('combobox', { name: 'Учасник для перегляду' }).click()
+  await page
+    .getByRole('listbox')
+    .getByRole('option', { name: /2\. Hawkeye 78/ })
+    .click()
+  assert.match(await dialog.innerText(), /Greater Might · 3/)
+  await button('Весь білд').click()
+  assert.match(await dialog.innerText(), /Rhythm of Critical/)
+  await button('Зберегти пачку').click()
+  await button('Пачку збережено').waitFor()
+  const items = await readLibrary(page)
+  assert.equal(items.length, 6)
+  assert.deepEqual(
+    items.map((item) => item.party.member.role),
+    ['tank', 'damage', 'damage', 'support', 'healer', 'support'],
+  )
+  assert.deepEqual(await currentBuild(page), initial)
+  await button('Відкрити · Hawkeye 78').click()
+  await button('Зняти Greater Might').waitFor()
+  await near(items[1].build)
+  await button('Мої набори · 6').waitFor()
+  await page.reload()
+  await button('Підібрати білд').click()
+  await party()
+  await page.getByRole('combobox', { name: 'Відкрити пачку' }).click()
+  await page
+    .getByRole('listbox')
+    .getByRole('option', { name: /Пачка 1/ })
+    .click()
+  assert.match(await dialog.innerText(), /З набору «Пачка 1/)
+  await button('Підібрати').click()
+  await button('Зберегти пачку').waitFor()
+  await button('Відкрити · Paladin 78').click()
+  await button('Зняти Greater Shield').waitFor()
+  assert.equal((await currentBuild(page)).job, 90)
+  await near(items[0].build)
+  assert.deepEqual(await readLibrary(page), items)
+})
+
+test('party advisor can compare a healer and two buffers with the roster already on screen', async (t) => {
+  const { page, button, pick } = await openCalculator(t)
+  await button('Підібрати білд').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByText('Вся пачка', { exact: true }).click()
+  await button('Додати персонажа').click()
+  await dialog
+    .getByRole('button', { name: /Пріоритет ×1/ })
+    .first()
+    .click()
+  await dialog.getByRole('combobox', { name: 'Пріоритет', exact: true }).click()
+  await page.getByRole('listbox').getByRole('option', { name: '×2' }).click()
+  await pick('Опиши ситуацію або встав відповідь ADEN1').fill('Хіл 76 і варк 77 чи ПП 78')
+  await button('Підібрати').click()
+  await button('Зберегти пачку').waitFor()
+  const report = await dialog.innerText()
+  assert.match(report, /Пачка · 4/)
+  assert.match(report, /Перевірено складів · 6/)
+  assert.match(report, /DPS бійців \(2\)/)
+  await button('Зберегти пачку').click()
+  await button('Пачку збережено').waitFor()
+  const saved = await readLibrary(page)
+  assert.equal(saved.length, 4)
+  assert.equal(saved[0].party.member.weight, 2)
+  assert.deepEqual(
+    saved.slice(0, 2).map((i) => i.build.job),
+    [92, 92],
+  )
+  assert.equal(saved.filter((s) => s.party.member.role === 'healer').length, 1)
+  assert.deepEqual(await currentBuild(page), initial)
+})
+
+test('advisor previews CLI links offline, rejects commands, supports compact screens and clipboard fallback', async (t) => {
+  const { page, button, pick } = await openCalculator(t)
+  const url = pathToFileURL(process.env.DPS_FILE ?? 'dist/index.html')
+  const code = 'ADEN1 {"members":[[90,78,"tank",2],[92,78],[98,78],[97,78],[107,78]],"mode":"fixed"}'
+  url.hash = 'aden=' + encodeURIComponent(code)
+  await page.goto(url.href)
+  await button('Зберегти пачку').waitFor()
+  const dialog = page.getByRole('dialog')
+  assert.match(await dialog.innerText(), /Пачка · 5/)
+  assert.ok(!page.url().includes('#aden'))
+  assert.deepEqual(await currentBuild(page), initial)
+  const fits = async () => {
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 840 })
+      const { x, y, width: w, height: h } = await dialog.boundingBox()
+      assert.ok(x >= -1 && y >= -1 && x + w <= width + 1 && y + h <= 841, 'dialog at ' + width)
+      assert.equal(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth), 0)
+    }
+  }
+  await fits()
+  await button('Змінити умови').click()
+  await fits()
+  assert.equal(
+    await dialog
+      .getByRole('button', { name: /Рівень учасника 1/ })
+      .getByText('Рів. 78', { exact: true })
+      .evaluate((e) => e.scrollWidth <= e.clientWidth),
+    true,
+  )
+  await pick('Опиши ситуацію або встав відповідь ADEN1').fill('ADEN1 {"command":"bad"}')
+  await button('Підібрати').click()
+  assert.match(await dialog.innerText(), /Невідома умова/)
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await pick('Опиши ситуацію або встав відповідь ADEN1').fill('Хочу 2 лучники і танка')
+  await button('Запит для чату').click()
+  assert.match(await pick('Скопіюй цей текст').inputValue(), /Хочу 2 лучники і танка/)
+  await button('Закрити підбір').click()
+  assert.deepEqual(await currentBuild(page), initial)
+})
+
+test('advisor can interrupt an open party search without applying its results', async (t) => {
+  const { page, button, pick } = await openCalculator(t)
+  await button('Підібрати білд').click()
+  const query = pick('Опиши ситуацію або встав відповідь ADEN1')
+  await query.fill('Пак, 2 лучники, танк, маг, дестр, добери до 4 сапортів')
+  await button('Підібрати').click()
+  await button('Зупинити підбір').click()
+  await button('Підібрати').waitFor()
+  assert.match(await query.inputValue(), /добери до 4 сапортів/)
+  assert.deepEqual(await currentBuild(page), initial)
+  assert.deepEqual(await readLibrary(page), [])
+})
