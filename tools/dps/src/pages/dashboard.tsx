@@ -12,6 +12,7 @@ import { Theme } from '@astryxdesign/core/theme'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { Swords, Sparkles, Check, Pin, RotateCcw, ArrowDownWideNarrow, WandSparkles } from 'lucide-react'
 import { EffectSlots, SkillIcon, sideLabels, tabNames, type EffectTab, type Entry } from '../slots.tsx'
+import { SupportFilter, SupportLevels, sourceLabel } from '../support-filter.tsx'
 import { themes } from '../astryx-themes.js'
 import {
   db,
@@ -27,6 +28,11 @@ import {
   suggest,
   orderedBuffs,
   withDebuff,
+  supportPool,
+  restoreSupporters,
+  unavailableBuffs,
+  fitSupport,
+  type Supporter,
   type Side,
   type Build,
 } from '../engine.ts'
@@ -104,7 +110,7 @@ const names: Record<string, string> = {
 const percentStats = new Set(['hpPercent', 'absorbDam', 'reflectDam'])
 const tabs = Object.keys(tabNames) as EffectTab[]
 type Result = ReturnType<typeof calculate>
-type State = { build: Build; pin: Build | null }
+type State = { build: Build; pin: Build | null; roster: Supporter[] }
 const storageKey = 'aden-dps-1'
 function description(b: Build, id: number, rank: number) {
   const ops = [
@@ -175,13 +181,29 @@ function Summary({ b, r, pin }: { b: Build; r: Result; pin: Build | null }) {
   )
 }
 
-function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) => void }) {
+type BuffListProps = {
+  b: Build
+  r: Result
+  apply: (build: Build) => void
+  roster: Supporter[]
+  setRoster: (roster: Supporter[]) => void
+}
+function BuffList({ b, r, apply, roster, setRoster }: BuffListProps) {
   const [tab, setTab] = useState<EffectTab>('all'),
     [query, search] = useState(''),
     [sort, order] = useState(false)
   const [count, setCount] = useState(5)
   const [side, setSide] = useState<Side>('target')
   const selected = orderedBuffs(b)
+  const pool = supportPool(roster)
+  const availableCount = pool ? Object.keys(pool).length : db.support.length
+  const template = b.spell ? magical : physical
+  const filteredKit = pool && preset(b, template, pool)
+  const outside = unavailableBuffs(b, pool)
+  function changeRoster(next: Supporter[]) {
+    setRoster(next)
+    if (tab !== 'support' && tab !== 'music') setTab('all')
+  }
   const space = slots(b)
   const activeCount = selected.length + space.debuffs
   const self = ids(r.ranks).filter((id) => effects[id]?.category === 'self')
@@ -194,12 +216,16 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
   ]
   const searchable = (value: string) => value.toLowerCase().replaceAll('крі', 'кри').trim()
   const entries: Entry[] = choices
-    .filter((id) => tab === 'all' || effects[id].category === tab || (tab === 'active' && b.buffs[id]))
+    .filter((id) => {
+      if (tab === 'active') return b.buffs[id]
+      if (tab === 'self') return effects[id].category === 'self'
+      return (!pool || pool[id]) && (tab === 'all' || effects[id].category === tab)
+    })
     .map((id) => ({ id }))
   const debuffEntries: Entry[] =
     tab === 'active'
       ? b.debuffs
-      : tab === 'all' || tab === 'debuff'
+      : (tab === 'all' && !pool) || tab === 'debuff'
         ? db.debuffs.map((id) => ({ id, side }))
         : []
   function rowsFor(items: Entry[]) {
@@ -207,7 +233,10 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
       const e = effects[id]
       const active = who ? b.debuffs.find((d) => d.id === id && d.side === who)?.rank : b.buffs[id]
       const on = !!active
-      const max = who ? e.max : (r.ranks[id] ?? e.max)
+      const external = e.category === 'support' || e.category === 'music'
+      const source = external && pool ? pool[id] : undefined
+      const max = external && pool ? (source?.max ?? 0) : who ? e.max : (r.ranks[id] ?? e.max)
+      const provider = source ? sourceLabel(source) : external && pool ? 'Поза складом' : ''
       const rank = active ?? max
       const label = e.name + (who ? ' ' + sideLabels[who].toLowerCase() : '')
       const groupDebuff = b.debuffs.find(
@@ -224,14 +253,17 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
           ? 'Потрібно ≤ ' + e.requires.hp + '% HP'
           : 'Потрібно ' + e.requires.kind?.split(',')[0]
       const info = blocked ? reason : effect || 'Не діє за цих умов'
-      if (!searchable(label + ' ' + id + ' ' + effect).includes(searchable(query))) return []
+      if (!searchable(label + ' ' + id + ' ' + effect + ' ' + provider).includes(searchable(query)))
+        return []
       const edit = (level: number) => (who ? withDebuff(b, id, level, who) : withBuff(b, id, level))
       const next = edit(on ? 0 : rank)
       const change =
         blocked || (!who && !e.mods.length && !replaces)
           ? 0
           : (calculate(next).dps - r.dps) * (on ? -1 : 1)
-      return [{ id, e, on, max, rank, info, blocked, replaces, next, change, edit, label, who }]
+      return [
+        { id, e, on, max, rank, info, blocked, replaces, next, change, edit, label, who, provider },
+      ]
     })
     if (sort) rows.sort((x, y) => y.change - x.change)
     else if (items === debuffEntries && tab !== 'active') {
@@ -246,7 +278,22 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
     return (
       <Grid columns={{ minWidth: 304, max: 3 }} gap={2}>
         {list.map(
-          ({ id, e, on, max, rank, info, blocked, replaces, next, change, edit, label, who }) => (
+          ({
+            id,
+            e,
+            on,
+            max,
+            rank,
+            info,
+            blocked,
+            replaces,
+            next,
+            change,
+            edit,
+            label,
+            who,
+            provider,
+          }) => (
             <article
               key={id + '-' + who}
               {...stylex.props(s.buff, on && s.selected, blocked && s.faint)}
@@ -263,6 +310,12 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
                   <strong {...stylex.props(s.effectName)}>
                     {on && <Check size={15} {...stylex.props(s.check)} />} {e.name}
                   </strong>
+                  {provider && (
+                    <small {...stylex.props(s.tiny, rank > max ? s.down : s.gold)}>
+                      {provider}
+                      {rank > max && ' · діє рів. ' + rank}
+                    </small>
+                  )}
                   {who && (
                     <small {...stylex.props(s.tiny, who === 'target' ? s.gold : s.down)}>
                       {sideLabels[who]}
@@ -280,7 +333,7 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
                 >
                   {blocked ? '—' : Math.abs(change) < 0.05 ? '0' : signed(change)}
                 </strong>
-                {max > 1 ? (
+                {max > 1 || (max > 0 && rank > max) ? (
                   <select
                     aria-label={'Рівень ' + label}
                     disabled={blocked}
@@ -288,6 +341,11 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
                     onChange={(ev) => apply(edit(+ev.target.value))}
                     {...stylex.props(s.rank)}
                   >
+                    {rank > max && (
+                      <option value={rank} disabled>
+                        Рів. {rank}
+                      </option>
+                    )}
                     {Array.from({ length: max }, (_, i) => (
                       <option key={i} value={i + 1}>
                         Рів. {i + 1}
@@ -319,9 +377,10 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
           <Button
             label={b.spell ? 'Набір мага' : 'Набір бійця'}
             size="sm"
+            isDisabled={filteredKit?.buffOrder.length === 0}
             onClick={() => {
-              apply(preset(b, b.spell ? magical : physical))
-              filter('all')
+              apply(filteredKit ?? preset(b, template))
+              filter(pool ? 'active' : 'all')
             }}
           />
           <Button
@@ -346,7 +405,10 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
         <VStack gap={2} xstyle={s.inset}>
           <Text type="supporting">
             На кожному кроці додається баф із найбільшим приростом DPS за поточних умов. Уже вибрані
-            залишаться. Доступні зовнішні бафи максимального рівня та власні вміння персонажа.
+            залишаться.{' '}
+            {pool
+              ? 'Додаються лише бафи вибраних сапортів з урахуванням їхніх рівнів.'
+              : 'Доступні зовнішні бафи максимального рівня та власні вміння персонажа.'}
           </Text>
           <HStack gap={2} wrap="wrap" vAlign="center">
             <select
@@ -364,8 +426,9 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
             <Button
               size="sm"
               label="Додати бафи"
+              isDisabled={!availableCount}
               onClick={() => {
-                apply(suggest(b, count))
+                apply(suggest(b, count, pool))
                 filter('active')
               }}
             />
@@ -373,6 +436,9 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
         </VStack>
       </details>
       <HStack gap={2} wrap="wrap" vAlign="center">
+        <section {...stylex.props(s.supportFilter)}>
+          <SupportFilter roster={roster} onChange={changeRoster} />
+        </section>
         <section {...stylex.props(s.search)}>
           <TextInput
             type="search"
@@ -392,11 +458,35 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
           onClick={() => order(!sort)}
         />
       </HStack>
+      {pool && <SupportLevels roster={roster} onChange={changeRoster} />}
+      {pool && outside.length > 0 && (
+        <HStack gap={2} wrap="wrap" vAlign="center" hAlign="between" xstyle={s.note}>
+          <VStack gap={1} xstyle={s.search}>
+            <Text size="sm" weight="semibold" xstyle={s.gold}>
+              Група не може дати частину активних бафів на вибраному рівні
+            </Text>
+            <Text size="sm" type="supporting">
+              {outside
+                .map(
+                  (id) =>
+                    effects[id].name +
+                    (pool[id] ? ' ' + b.buffs[id] + ' → ' + pool[id].max : ' — зняти'),
+                )
+                .join(' · ')}
+            </Text>
+          </VStack>
+          <Button size="sm" label="Залишити доступні" onClick={() => apply(fitSupport(b, pool))} />
+        </HStack>
+      )}
       <HStack gap={1} wrap="wrap">
         {tabs.map((key) => (
           <Button
             key={key}
-            label={tabNames[key] + (key === 'active' ? ' · ' + activeCount : '')}
+            label={
+              key === 'all' && pool
+                ? 'Доступні · ' + availableCount
+                : tabNames[key] + (key === 'active' ? ' · ' + activeCount : '')
+            }
             size="sm"
             variant={tab === key ? 'primary' : 'ghost'}
             onClick={() => setTab(key)}
@@ -404,7 +494,9 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
         ))}
       </HStack>
       <Text type="supporting">
-        Праворуч показано зміну DPS після додавання ефекту. Для активних ефектів видно їхній внесок.
+        {pool && (tab === 'all' || tab === 'music' || tab === 'support')
+          ? 'Під назвою видно, хто дає баф і якого рівня. Праворуч — зміна DPS.'
+          : 'Праворуч показано зміну DPS після додавання ефекту. Для активних ефектів видно їхній внесок.'}
       </Text>
       {tab !== 'debuff' && !b.spell && r.a.critRate >= limits.MaxPCritRate && (
         <Text size="sm" xstyle={s.gold}>
@@ -438,8 +530,21 @@ function BuffList({ b, r, apply }: { b: Build; r: Result; apply: (build: Build) 
       {debuffRows.length > 0 && cards(debuffRows)}
       {!rows.length && !debuffRows.length && (
         <VStack gap={2} hAlign="start">
-          <Text>За цим фільтром немає ефектів.</Text>
-          <Button label="Показати всі" size="sm" onClick={() => filter('all')} />
+          <Text>
+            {!availableCount && (tab === 'all' || tab === 'music' || tab === 'support')
+              ? 'На цьому рівні вибрані сапорти ще не мають бафів.'
+              : pool && !query && tab === 'music'
+                ? 'Для пісень обери Sword Singer, для танців — Bladedancer.'
+                : 'За цим фільтром немає ефектів.'}
+          </Text>
+          <Button
+            label={pool && availableCount ? 'Показати доступні' : 'Показати всі'}
+            size="sm"
+            onClick={() => {
+              if (!availableCount) setRoster([])
+              filter('all')
+            }}
+          />
         </VStack>
       )}
     </VStack>
@@ -507,7 +612,7 @@ function Breakdown({ b, r }: { b: Build; r: Result }) {
 }
 
 function Content() {
-  const [state, setState] = useState<State>({ build: initial, pin: null })
+  const [state, setState] = useState<State>({ build: initial, pin: null, roster: [] })
   const [showProfile, show] = useState(false)
   const [ready, hydrate] = useState(false)
   const [storage, available] = useState(true)
@@ -519,7 +624,7 @@ function Content() {
         const build = normalize(parsed.build),
           pin = parsed.pin && normalize(parsed.pin)
         if (Number.isFinite(calculate(build).dps) && (!pin || Number.isFinite(calculate(pin).dps)))
-          setState({ build, pin })
+          setState({ build, pin, roster: restoreSupporters(parsed.roster) })
       }
     } catch {
       available(false)
@@ -616,7 +721,7 @@ function Content() {
                     <Button
                       size="sm"
                       label="Поміняти місцями"
-                      onClick={() => setState({ build: pin, pin: b })}
+                      onClick={() => setState({ ...state, build: pin, pin: b })}
                     />
                     <Button
                       label="Відкріпити"
@@ -648,7 +753,14 @@ function Content() {
                   </section>
                 </VStack>
                 <VStack gap={4}>
-                  <BuffList key={b.job} b={b} r={r} apply={apply} />
+                  <BuffList
+                    key={b.job}
+                    b={b}
+                    r={r}
+                    apply={apply}
+                    roster={state.roster}
+                    setRoster={(roster) => setState({ ...state, roster })}
+                  />
                 </VStack>
               </section>
               <Text type="supporting">

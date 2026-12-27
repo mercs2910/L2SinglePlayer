@@ -170,7 +170,7 @@ def mods(s, stats):
     return result
 
 
-# External support is available independently of the character’s class tree.
+# External buffs have a separate skill tree from the character dealing damage.
 support = [
     1242,
     1077,
@@ -379,10 +379,7 @@ for i in support + [4267]:
         raise ValueError(f"Missing combat effect {i}")
 
 classes = {
-    int(c.get("classId")): {
-        "name": c.get("name"),
-        "parent": int(c.get("parentClassId", "-1")),
-    }
+    int(c.get("classId")): {"name": c.get("name")}
     for c in rows("players/classList.xml", "class")
 }
 for root in rows("players/templates/*/*.xml", "list"):
@@ -392,14 +389,25 @@ for root in rows("players/templates/*/*.xml", "list"):
         for stat in ("STR", "DEX", "WIT", "INT")
     }
 class_skills = set()
+summons = {}
 for tree in rows("players/skillTrees/*/*.xml", "skillTree"):
     c = classes[int(tree.get("classId"))]
+    # SkillTreeData uses this parent. The display list disagrees for
+    # Bladedancer and Elemental Master (it skips Elemental Summoner).
+    c["parent"] = int(tree.get("parentClassId", "-1"))
     c["learn"] = []
+    c["gives"] = []
     for t in tree.findall("skill"):
         i = int(t.get("skillId"))
         class_skills.add(i)
-        if i not in support and (i == 239 or register(i)):
-            c["learn"].append([int(t.get("getLevel")), i, int(t.get("skillLevel"))])
+        level, rank = int(t.get("getLevel")), int(t.get("skillLevel"))
+        if i in support:
+            c["gives"].append([level, i, rank])
+        elif i in (1331, 1332):  # Summon Feline Queen / Unicorn Seraphim
+            npc = skills[i].findtext("effects/effect[@name='Summon']/npcId")
+            summons[int(values(skills[i], npc)[rank - 1])] = (c, level)
+        elif i == 239 or register(i):
+            c["learn"].append([level, i, rank])
 for c in classes.values():
     assert "base" in c and "learn" in c, c
 
@@ -583,13 +591,26 @@ def monster(npc):
     )
 
 
-monsters = {
-    int(n.get("id")): monster(n)
-    for n in datapack("npcs", "npc", "CustomNpcData")
-    if n.get("name")
-    and n.get("type") == "Monster"
-    and n.find("stats/defence") is not None
-}
+monsters = {}
+for n in datapack("npcs", "npc", "CustomNpcData"):
+    npc_id = int(n.get("id"))
+    if npc_id in summons:
+        # The summon rank and the ranks of its two party buffs are different.
+        caster, level = summons[npc_id]
+        for t in n.findall("skillList/skill"):
+            i = int(t.get("id"))
+            if i in support:
+                caster["gives"].append([level, i, int(t.get("level"))])
+    if (
+        n.get("name")
+        and n.get("type") == "Monster"
+        and n.find("stats/defence") is not None
+    ):
+        monsters[npc_id] = monster(n)
+
+missing = set(support) - {i for c in classes.values() for _, i, _ in c["gives"]}
+if missing:
+    raise ValueError(f"No support class for buffs {sorted(missing)}")
 data = {
     "classes": classes,
     "weapons": weapons,

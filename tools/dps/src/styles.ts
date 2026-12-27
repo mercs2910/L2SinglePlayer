@@ -312,6 +312,18 @@ export const s = stylex.create({
     lineHeight: 1.5,
   },
   search: { flexGrow: 1, flexBasis: '12rem', minWidth: 0 },
+  supportFilter: {
+    flexBasis: '16rem',
+    flexGrow: { default: 0, '@media (max-width: 38rem)': 1 },
+    minWidth: 0,
+  },
+  supporter: {
+    border: '1px solid var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-element)',
+    paddingInlineStart: 'var(--spacing-3)',
+    paddingInlineEnd: 'var(--spacing-1)',
+    backgroundColor: 'var(--color-background-card)',
+  },
   picker: { position: 'relative', minWidth: 0 },
   current: {
     display: 'flex',

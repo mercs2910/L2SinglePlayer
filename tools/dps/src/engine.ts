@@ -40,7 +40,8 @@ type Weapon = Equipment & {
   rand: number
 }
 type Armor = Equipment & { kind: string; base: Partial<Base> }
-type Job = { name: string; base: Base; parent: number; learn: [number, number, number][] }
+type SkillTree = [level: number, skill: number, rank: number][]
+type Job = { name: string; base: Base; parent: number; learn: SkillTree; gives: SkillTree }
 type Spell = {
   name: string
   power: number[]
@@ -118,10 +119,13 @@ export const grades = ['NONE', 'D', 'C', 'B', 'A', 'S']
 export const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x))
 const at = (a: number[], rank: number) => (a.length === 1 ? a[0] : a[rank - 1])
 
-export function learned(b: Build) {
+export type Supporter = Pick<Build, 'job' | 'level'>
+export type SupportPool = Record<number, { max: number; sources: Ranks }>
+
+export function learned(b: Supporter, tree: 'learn' | 'gives' = 'learn') {
   const ranks: Ranks = {}
   for (let id = b.job; id !== -1; id = classes[id].parent) {
-    for (const [level, skill, rank] of classes[id].learn) {
+    for (const [level, skill, rank] of classes[id][tree]) {
       if (level <= b.level) ranks[skill] = Math.max(ranks[skill] ?? 0, rank)
     }
   }
@@ -130,6 +134,52 @@ export function learned(b: Build) {
 export function lineage(id: number): number[] {
   return classes[id].parent === -1 ? [id] : [...lineage(classes[id].parent), id]
 }
+
+// Each profession is represented by its final class, including both earlier
+// occupations. The level of its caster is independent of the damage dealer.
+export const supportJobs = Object.keys(classes)
+  .map(Number)
+  .filter((job) => {
+    const path = lineage(job)
+    return path.length === 4 && path.some((i) => classes[i].gives.length)
+  })
+
+export function restoreSupporters(saved: Supporter[] = []) {
+  const roster: Supporter[] = []
+  if (!Array.isArray(saved)) return roster
+  for (const member of saved) {
+    if (!supportJobs.includes(member?.job) || roster.some((s) => s.job === member.job)) continue
+    const level = Number.isInteger(member.level) ? member.level : limits.MaximumPlayerLevel
+    roster.push({ job: member.job, level: clamp(level, 1, limits.MaximumPlayerLevel) })
+  }
+  return roster
+}
+
+// null means no filter. An empty pool means the selected casters know no buffs yet.
+export function supportPool(roster: Supporter[]): SupportPool | null {
+  if (!roster.length) return null
+  const pool: SupportPool = {}
+  for (const member of roster) {
+    for (const [id, rank] of Object.entries(learned(member, 'gives'))) {
+      const item = (pool[+id] ??= { max: 0, sources: {} })
+      item.sources[member.job] = rank
+      item.max = Math.max(item.max, rank)
+    }
+  }
+  return pool
+}
+
+export function unavailableBuffs(b: Build, pool: SupportPool | null) {
+  if (!pool) return []
+  return orderedBuffs(b).filter(
+    (id) => effects[id].category !== 'self' && b.buffs[id] > (pool[id]?.max ?? 0),
+  )
+}
+
+export function fitSupport(b: Build, pool: SupportPool) {
+  return unavailableBuffs(b, pool).reduce((build, id) => withBuff(build, id, pool[id]?.max ?? 0), b)
+}
+
 export function actualClass(b: Build) {
   const path = lineage(b.job)
   return path[Math.min(path.length - 1, b.level >= 76 ? 3 : b.level >= 40 ? 2 : b.level >= 20 ? 1 : 0)]
@@ -233,9 +283,18 @@ export function normalize(b: Build) {
   return clean
 }
 
-export function preset(b: Build, ids: number[]) {
+export function preset(b: Build, ids: number[], pool: SupportPool | null = null) {
   const ranks = learned(b)
   let next: Build = { ...b, buffs: {}, buffOrder: [] }
+  if (pool) {
+    // A Warcryer's Chants can fill the same slots as a Prophet's buffs.
+    // Compare actual contributions instead of assuming equal ranks or bonuses.
+    const groups = new Set(ids.map((id) => effects[id].group))
+    const matches = Object.fromEntries(
+      Object.entries(pool).filter(([id]) => groups.has(effects[+id].group)),
+    )
+    return suggest(next, groups.size, matches)
+  }
   for (const id of ids) next = withBuff(next, id, ranks[id] ?? effects[id].max)
   return normalize(next)
 }
@@ -472,12 +531,14 @@ export function calculate(b: Build) {
 
 // Recalculate marginal DPS after each addition: a buff can lose its benefit
 // when another one caps attack speed or critical rate. Never replace a choice.
-export function suggest(b: Build, count: number) {
+export function suggest(b: Build, count: number, pool: SupportPool | null = null) {
   const ranks = learned(b)
   const own = Object.keys(ranks)
     .map(Number)
     .filter((i) => effects[i]?.category === 'self')
-  const ids = [...db.support, ...own].filter((i) => meets(b, effects[i].requires))
+  const ids = pool
+    ? db.support.filter((i) => pool[i])
+    : [...db.support, ...own].filter((i) => meets(b, effects[i].requires))
   const groups = new Set(orderedBuffs(b).map((i) => effects[i].group))
   for (const d of b.debuffs) if (d.side === 'player') groups.add(effects[d.id].group)
   let best = b,
@@ -489,7 +550,7 @@ export function suggest(b: Build, count: number) {
     for (const id of ids) {
       const effect = effects[id]
       if (!effect.mods.length || groups.has(effect.group) || !space.canAdd(effect)) continue
-      const trial = withBuff(base, id, ranks[id] ?? effect.max)
+      const trial = withBuff(base, id, pool?.[id].max ?? ranks[id] ?? effect.max)
       const damage = calculate(trial).dps
       if (damage > score + 1e-8) {
         best = trial
