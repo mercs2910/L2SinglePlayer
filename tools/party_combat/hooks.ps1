@@ -1,6 +1,6 @@
 # Optional module callbacks. An unmodified AutoUse rotation and skill handling remain valid
 # when the bot module is absent. Keep the same anchors on the Windows and Mac installers.
-param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs, [switch]$BeforeSpoiler, [switch]$BeforeSmith, [switch]$BeforeFamilies, [string]$Family)
+param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs, [switch]$BeforeSpoiler, [switch]$BeforeSmith, [switch]$BeforeFamilies, [switch]$BeforePartyPets, [string]$Family)
 $ErrorActionPreference = "Stop"
 
 function Add-CombatHook([string]$File, [string]$Id, [string]$Anchor, [string]$Inserted) {
@@ -49,6 +49,21 @@ if (!$BeforeCombinedBuffs) {
                 foreach ($name in @('bards', 'knights', 'healers', 'prophet', 'orcs')) {
                     $own = Join-Path $PSScriptRoot "../$name/hooks.ps1"
                     if ((!$Family -or $Family -eq $name) -and (Test-Path $own)) { & $own -GameSources $GameSources }
+                }
+                if (!$BeforePartyPets) {
+                    # Keep the owner's stock PartySpelled and PetInfo. Only other party members get PET1.
+                    Add-CombatHook 'entity/actor/holders/creature/EffectList.java' 'H31a' 'summonOwner\.sendPacket\(ps\);' @'
+							if (summonOwner.getSummon() == _owner) org.l2jmobius.gameserver.aibots.AiPartyPets.update(summonOwner); // AIBOTS-HOOK H31a
+'@
+                    Add-CombatHook 'entity/actor/Player.java' 'H31b' '_summon = summon;' @'
+		if (summon == null) org.l2jmobius.gameserver.aibots.AiPartyPets.update(this); // AIBOTS-HOOK H31b
+'@
+                    Add-CombatHook 'entity/groups/Party.java' 'H31c' '// update partySpelled' @'
+		org.l2jmobius.gameserver.aibots.AiPartyPets.refresh(this); // AIBOTS-HOOK H31c
+'@
+                    Add-CombatHook 'entity/groups/Party.java' 'H31d' 'refreshPartyEffectIcons\(\);' @'
+		org.l2jmobius.gameserver.aibots.AiPartyPets.refresh(this); // AIBOTS-HOOK H31d
+'@
                 }
             }
         }

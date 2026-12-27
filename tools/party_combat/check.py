@@ -27,7 +27,7 @@ MODIFIED = {'AiBot', 'AiBotManager', 'AiBuffs', 'AiCombat', 'AiCrew', 'AiCrewDes
 CORE = tuple(dict.fromkeys((*CORE, 'entity/actor/holders/creature/EffectList.java', 'entity/actor/Player.java',
                             'entity/actor/stat/CreatureStat.java', 'entity/groups/Party.java', 'network/serverpackets/ShortcutInit.java',
                             'mechanics/stats/functions/FuncTemplate.java', 'mechanics/stats/Formulas.java')))
-MODIFIED.update(('AiBuffs', 'AiCombined', 'AiCombinedData', 'AiRhythms', 'AiPartyEffects', 'AiTanks',
+MODIFIED.update(('AiBuffs', 'AiCombined', 'AiCombinedData', 'AiRhythms', 'AiPartyEffects', 'AiPartyPets', 'AiTanks',
                  'AiCrewTactics', 'AiMana', 'AiSpoiler', 'AiSpoilerData', 'AiBrain', 'AiSmith', 'AiSmithData', 'AiPet', 'AiFamily'))
 # A group that hooks one more file of the core names it in tools/<group>/core.txt.
 CORE = tuple(dict.fromkeys((*CORE, *(line for name in FAMILIES if (HERE.parent / name / 'core.txt').exists()
@@ -88,7 +88,7 @@ def build(work, family=None):
     original = compile_java(work / 'original', [VENDOR / name for name in CORE])
     # The installed jar may stop at any earlier generation of the hooks.
     earlier = [original, *(compile_java(work / f'previous-{name}', combat_sources(work / f'before-{name}', before=name))
-                           for name in ('CombinedBuffs', 'Spoiler', 'Smith', 'Families'))]
+                           for name in ('CombinedBuffs', 'Spoiler', 'Smith', 'Families', 'PartyPets'))]
     sources = combat_sources(work / 'engine', family=family)
     rebuilt = compile_java(work / 'classes', [*bot_sources(work, family), *sources])
     with ZipFile(JAR) as installed:

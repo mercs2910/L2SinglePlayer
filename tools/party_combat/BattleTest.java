@@ -2,6 +2,8 @@ package org.l2jmobius.gameserver.aibots;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +15,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.sun.net.httpserver.HttpServer;
+import org.l2jmobius.commons.network.buffer.WriteBuffer;
+import org.l2jmobius.commons.network.pool.ResourcePool;
 import org.l2jmobius.gameserver.aibots.AiBattleJev.State;
 import org.l2jmobius.gameserver.aibots.AiBattleRules.Tactic;
 
@@ -32,6 +36,36 @@ public final class BattleTest
 	{
 		checks++;
 		if (!pass) throw new AssertionError(message);
+	}
+
+	private static ByteBuffer petTail(AiPartyPets.Snapshot pet)
+	{
+		var out = new WriteBuffer(new ResourcePool(), AiPartyPets.class);
+		try
+		{
+			AiPartyPets.writeTail(out, pet);
+			out.mark();
+			var data = ByteBuffer.wrap(out.toByteArray()).order(ByteOrder.LITTLE_ENDIAN);
+			check(data.getInt() == 0x31544550, "PET1 marker");
+			return data;
+		}
+		finally { out.releaseResources(); }
+	}
+
+	private static void partyPets()
+	{
+		// Same fixture as the Rust party_pet_tail_is_optional_and_uses_party_spelled_effects test.
+		var servitor = petTail(new AiPartyPets.Snapshot(550, 1, 13016, "Кіт", 42,
+			150, 900, 201, 700, List.of(new AiPartyPets.Effect(1204, 2, 180))));
+		check(servitor.getInt() == 550 && servitor.getInt() == 1 && servitor.getInt() == 13016, "servitor identity");
+		for (char c : "Кіт\0".toCharArray()) check(servitor.getChar() == c, "pet name in UTF-16LE");
+		for (int value : new int[]{42, 150, 900, 201, 700, 1, 1204})
+			check(servitor.getInt() == value, "pet level, health, mana and skill");
+		check(servitor.getShort() == 2 && servitor.getInt() == 180 && !servitor.hasRemaining(), "PartySpelled rank and time");
+		var pet = petTail(new AiPartyPets.Snapshot(551, 2, 12077, "", 21, 0, 71, 0, 22, List.of()));
+		check(pet.getInt() == 551 && pet.getInt() == 2 && pet.getInt(pet.limit() - 4) == 0, "pet with no effects");
+		var removed = petTail(null);
+		check(removed.getInt() == 0 && !removed.hasRemaining(), "dismissal only sends a zero object id");
 	}
 
 	private static void policy()
@@ -328,6 +362,7 @@ public final class BattleTest
 	public static void main(String[] args) throws Exception
 	{
 		if (!Files.isRegularFile(Path.of(".test-only")) || !Files.isSameFile(Path.of("."), Path.of(System.getProperty("user.home")))) throw new IllegalStateException("Use check.py");
+		partyPets();
 		policy();
 		reservations();
 		memory();
