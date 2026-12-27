@@ -13,12 +13,12 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Swords, Sparkles, Check, Pin, RotateCcw, ArrowDownWideNarrow, WandSparkles } from 'lucide-react'
 import { EffectSlots, SkillIcon, sideLabels, tabNames, type EffectTab, type Entry } from '../slots.tsx'
 import { SupportFilter, SupportLevels, sourceLabel } from '../support-filter.tsx'
+import { SetLibrary } from '../set-library.tsx'
 import { themes } from '../astryx-themes.js'
 import {
   db,
   initial,
   calculate,
-  operations,
   meets,
   normalize,
   withBuff,
@@ -36,7 +36,8 @@ import {
   type Side,
   type Build,
 } from '../engine.ts'
-import { Sidebar, fmt, signed, ids } from '../controls.tsx'
+import { Sidebar, ids } from '../controls.tsx'
+import { fmt, signed, description } from '../format.ts'
 import { s } from '../styles.ts'
 
 const { effects, magic, classes, weapons, monsters, limits } = db
@@ -55,80 +56,10 @@ const physical = [
   1242, 1077, 1086, 1068, 1062, 1240, 1388, 1043, 274, 275, 271, 269, 272, 277, 1363, 4699,
 ]
 const magical = [1059, 1085, 1303, 1062, 273, 276, 365, 349, 1355, 4703]
-const names: Record<string, string> = {
-  pAtk: 'Фіз. атака',
-  mAtk: 'Маг. атака',
-  critDmg: 'Сила кріта',
-  critDmgPos: 'Сила кріта',
-  critDmgAdd: 'До кріта',
-  critRate: 'Шанс кріта',
-  critRatePos: 'Шанс кріта',
-  pAtkSpd: 'Швидкість атаки',
-  mAtkSpd: 'Швидкість магії',
-  accCombat: 'Точність',
-  mCritRate: 'Маг. кріт',
-  mReuse: 'Відкат магії',
-  holyPower: 'Святість',
-  mCritPower: 'Сила маг. кріта',
-  pDef: 'Фіз. захист',
-  mDef: 'Маг. захист',
-  rEvas: 'Ухилення',
-  regHp: 'Відновлення HP',
-  regMp: 'Відновлення MP',
-  maxHp: 'Макс. HP',
-  maxMp: 'Макс. MP',
-  maxCp: 'Макс. CP',
-  hpPercent: 'Макс. HP',
-  runSpd: 'Швидкість бігу',
-  rShld: 'Шанс блоку',
-  sDef: 'Захист щита',
-  cancel: 'Переривання магії',
-  reflectDam: 'Відбиття шкоди',
-  absorbDam: 'Вампіризм',
-  healEffect: 'Ефект лікування',
-  cancelVuln: 'Вразливість до зняття бафів',
-  debuffVuln: 'Вразливість до дебафів',
-  magicalMpConsumeRate: 'Витрати MP на магію',
-  physicalMpConsumeRate: 'Витрати MP на фіз. уміння',
-  pReuse: 'Відкат фіз. умінь',
-  damageZoneVuln: 'Шкода від зон',
-  weightPenalty: 'Ліміт ваги',
-  breath: 'Запас повітря',
-  waterRes: 'Опір воді',
-  fireRes: 'Опір вогню',
-  windRes: 'Опір вітру',
-  earthRes: 'Опір землі',
-  holyRes: 'Опір святості',
-  darkRes: 'Опір темряві',
-  HOLD: 'Опір утриманню',
-  SLEEP: 'Опір сну',
-  DERANGEMENT: 'Опір ментальним ефектам',
-  BLEED: 'Опір кровотечі',
-  POISON: 'Опір отруєнню',
-  SHOCK: 'Опір оглушенню',
-}
-const percentStats = new Set(['hpPercent', 'absorbDam', 'reflectDam'])
 const tabs = Object.keys(tabNames) as EffectTab[]
 type Result = ReturnType<typeof calculate>
 type State = { build: Build; pin: Build | null; roster: Supporter[] }
 const storageKey = 'aden-dps-1'
-function description(b: Build, id: number, rank: number) {
-  const ops = [
-    ...operations(b, id, rank),
-    ...operations(b, id, rank, 'defence'),
-    ...operations(b, id, rank, 'details'),
-  ]
-  return ops
-    .map(({ stat, op, value }) => {
-      const v =
-        op === 'mul'
-          ? signed(Math.round((value - 1) * 1000) / 10) + '%'
-          : signed(op === 'sub' ? -value : value) + (percentStats.has(stat) ? '%' : '')
-      return (names[stat] ?? stat) + ' ' + v
-    })
-    .join(' · ')
-}
-
 function Summary({ b, r, pin }: { b: Build; r: Result; pin: Build | null }) {
   const unbuffed = calculate({ ...b, buffs: {}, buffOrder: [], debuffs: [] })
   const base = pin ? calculate(pin) : unbuffed
@@ -692,6 +623,11 @@ function Content() {
                     label={pin ? 'Оновити базу' : 'Закріпити білд'}
                     icon={<Pin size={14} />}
                     onClick={() => setState({ ...state, pin: b })}
+                  />
+                  <SetLibrary
+                    build={b}
+                    roster={state.roster}
+                    load={({ build, roster }) => setState({ build, roster, pin })}
                   />
                 </HStack>
               </HStack>

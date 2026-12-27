@@ -9,12 +9,10 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { ChevronDown, Crosshair, UserRound } from 'lucide-react'
 import { db, attrs, actualClass, grades, lineage, learned, clamp, type Build } from './engine.ts'
 import { s } from './styles.ts'
+import { fmt } from './format.ts'
 
 type Choice = [number, string]
 export const ids = (record: object) => Object.keys(record).map(Number)
-export const fmt = (value: number, digits = 0) =>
-  value.toLocaleString('uk-UA', { maximumFractionDigits: digits })
-export const signed = (value: number, digits = 1) => (value > 0 ? '+' : '') + fmt(value, digits)
 const { classes, weapons, sets, monsters, magic, jewels } = db
 const byGrade = (a: { grade: string; name: string }, b: { grade: string; name: string }) =>
   grades.indexOf(b.grade) - grades.indexOf(a.grade) || a.name.localeCompare(b.name)

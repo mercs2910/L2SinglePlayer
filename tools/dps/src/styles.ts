@@ -367,6 +367,12 @@ export const s = stylex.create({
     paddingInlineStart: 'var(--spacing-3)',
   },
   noShrink: { flexShrink: 0 },
+  priorityIndex: {
+    minWidth: '2ch',
+    textAlign: 'center',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
   examples: {
     fontFamily: 'inherit',
     fontSize: 'var(--font-size-sm)',

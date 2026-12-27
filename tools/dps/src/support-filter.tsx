@@ -6,6 +6,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout'
 import { Text } from '@astryxdesign/core/Text'
 import { UsersRound, X } from 'lucide-react'
 import { db, supportJobs, type Supporter, type SupportPool } from './engine.ts'
+import { profession } from './format.ts'
 import { s } from './styles.ts'
 
 const { classes, limits } = db
@@ -21,7 +22,6 @@ const aliases = new Map([
   [96, 'Кіт'],
   [104, 'Кінь'],
 ])
-const profession = (job: number) => classes[classes[job].parent].name
 const shortName = (job: number) => aliases.get(job) ?? profession(job)
 const jobs = [...aliases.keys(), ...supportJobs.filter((job) => !aliases.has(job))]
 const options = jobs.map((job) => ({

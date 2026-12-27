@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { pathToFileURL } from 'node:url'
+import { readFile } from 'node:fs/promises'
 import { calculate, db, initial, preset, withDebuff, supportPool, suggest } from '../src/engine.ts'
+import { forAI, readSets, setsKey } from '../src/sets.ts'
 
 async function openCalculator(t) {
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -27,6 +29,168 @@ async function openCalculator(t) {
   })
   return { page, button, pick, dps, near }
 }
+
+async function readLibrary(page) {
+  return readSets(await page.evaluate((key) => localStorage.getItem(key), setsKey))
+}
+
+test('save one click, edit order and mandatory buffs, share text, reload and reapply to the calculator', async (t) => {
+  const { page, button, pick, near } = await openCalculator(t)
+  const dialog = page.getByRole('dialog')
+  await button('Сапорти').click()
+  const menu = page.getByRole('listbox', { name: 'Сапорти' })
+  await menu.getByRole('option', { name: /Warcryer/ }).click()
+  await menu.getByRole('option', { name: /Bishop/ }).click()
+  await page.keyboard.press('Escape')
+  await pick('Рівень сапорта Warcryer').selectOption('78')
+  await button('Focus').click()
+  await button('Chant of Rage').click()
+  await button('Chant of Victory').click()
+  await button('Дебафи').click()
+  await button('Hex на цілі').click()
+  await button('Зберегти набір').click()
+  assert.equal((await readLibrary(page)).length, 1)
+  await pick('Назва набору').fill('Кріт на першому місці')
+  await pick('Побажання для ШІ').fill('Для фарму вдвох. Потрібен вампіризм.')
+  await button('Вище · Chant of Rage').click()
+  await page.getByRole('combobox', { name: 'Обов’язкові бафи' }).click()
+  await page.getByRole('option', { name: /Обов’язкові · 2 / }).click()
+  const grab = await button('Reorder Chant of Victory').boundingBox()
+  const top = await button('Reorder Chant of Rage').boundingBox()
+  await page.mouse.move(grab.x + 8, grab.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(top.x + 8, top.y - 3, { steps: 12 })
+  await page.mouse.up()
+  const sets = await readLibrary(page)
+  assert.deepEqual(sets[0].build.buffOrder, [1363, 1253, 1077])
+  assert.equal(sets[0].required, 2)
+  const text = forAI(sets)
+  assert.match(text, /1\. \[Обов’язково\] Chant of Victory/)
+  assert.match(text, /Потрібен вампіризм/)
+  assert.match(text, /На цілі · Hex/)
+  // Intercept only writes to the isolated page's clipboard; do not touch the user's clipboard.
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (s) => {
+          window.testCopy = s
+        },
+      },
+    }),
+  )
+  await button('Копіювати для ШІ').click()
+  await button('Скопійовано').waitFor()
+  assert.equal(await page.evaluate(() => window.testCopy), text)
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    button('Завантажити TXT').click(),
+  ])
+  assert.equal(download.suggestedFilename(), 'Aden - Кріт на першому місці.txt')
+  assert.equal(await readFile(await download.path(), 'utf8'), text)
+  await button('Перегляд').click()
+  assert.equal(await dialog.getByRole('textbox').inputValue(), text)
+  await button('Закрити набори').click()
+  await button('Зняти всі').click()
+  await button('Усі сапорти').click()
+  await pick('Готовий персонаж').selectOption('Титан')
+  await button('Закріпити білд').click()
+  await page.reload()
+  await button('Мої набори · 1').click()
+  await dialog.getByRole('button', { name: /^Кріт на першому місці/ }).click()
+  assert.equal(await pick('Назва набору').inputValue(), sets[0].name)
+  await button('Відкрити в калькуляторі').click()
+  await near(sets[0].build)
+  assert.equal(await pick('Рівень сапорта Warcryer').inputValue(), '78')
+  await button('Поміняти місцями').waitFor()
+  assert.deepEqual(
+    await page
+      .getByRole('region', { name: 'Слоти ефектів' })
+      .locator('button:has(img)')
+      .evaluateAll((nodes) => nodes.map((el) => el.getAttribute('aria-label'))),
+    ['Зняти Chant of Victory', 'Зняти Chant of Rage', 'Зняти Focus', 'Зняти Hex на цілі'],
+  )
+})
+
+test('rank saved examples, copy manually when denied, and confirm deletion on a narrow screen', async (t) => {
+  const { page, button, pick } = await openCalculator(t)
+  const dialog = page.getByRole('dialog')
+  await page.setViewportSize({ width: 390, height: 820 })
+  await button('Мої набори · 0').click()
+  await button('Зберегти поточний набір').click()
+  await pick('Назва набору').fill('Порожній')
+  await button('Закрити набори').click()
+  await button('Набір бійця').click()
+  await button('Зберегти набір').click()
+  await pick('Назва набору').fill('Мій пріоритет')
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 820 })
+    assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  }
+  await page.setViewportSize({ width: 390, height: 820 })
+  await button('До всіх наборів').click()
+  await button('Вище · Мій пріоритет').click()
+  await page.reload()
+  const sets = await readLibrary(page)
+  assert.deepEqual(
+    sets.map((item) => item.name),
+    ['Мій пріоритет', 'Порожній'],
+  )
+  await button('Мої набори · 2').click()
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await button('Копіювати всі для ШІ').click()
+  const area = dialog.getByRole('textbox', { name: 'Текст для ШІ' })
+  assert.equal(await area.inputValue(), forAI(sets))
+  await page.waitForFunction(() => {
+    const field = document.querySelector('dialog textarea')
+    return field && field.selectionStart === 0 && field.selectionEnd === field.value.length
+  })
+  await button('До редагування').click()
+  const [download] = await Promise.all([page.waitForEvent('download'), button('Усі в TXT').click()])
+  assert.equal(await readFile(await download.path(), 'utf8'), forAI(sets))
+  await dialog.getByRole('button', { name: /^Порожній/ }).click()
+  await button('Видалити набір').click()
+  await button('Скасувати').click()
+  assert.equal((await readLibrary(page)).length, 2)
+  await button('Видалити набір').click()
+  await button('Видалити').click()
+  assert.deepEqual(await readLibrary(page), [sets[0]])
+})
+
+test('storage problems warn before closing without overwriting an unreadable library', async (t) => {
+  const { page, button } = await openCalculator(t)
+  await page.evaluate((key) => localStorage.setItem(key, 'invalid'), setsKey)
+  await page.reload()
+  await button('Зберегти набір').click()
+  await page.getByText(/Зміни лишилися у вкладці/).waitFor()
+  assert.equal(await page.evaluate((key) => localStorage.getItem(key), setsKey), 'invalid')
+  await button('Перегляд').click()
+  assert.match(await page.getByRole('dialog').getByRole('textbox').inputValue(), /Sagittarius 78/)
+})
+
+test('two tabs share new sets but a stale editor cannot overwrite another save', async (t) => {
+  const { page, button, pick } = await openCalculator(t)
+  const [other] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.evaluate(() => {
+      window.open(location.href, '_blank')
+    }),
+  ])
+  const otherButton = (name) => other.getByRole('button', { name, exact: true })
+  await otherButton('Мої набори · 0').waitFor()
+  await button('Зберегти набір').click()
+  await pick('Назва набору').fill('Основний набір')
+  await otherButton('Мої набори · 1').click()
+  await other.getByRole('button', { name: /^Основний набір/ }).waitFor()
+  await otherButton('Закрити набори').click()
+  await otherButton('Зберегти набір').click()
+  const shared = await readLibrary(other)
+  assert.equal(shared.length, 2)
+  await pick('Назва набору').fill('Локальна зміна')
+  await page.getByText(/Зміни лишилися у вкладці/).waitFor()
+  assert.deepEqual(await readLibrary(page), shared)
+  await button('Перегляд').click()
+  assert.match(await page.getByRole('dialog').getByRole('textbox').inputValue(), /Локальна зміна/)
+})
 
 test('standalone HTML works offline on desktop and phone', async (t) => {
   const { page, button, pick, dps, near } = await openCalculator(t)
