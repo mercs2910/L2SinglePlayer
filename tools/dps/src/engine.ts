@@ -1,0 +1,426 @@
+import snapshot from './server.json' with { type: 'json' }
+
+export const attrs = ['STR', 'DEX', 'INT', 'WIT'] as const
+type Attr = (typeof attrs)[number]
+type Base = Record<Attr, number>
+type Ranks = Record<number, number>
+type Condition = {
+  kind?: string
+  hp?: string
+  slot?: string
+  behind?: string
+  front?: string
+  night?: string
+  invert?: boolean
+}
+type Modifier = [string, 'add' | 'sub' | 'mul' | 'div' | 'set', number[], Condition]
+export type Effect = {
+  id: number
+  name: string
+  max: number
+  group: string
+  toggle: boolean
+  category: 'music' | 'support' | 'passive' | 'self'
+  requires: Condition
+  mods: Modifier[]
+}
+type Equipment = { name: string; grade: string; skills: [number, number, number][] }
+type Weapon = Equipment & {
+  id: number
+  kind: string
+  two: boolean
+  reuse: number
+  pa: number
+  ma: number
+  crit: number
+  acc: number
+  speed: number
+  rand: number
+}
+type Armor = Equipment & { kind: string; base: Partial<Base> }
+type Job = { name: string; base: Base; parent: number; learn: [number, number, number][] }
+type Spell = {
+  name: string
+  power: number[]
+  level: number[]
+  element: number
+  elementPower: number
+  cast: number
+  reuse: number
+}
+type Monster = { name: string; level: number; pDef: number; mDef: number; rEvas: number } & Partial<
+  Record<string, number>
+>
+type Catalog = {
+  classes: Record<number, Job>
+  weapons: Record<number, Weapon>
+  sets: Record<number, Armor>
+  jewels: Record<number, Equipment>
+  effects: Record<number, Effect>
+  magic: Record<number, Spell>
+  monsters: Record<number, Monster>
+  limits: typeof snapshot.limits
+  bonus: Record<Attr, Ranks>
+  hit: Record<string, number>
+  support: number[]
+}
+export const db = snapshot as unknown as Catalog
+const { classes, weapons, sets, jewels, effects, magic, limits, bonus } = db
+export type Build = {
+  job: number
+  level: number
+  weapon: number
+  armor: number
+  enchant: number
+  jewelry: number[]
+  tattoos: Base
+  hp: number
+  night: boolean
+  position: 'front' | 'side' | 'back'
+  shots: boolean
+  spell: number
+  spellshot: 0 | 1 | 2
+  target: number
+  custom: { level: number; pDef: number; mDef: number; rEvas: number }
+  buffs: Ranks
+  passives: boolean
+}
+export const initial: Build = {
+  job: 92,
+  level: 78,
+  weapon: 7577,
+  armor: 57,
+  enchant: 3,
+  jewelry: [],
+  tattoos: { STR: 0, DEX: 0, INT: 0, WIT: 0 },
+  hp: 100,
+  night: false,
+  position: 'front',
+  shots: true,
+  spell: 0,
+  spellshot: 2,
+  target: 21327,
+  custom: { level: 78, pDef: 500, mDef: 400, rEvas: 116 },
+  buffs: {},
+  passives: true,
+}
+export const grades = ['NONE', 'D', 'C', 'B', 'A', 'S']
+export const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x))
+const at = (a: number[], rank: number) => (a.length === 1 ? a[0] : a[rank - 1])
+
+export function learned(b: Build) {
+  const ranks: Ranks = {}
+  for (let id = b.job; id !== -1; id = classes[id].parent) {
+    for (const [level, skill, rank] of classes[id].learn) {
+      if (level <= b.level) ranks[skill] = Math.max(ranks[skill] ?? 0, rank)
+    }
+  }
+  return ranks
+}
+export function lineage(id: number): number[] {
+  return classes[id].parent === -1 ? [id] : [...lineage(classes[id].parent), id]
+}
+export function actualClass(b: Build) {
+  const path = lineage(b.job)
+  return path[Math.min(path.length - 1, b.level >= 76 ? 3 : b.level >= 40 ? 2 : b.level >= 20 ? 1 : 0)]
+}
+
+export function meets(b: Build, c: Condition) {
+  const w = weapons[b.weapon]
+  const ok =
+    (!c.kind || c.kind.split(',').some((k) => k === w.kind || k === sets[b.armor]?.kind)) &&
+    (!c.slot || (c.slot === 'lrhand' && w.two)) &&
+    (!c.hp || b.hp <= Number(c.hp)) &&
+    (!c.night || b.night === (c.night === 'true')) &&
+    (!c.front || (b.position === 'front') === (c.front === 'true')) &&
+    (!c.behind || (b.position === 'back') === (c.behind === 'true'))
+  return c.invert ? !ok : ok
+}
+
+export function withBuff(b: Build, id: number, rank: number) {
+  const buffs = { ...b.buffs }
+  for (const old of Object.keys(buffs).map(Number)) {
+    if (effects[old].group === effects[id].group) delete buffs[old]
+  }
+  if (rank > 0) buffs[id] = rank
+  return { ...b, buffs }
+}
+
+export function slots(b: Build, ranks = learned(b)) {
+  const active = Object.keys(b.buffs).map((id) => effects[+id])
+  const max = limits.MaxBuffAmount + (b.passives ? (ranks[1405] ?? 0) : 0)
+  const music = active.filter((e) => e.category === 'music').length
+  const used = active.filter((e) => !e.toggle).length
+  return {
+    max,
+    music,
+    used,
+    canAdd: (e: Effect) =>
+      e.toggle || (used < max && (e.category !== 'music' || music < limits.MaxDanceAmount)),
+  }
+}
+
+export function normalize(b: Build) {
+  const ranks = learned(b)
+  const clean: Build = { ...b, spell: magic[b.spell] && ranks[b.spell] ? b.spell : 0, buffs: {} }
+  for (const [key, value] of Object.entries(b.buffs)) {
+    const id = Number(key),
+      effect = effects[id]
+    if (!effect || !meets(b, effect.requires)) continue
+    const max = db.support.includes(id) ? effect.max : effect.category === 'self' && ranks[id]
+    if (max && value > 0) {
+      const free = withBuff(clean, id, 0)
+      if (slots(free, ranks).canAdd(effect)) clean.buffs = withBuff(free, id, Math.min(max, value)).buffs
+    }
+  }
+  return clean
+}
+
+export function preset(b: Build, ids: number[]) {
+  const ranks = learned(b)
+  let next: Build = { ...b, buffs: {} }
+  for (const id of ids) next = withBuff(next, id, ranks[id] ?? effects[id].max)
+  return normalize(next)
+}
+
+export function operations(b: Build, id: number, rank: number) {
+  return effects[id].mods
+    .filter((m) => meets(b, m[3]))
+    .map(([stat, op, vals]) => ({ stat, op, value: at(vals, rank) }))
+}
+
+// FuncEnchant uses the item's actual body part. Each point past +3 counts twice.
+function enchant(w: Weapon, n: number) {
+  const units = n + Math.max(0, n - 3)
+  const i = grades.indexOf(w.grade)
+  const p = w.kind === 'BOW' ? [4, 4, 6, 6, 8, 10] : w.two ? [2, 2, 4, 4, 5, 6] : [2, 2, 3, 3, 4, 5]
+  return { p: p[i] * units, m: [2, 2, 3, 3, 3, 4][i] * units }
+}
+
+export function stats(b: Build) {
+  const ranks = learned(b),
+    w = weapons[b.weapon],
+    armor = sets[b.armor]
+  const equipment: Equipment[] = [w, ...b.jewelry.map((i) => jewels[i])]
+  if (armor) equipment.push(armor)
+  const penalty =
+    limits.ExpertisePenalty && equipment.some((item) => grades.indexOf(item.grade) > (ranks[239] ?? 0))
+  const active = { ...b.buffs }
+  if (b.passives)
+    for (const id of Object.keys(ranks).map(Number)) {
+      if (effects[id]?.category === 'passive') active[id] = ranks[id]
+    }
+  if (penalty) active[4267] = 1
+  for (const item of equipment)
+    for (const [id, rank, minimum] of item.skills) {
+      if (b.enchant >= minimum) active[id] = rank
+    }
+  const base = { ...classes[actualClass(b)].base }
+  for (const k of attrs) base[k] = clamp(base[k] + b.tattoos[k] + (armor?.base[k] ?? 0), 1, 99)
+  const dex = bonus.DEX[base.DEX],
+    wit = bonus.WIT[base.WIT],
+    level = (89 + b.level) / 100
+  const plus = enchant(w, b.enchant)
+  // DocumentItem sets weapon values at order 0, base functions run at 1,
+  // StatFunction applies multipliers at 20 and flat bonuses at 30.
+  const a: Record<string, number> = {
+    pAtk: (w.pa + plus.p) * bonus.STR[base.STR] * level,
+    pAtkSpd: w.speed * dex,
+    mAtk: (w.ma + plus.m) * bonus.INT[base.INT] ** 2 * level ** 2,
+    mAtkSpd: 333 * wit,
+    accCombat:
+      w.acc +
+      Math.sqrt(base.DEX) * 6 +
+      b.level +
+      (b.level > 77 ? b.level - 76 : 0) +
+      Math.max(0, b.level - 69),
+    critRate: w.crit * dex * 10,
+    critRatePos: 1,
+    critDmg: 1,
+    critDmgPos: 1,
+    critDmgAdd: 0,
+    mCritRate: wit,
+    mCritPower: 1,
+    mReuse: 1,
+    holyPower: 0,
+    pveBowDmg: 1,
+    pvePhysDmg: 1,
+    pveMagicalDmg: 1,
+  }
+  const ops = Object.keys(active)
+    .map(Number)
+    .flatMap((i) => operations(b, i, active[i]))
+  for (const { stat, op, value } of ops) if (op === 'set') a[stat] = value
+  for (const { stat, op, value } of ops) {
+    if (op === 'mul') a[stat] *= value
+    if (op === 'div') a[stat] /= value
+  }
+  for (const { stat, op, value } of ops) {
+    if (op === 'add') a[stat] += value
+    if (op === 'sub') a[stat] -= value
+  }
+  a.accCombat = Math.round(a.accCombat)
+  a.pAtk = Math.min(limits.MaxPAtk, a.pAtk)
+  a.mAtk = Math.min(limits.MaxMAtk, a.mAtk)
+  a.pAtkSpd = Math.min(limits.MaxPAtkSpeed, Math.round(a.pAtkSpd))
+  a.mAtkSpd = Math.min(limits.MaxMAtkSpeed, Math.trunc(a.mAtkSpd))
+  a.critRate = Math.round(Math.min(limits.MaxPCritRate, a.critRate))
+  a.mCritRate = Math.min(limits.MaxMCritRate, Math.trunc(a.mCritRate) * 10)
+  return { a, base, penalty, ranks, active }
+}
+
+// Integrate the discrete weapon rolls rather than sampling. The installed
+// calcPhysDam rolls once unconditionally and once more when randomization is on.
+const rollCache = new Map<string, number[]>()
+function mean(
+  damage: number,
+  random: number,
+  count: number,
+  after: number,
+  dual = false,
+  physical = false,
+) {
+  const key = random + ':' + count
+  let rolls = rollCache.get(key)
+  if (!rolls) {
+    rolls = [1]
+    for (let i = 0; i < count; i++)
+      rolls = rolls.flatMap((r) =>
+        Array.from({ length: 2 * random + 1 }, (_, j) => r * (1 + (j - random) / 100)),
+      )
+    rollCache.set(key, rolls)
+  }
+  let sum = 0
+  for (const factor of rolls) {
+    const value = Math.floor(Math.max(physical ? 1 : 0, damage * factor) * after)
+    sum += dual ? 2 * Math.floor(value / 2) : value
+  }
+  return sum / rolls.length
+}
+
+function attribute(diff: number) {
+  if (!diff) return 1
+  const change = Math.min(0.25, 0.025 + Math.sqrt(Math.abs(diff) ** 3 / 2) * 0.0001)
+  return 1 + Math.sign(diff) * change
+}
+
+export function calculate(b: Build) {
+  const st = stats(b),
+    { a, ranks } = st
+  const w = weapons[b.weapon],
+    t: Monster = db.monsters[b.target] ?? { ...b.custom, name: 'Власна ціль' }
+  const spell = magic[b.spell]
+  let regular: number, critical: number, crit: number, hit: number, cycle: number, average: number
+  let dual = false,
+    reuse = 0,
+    cast = 0
+  if (!spell) {
+    // Formulas.calcHitMiss uses chance < Rnd.get(1000), so equality hits.
+    const condition = (100 + db.hit[b.position] + (b.night ? db.hit.dark : 0)) / 100
+    hit = (1 + clamp(Math.trunc((80 + 2 * (a.accCombat - t.rEvas)) * 10 * condition), 200, 980)) / 1000
+    crit =
+      clamp(
+        Math.ceil(a.critRate * a.critRatePos * (t.defCritRate ?? 1) + (t.defCritRateAdd ?? 0)),
+        0,
+        1000,
+      ) / 1000
+    const pos = { front: 1, side: 1.1, back: 1.2 }[b.position]
+    const damage = (76 * a.pAtk * (b.shots ? 2 : 1) * pos) / t.pDef
+    const critDamage =
+      2 * a.critDmg * a.critDmgPos * (t.defCritDamage ?? 1) * damage +
+      (a.critDmgAdd * 77) / t.pDef +
+      (t.defCritDamageAdd ?? 0)
+    const trait = clamp(2 - Math.fround(t[w.kind] ?? 1), 0.05, 2)
+    const element = a.holyPower ? attribute(a.holyPower - (t.holyRes ?? 0)) : 1
+    const after = element * (w.kind === 'BOW' ? a.pveBowDmg : a.pvePhysDmg)
+    dual = w.kind === 'DUAL' || w.kind === 'DUALFIST'
+    const roll = (d: number) =>
+      mean(d * trait, w.rand, limits.RandomizeAutoAttackDamage ? 2 : 1, after, dual, true)
+    regular = roll(damage)
+    critical = roll(critDamage)
+    // Creature.calculateTimeBetweenAttacks + calculateReuseTime, not calcPAtkSpd.
+    cast = Math.trunc(500000 / a.pAtkSpd)
+    reuse = Math.trunc((w.reuse * 333) / a.pAtkSpd)
+    cycle = cast + reuse
+    average = hit * ((1 - crit) * regular + crit * critical)
+  } else {
+    const rank = ranks[b.spell],
+      shot = [1, 2, 4][b.spellshot]
+    const skillLevel = limits.CalculateMagicSuccessBySkillMagicLevel
+      ? at(spell.level, rank) || b.level
+      : b.level
+    hit = limits.MagicFailures
+      ? clamp(
+          100 - Math.round(Math.fround(1.3 ** (t.level - skillLevel) * (t.magicSuccRes ?? 1))),
+          0,
+          100,
+        ) / 100
+      : 1
+    crit = a.mCritRate / 1000
+    const element =
+      ['fire', 'water', 'wind', 'earth', 'holy', 'dark'][spell.element] ?? (a.holyPower ? 'holy' : '')
+    const diff = element
+      ? spell.elementPower + (element === 'holy' ? a.holyPower : 0) - (t[element + 'Res'] ?? 0)
+      : 0
+    const damage = ((91 * Math.sqrt(a.mAtk * shot)) / t.mDef) * at(spell.power, rank)
+    const roll = (d: number) =>
+      mean(d, w.rand, limits.RandomizeMagicalSkillDamage ? 1 : 0, attribute(diff) * a.pveMagicalDmg)
+    regular = roll(damage)
+    critical = roll(damage * 3 * a.mCritPower)
+    const half = t.level - b.level <= 9 ? hit : 0
+    average =
+      hit * ((1 - crit) * regular + crit * critical) +
+      (1 - hit) * (half * roll(damage / 2) + (1 - half) * roll(1))
+    cast = Math.max(
+      550,
+      Math.trunc(Math.trunc((spell.cast / a.mAtkSpd) * 333) * (b.spellshot ? 0.7 : 1)),
+    )
+    reuse = Math.trunc(Math.fround(Math.trunc(spell.reuse * a.mReuse) * Math.fround(333 / a.mAtkSpd)))
+    cycle = Math.max(cast, reuse)
+  }
+  return {
+    ...st,
+    regular,
+    critical,
+    crit,
+    hit,
+    average,
+    cycle,
+    cast,
+    reuse,
+    dual,
+    dps: (average * 1000) / cycle,
+  }
+}
+
+// Recalculate marginal DPS after each addition: a buff can lose its benefit
+// when another one caps attack speed or critical rate. Never replace a choice.
+export function suggest(b: Build, count: number) {
+  const ranks = learned(b)
+  const own = Object.keys(ranks)
+    .map(Number)
+    .filter((i) => effects[i]?.category === 'self')
+  const ids = [...db.support, ...own].filter((i) => meets(b, effects[i].requires))
+  const groups = new Set(Object.keys(b.buffs).map((i) => effects[+i].group))
+  let best = b,
+    score = calculate(b).dps
+  for (let k = 0; k < count; k++) {
+    const base = best,
+      space = slots(base, ranks)
+    let added = 0
+    for (const id of ids) {
+      const effect = effects[id]
+      if (groups.has(effect.group) || !space.canAdd(effect)) continue
+      const trial = withBuff(base, id, ranks[id] ?? effect.max)
+      const damage = calculate(trial).dps
+      if (damage > score + 1e-8) {
+        best = trial
+        added = id
+        score = damage
+      }
+    }
+    if (!added) break
+    groups.add(effects[added].group)
+  }
+  return best
+}
