@@ -1,0 +1,20 @@
+--- a/start_server.sh
++++ b/start_server.sh
+@@ -8,2 +8,11 @@
+ "$MAC/loopback.sh" || { echo "Не вдалося підтвердити доступ лише з цього Mac. Сервери не запущено." >&2; exit 1; }
++server_running() {
++  ps -axww -o command= | awk -v java="$JAVA " -v jar="libs/$1" \
++      'index($0,java)==1 && index($0,jar) {active=1} END {exit !active}'
++}
++# Validate the winter map before opening the database or starting login.
++if ! server_running GameServer.jar; then
++  season=$(python3 "$ROOT/tools/seasons/world.py" prepare) || exit 1
++  echo "Aden · $season"
++fi
+ "$MAC/database.sh" start || exit 1
+@@ -13,4 +22,3 @@
+   mkdir -p log
+-  if ps -axww -o command= | awk -v java="$JAVA " -v jar="libs/$2" \
+-      'index($0,java)==1 && index($0,jar) {active=1} END {exit !active}'; then
++  if server_running "$2"; then
+     echo "$2 уже працює."
