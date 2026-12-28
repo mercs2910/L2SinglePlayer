@@ -180,6 +180,7 @@ try {
   }
   # H25-H27: effect outcomes, target-specific skills and sleeping secondary targets.
   & (Join-Path $Root 'tools\party_combat\hooks.ps1') -GameSources (Join-Path $Chron 'java\org\l2jmobius\gameserver')
+  & (Join-Path $Root 'tools/fighter_looks/hooks.ps1') -GameSources (Join-Path $Chron 'java/org/l2jmobius/gameserver')
   # H37: cancellation can clear the saved action between the null check and the switch.
   $playerAi = Join-Path $Chron 'java/org/l2jmobius/gameserver/ai/PlayerAI.java'
   Apply-Hook $playerAi 'H37' '(\t\t)if \(_savedIntention == null\)(\r?\n\t\t\{\r?\n\t\t\treturn;\r?\n\t\t\}\s*)final Intention intention = _savedIntention;' '${1}final Intention intention = _savedIntention; // AIBOTS-HOOK H37
