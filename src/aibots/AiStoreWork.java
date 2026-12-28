@@ -74,7 +74,7 @@ record AiStoreWork(Goal goal, Offer offer, Map<Item, Integer> payment, String te
 
 	private static boolean busy(Player p)
 	{
-		return !AiAct.canUseItems(p) || !p.isOnline() || p.isInCombat() || p.isAttackingNow() || p.isCastingNow()
+		return !AiAct.canUseItems(p) || AiSocial.handsLocked(p) || !p.isOnline() || p.isInCombat() || p.isAttackingNow() || p.isCastingNow()
 			|| p.isCrafting() || p.isProcessingTransaction() || p.isTeleporting() || p.isInStoreMode() || p.isFishing()
 			|| p.isSitting() || p.isEnchanting() || p.isInOlympiadMode() || (p.getActiveTradeList() != null);
 	}

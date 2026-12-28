@@ -33,7 +33,8 @@ final class AiStoreAuto
 
 	static void clanTick(AiBot bot, Player p)
 	{
-		if ((p.getClan() == null) || !p.isInsideZone(ZoneId.PEACE))
+		final boolean artisan = AiArtisans.worker(bot);
+		if ((!artisan && (p.getClan() == null)) || !p.isInsideZone(ZoneId.PEACE))
 		{
 			NEXT.remove(p.getObjectId());
 			return;
@@ -42,7 +43,14 @@ final class AiStoreAuto
 		if (now >= NEXT.getOrDefault(p.getObjectId(), 0L))
 		{
 			NEXT.put(p.getObjectId(), now + 30_000L);
-			clan(bot, p);
+			if (artisan)
+			{
+				collect(AiArtisans.owner(bot), bot, p, true);
+			}
+			else
+			{
+				clan(bot, p);
+			}
 		}
 	}
 
@@ -68,7 +76,7 @@ final class AiStoreAuto
 		}
 		if (pack)
 		{
-			return AiCompanion.serving(bot) && owner.getName().equalsIgnoreCase(AiCompanion.owner(bot));
+			return (AiArtisans.owner(bot) == owner) || (AiCompanion.serving(bot) && owner.getName().equalsIgnoreCase(AiCompanion.owner(bot)));
 		}
 		final var clan = p.getClan();
 		return !AiCompanion.serving(bot) && (AiCompanion.owner(bot) == null) && (owner.getClan() == clan)
@@ -157,7 +165,7 @@ final class AiStoreAuto
 				continue;
 			}
 			reserved.add(obj);
-			if (wish.contains(id) || promised.contains(id) || AiRaid.reservedLoot(bot, item) || AiBag.expensive(id)
+			if (AiShotMarket.scroll(id) || wish.contains(id) || promised.contains(id) || AiRaid.reservedLoot(bot, item) || AiBag.expensive(id)
 				|| AiCrewGearDesk.kept(item)
 				|| item.isEquipped() || item.isQuestItem() || item.isHeroItem() || item.isShadowItem() || !item.isTradeable()
 				|| item.isAugmented() || (item.getEnchantLevel() != 0) || item.isTimeLimitedItem())

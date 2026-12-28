@@ -353,9 +353,13 @@ final class AiCrewGear
 		final List<Item> junk = new ArrayList<>(AiSocial.junk(p, profile, wish));
 		junk.addAll(AiSocial.marketGear(p, profile, wish));
 		final Player smith = AiCrewSmith.near(owner);
+		if (smith == p)
+		{
+			AiCrewSmith.collect(bot, AiCrew.near(owner, NEAR));
+		}
 		for (Item i : junk)
 		{
-			if (reserved.contains(i.getObjectId()))
+			if (reserved.contains(i.getObjectId()) || AiShotMarket.scroll(i.getId()))
 			{
 				continue; // Includes refused deposits and partial stacks reserved for crafting.
 			}
@@ -482,6 +486,7 @@ final class AiCrewGear
 	{
 		final int grade = AiSocial.weaponGrade(to);
 		final boolean mage = AiSocial.profile(to).mage();
+		final int start = payer.getAdena();
 		final List<String> made = new ArrayList<>();
 		if ((to.getActiveWeaponItem() != null) && to.getActiveWeaponItem().isBow())
 		{
@@ -492,20 +497,42 @@ final class AiCrewGear
 			}
 		}
 		final int shot = AiBrain.shotOf(mage, grade);
-		made(owner, smith, to, payer, shot, SHOTS, money, made);
+		made(owner, smith, to, payer, shot, SHOTS, remaining(payer, start, money), made);
 		final int simple = mage ? AiBrain.plainSpiritshotFor(grade) : shot;
-		final long have = to.getInventory().getInventoryItemCount(shot, -1) + (mage ? to.getInventory().getInventoryItemCount(simple, -1) : 0);
-		final int price = AiSupply.price(simple);
-		final int n = (int) Math.min(SHOTS - have, Math.min(money, to.getAdena()) / price);
-		if ((to == payer) && (n > 0))
-		{
-			AiSocial.buyFromNpc(to, simple, n, price, null);
-		}
 		if (to == payer)
 		{
+			final int have = to.getInventory().getInventoryItemCount(shot, -1);
+			final int need = SHOTS - have - (mage ? to.getInventory().getInventoryItemCount(simple, -1) : 0);
+			final long left = remaining(payer, start, money);
+			if ((need > 0) && (left > 0))
+			{
+				if (AiShotTrade.craftOnly(shot))
+				{
+					final int bought = AiShotMarket.buy(to, shot, need, left);
+					if (mage && (bought < need))
+					{
+						AiShotMarket.buy(to, simple, need - bought, remaining(payer, start, money));
+					}
+				}
+				else
+				{
+					final int price = AiSupply.price(simple);
+					final int n = (int) Math.min(need, left / price);
+					if (n > 0)
+					{
+						AiSocial.buyFromNpc(to, simple, n, price, null);
+					}
+				}
+			}
 			AiBot.refreshSupplies(to);
 		}
 		return String.join(", ", made);
+	}
+
+	private static long remaining(Player payer, int start, long budget)
+	{
+		final int now = payer.getAdena();
+		return Math.max(0, Math.min(now, budget - Math.max(0, start - now)));
 	}
 
 	private static void made(Player owner, Player smith, Player to, Player payer, int id, int upTo, long money, List<String> out)

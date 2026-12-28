@@ -94,7 +94,8 @@ public final class AiBazaar
 	/** Core 16.11d: bot offers a player gets in an hour at most (no spam). */
 	static final int BOT_OFFERS_HOUR = 6;
 	/** Every deal, every post and every removal runs under this lock; the login gate takes it too. */
-	private static final Object LOCK = new Object();
+	// Stock for a craft may also be on sale. Check and debit under the same lock as deals.
+	static final Object LOCK = new Object();
 
 	enum Kind
 	{
@@ -535,6 +536,10 @@ public final class AiBazaar
 			{
 				have = owner != null ? countFree(owner, l.itemId) : snap.counts().getOrDefault(l.itemId, 0L);
 			}
+			if (lot.bot && AiShotMarket.graded(l.itemId))
+			{
+				have = Math.max(0, have - AiShotMarket.reserve(owner, l.itemId));
+			}
 			out[i] = (int) Math.min(l.count, have);
 			all &= out[i] >= l.count;
 		}
@@ -876,7 +881,7 @@ public final class AiBazaar
 	}
 
 	/** What the owner has listed already (SELL / BUY): item id -> count of stacks, -objectId -> 1 for exact items. */
-	private static Map<Integer, Long> listedBy(int ownerId, Kind kind)
+	static Map<Integer, Long> listedBy(int ownerId, Kind kind)
 	{
 		final Map<Integer, Long> out = new HashMap<>();
 		for (Lot l : LOTS.values())
@@ -1760,6 +1765,38 @@ public final class AiBazaar
 	{
 	}
 
+	/** A supply quote may have changed while another buyer was taking a line. Never substitute, clamp or overpay. */
+	static Result takeExact(Player buyer, int lotId, int lineIndex, int itemId, int count, long unit)
+	{
+		synchronized (LOCK)
+		{
+			final Lot lot = LOTS.get(lotId);
+			if (!matches(lot, lineIndex, itemId, count, unit))
+			{
+				return Result.fail("Supply quote changed.");
+			}
+			final ItemTemplate item = ItemData.getInstance().getTemplate(itemId);
+			if ((buyer == null) || (item == null) || !buyer.getInventory().validateWeight((long) item.getWeight() * count))
+			{
+				return Result.fail("Supply order too heavy.");
+			}
+			final int[] qty = new int[lot.lines.size()];
+			qty[lineIndex] = count;
+			return take(buyer, lotId, qty);
+		}
+	}
+
+	static boolean matches(Lot lot, int index, int id, int count, long unit)
+	{
+		if ((lot == null) || (lot.kind != Kind.SELL) || !lot.perUnit || (index < 0) || (index >= lot.lines.size())
+			|| (count <= 0) || (unit <= 0) || (unit > (Integer.MAX_VALUE / count)))
+		{
+			return false;
+		}
+		final Line line = lot.lines.get(index);
+		return (line.itemId == id) && (line.count >= count) && (line.unitAdena == unit) && line.unitItems.isEmpty();
+	}
+
 	/**
 	 * Takes a lot (all of a bundle, {@code qty[i]} of every line of a per-unit lot).
 	 * @return the words for the taker
@@ -1960,6 +1997,10 @@ public final class AiBazaar
 				for (int i = 0; i < ownerGives.size(); i++)
 				{
 					final Want w = ownerGives.get(i);
+					if (lot.bot && AiShotMarket.graded(w.itemId()) && ((countFree(ownerOnline, w.itemId()) - w.count()) < AiShotMarket.reserve(ownerOnline, w.itemId())))
+					{
+						return Result.fail("Only the seller's personal supply is left.");
+					}
 					final List<Piece> p = allocate(ownerFrom, w.itemId(), w.count(), ownerObjects.get(i), 0, usedOwner);
 					if (p == null)
 					{

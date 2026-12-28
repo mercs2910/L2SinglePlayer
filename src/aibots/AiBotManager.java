@@ -1280,6 +1280,11 @@ public class AiBotManager
 				return;
 			}
 			// Companion (09.12, owner quiz): on service the owner's invitation is always taken (from another party too), anybody else's - refused.
+			if (AiArtisans.worker(bot))
+			{
+				AiSocial.declinePartyInvite(requestor);
+				return;
+			}
 			final int companion = AiCompanion.partyAnswer(bot, requestor);
 			if (companion < 0)
 			{
@@ -3102,7 +3107,7 @@ public class AiBotManager
 		lines.add("# Bots that are brought online on server start. Managed by //aibot spawn / despawn.");
 		for (AiBot bot : _bots.values())
 		{
-			if (bot.isSpawned())
+			if (bot.isSpawned() && !AiArtisans.worker(bot)) // Dedicated workers return with their captain.
 			{
 				lines.add(bot.getName());
 			}

@@ -1,6 +1,6 @@
 /*
  * Local (captain's brigade, 24.12): the dwarf smith of the crew makes shots and arrows by the real recipes - from the materials the crew has
- * gathered, the ore is bought at the merchant's price - and breaks outgrown D+ gear into crystals. Without him everybody pays the shop.
+ * gathered, the ore is bought at the merchant's price - and breaks outgrown D+ gear into crystals. Without him graded shots come from the Market.
  * And the wolves the crew has earned (AiCrewWolf): summoned, fed, back on their feet.
  */
 package org.l2jmobius.gameserver.aibots;
@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.l2jmobius.gameserver.data.holders.RecipeHolder;
+import org.l2jmobius.gameserver.data.xml.ItemData;
 import org.l2jmobius.gameserver.data.xml.NpcData;
 import org.l2jmobius.gameserver.data.xml.PetDataTable;
 import org.l2jmobius.gameserver.data.xml.RecipeData;
@@ -56,6 +57,56 @@ final class AiCrewSmith
 		return ((recipe != null) && (smith.getSkillLevel(CommonSkill.CREATE_DWARVEN.getId()) >= recipe.getLevel())) ? recipe : null;
 	}
 
+	/** A nearby packmate can hand over a learned-level scroll from their own bag. No shop or shared-store withdrawal. */
+	static void collect(AiBot smithBot, List<AiBot> party)
+	{
+		final Player smith = smithBot.getPlayer();
+		if ((smith == null) || !smith.hasDwarvenCraft() || !ready(smith))
+		{
+			return;
+		}
+		for (AiBot donor : party)
+		{
+			final Player from = donor.getPlayer();
+			if ((from == null) || !ready(from) || (from.calculateDistance3D(smith) > 2000))
+			{
+				continue;
+			}
+			for (Item item : from.getInventory().getItems())
+			{
+				final int scroll = item.getId();
+				if (!AiShotMarket.scroll(scroll))
+				{
+					continue;
+				}
+				final RecipeList r = RecipeData.getInstance().getRecipeByItemId(scroll);
+				if ((r == null) || (smith.getDwarvenCraft() < r.getLevel()) || AiShotMarket.known(smith, r))
+				{
+					continue;
+				}
+				synchronized (AiBazaar.LOCK)
+				{
+					if ((AiShotMarket.unlisted(from, scroll) < 1) || AiShotMarket.known(smith, r) || AiRaid.reservedLoot(donor, item))
+					{
+						continue;
+					}
+					if ((from != smith) && (AiShotMarket.unlisted(smith, scroll) == 0)
+						&& (!item.isTradeable() || !AiBag.roomFor(smith, scroll) || !smith.getInventory().validateWeight(item.getTemplate().getWeight())
+							|| (from.transferItem(ItemProcessType.TRANSFER, item.getObjectId(), 1, smith.getInventory(), smith) == null)))
+					{
+						continue;
+					}
+					AiShotMarket.learn(smithBot, smith, r);
+				}
+			}
+		}
+	}
+
+	private static boolean ready(Player p)
+	{
+		return AiCrewGear.free(p) && !p.isTeleporting() && !p.isInCombat() && !p.isAttackingNow() && !p.isCastingNow() && !p.isCrafting() && !p.isInCrystallize();
+	}
+
 	static void reserve(Map<Integer, Integer> needs, Player smith, Player to, int id, int upTo)
 	{
 		final int missing = upTo - to.getInventory().getInventoryItemCount(id, -1);
@@ -70,55 +121,129 @@ final class AiCrewSmith
 		}
 	}
 
-	/**
-	 * Fills the bag of {@code to} up to {@code upTo} pieces of a shot or an arrow. Materials: whatever the crew carries, the rest bought at a
-	 * merchant for the money of {@code payer}; never dearer than the ready thing in the shop.
-	 * @return how many were made
-	 */
+	/** Physical contributions for a single batch. Restore them if payment or delivery fails. */
+	private record Part(Player from, int id, int count)
+	{
+	}
+
+	/** Shots require a learned recipe, crystals and mana. Only missing ore may be paid for at a merchant. */
 	static int make(Player owner, Player smith, Player payer, Player to, int id, int upTo, long money)
 	{
-		final RecipeList recipe = recipe(smith, id);
-		if (recipe == null)
+		if ((smith == null) || !ready(smith) || !ready(to) || (to.getInventory().getInventoryItemCount(id, -1) >= upTo))
 		{
 			return 0;
 		}
-		final List<Player> crew = AiCrew.near(owner, 2000).stream().map(AiBot::getPlayer).toList();
-		int made = 0;
-		long left = money;
-		while (((to.getInventory().getInventoryItemCount(id, -1)) < upTo) && AiBag.roomFor(to, id) && to.getInventory().validateWeight((long) recipe.getCount() * 6))
+		final RecipeList recipe = recipe(smith, id);
+		final AiStoreWorkshop.Bill bill = AiStoreWorkshop.bill(recipe);
+		if (bill == null)
 		{
-			long cost = 0;
-			for (RecipeHolder r : recipe.getRecipes())
+			return 0;
+		}
+		final boolean shots = AiShotTrade.craftOnly(id);
+		final int start = payer.getAdena();
+		if (shots && !AiShotMarket.known(smith, recipe))
+		{
+			final AiBot bot = AiBotManager.getInstance().getBot(smith.getName());
+			if ((bot == null) || (bot.getPlayer() != smith) || !AiShotMarket.learn(bot, smith, recipe))
 			{
-				final long lack = r.getQuantity() - crew.stream().mapToLong(p -> p.getInventory().getInventoryItemCount(r.getItemId(), -1)).sum();
-				final long price = lack <= 0 ? 0 : AiGearDeal.merchantPrice(r.getItemId());
-				if (price < 0)
+				return 0;
+			}
+		}
+		final List<Player> crew = AiCrew.near(owner, 2000).stream().map(AiBot::getPlayer).filter(AiCrewSmith::ready).toList();
+		final long weight = (long) recipe.getCount() * ItemData.getInstance().getTemplate(id).getWeight();
+		int made = 0;
+		long left = Math.max(0, money - Math.max(0, start - payer.getAdena()));
+		while (to.getInventory().getInventoryItemCount(id, -1) < upTo)
+		{
+			synchronized (AiBazaar.LOCK)
+			{
+				if (!AiBag.roomFor(to, id) || !to.getInventory().validateWeight(weight) || (shots && (smith.getCurrentMp() < bill.mp())))
 				{
-					return made; // Nobody has it and no merchant sells it.
+					break;
 				}
-				cost += price * Math.max(0, lack);
-			}
-			if ((cost > left) || (cost > ((long) AiSupply.price(id) * recipe.getCount())) || ((cost > 0) && !payer.reduceAdena(ItemProcessType.BUY, (int) cost, null, false)))
-			{
-				return made;
-			}
-			left -= cost;
-			for (RecipeHolder r : recipe.getRecipes())
-			{
-				int need = r.getQuantity();
-				for (Player p : crew)
+				final List<Part> parts = new ArrayList<>();
+				long cost = 0;
+				for (var r : bill.cost().entrySet())
 				{
-					final int n = Math.min(need, p.getInventory().getInventoryItemCount(r.getItemId(), -1));
-					if ((n > 0) && p.destroyItemByItemId(ItemProcessType.CRAFT, r.getItemId(), n, null, false))
+					final int ingredient = r.getKey();
+					int need = r.getValue();
+					for (Player p : crew)
 					{
-						need -= n;
+						final int bag = p.getInventory().getInventoryItemCount(ingredient, -1);
+						final int available = Math.min(bag, AiShotMarket.unlisted(p, ingredient)) - AiCrystal.owes(p.getName(), ingredient);
+						final int n = Math.min(need, available);
+						if (n > 0)
+						{
+							parts.add(new Part(p, ingredient, n));
+							need -= n;
+						}
+						if (need == 0)
+						{
+							break;
+						}
+					}
+					if (need > 0)
+					{
+						final long price = AiGearDeal.merchantPrice(ingredient);
+						if ((price <= 0) || (shots && !AiBrain.isOre(ingredient)))
+						{
+							return made;
+						}
+						cost += price * need;
 					}
 				}
+				final long cap = (long) (shots ? AiShotMarket.maxUnit(id) : AiSupply.price(id)) * recipe.getCount();
+				if ((cost > left) || (cost > cap) || (cost > payer.getAdena()) || !deliver(parts, payer, (int) cost, to, recipe))
+				{
+					return made;
+				}
+				if (shots && (bill.mp() > 0))
+				{
+					smith.reduceCurrentMp(bill.mp());
+				}
+				left -= cost;
+				made += recipe.getCount();
 			}
-			to.addItem(ItemProcessType.CRAFT, id, recipe.getCount(), null, false);
-			made += recipe.getCount();
 		}
 		return made;
+	}
+
+	private static boolean deliver(List<Part> parts, Player payer, int cost, Player to, RecipeList r)
+	{
+		if ((cost > 0) && !payer.reduceAdena(ItemProcessType.BUY, cost, null, false))
+		{
+			return false;
+		}
+		boolean done = false;
+		int taken = 0;
+		try
+		{
+			for (Part part : parts)
+			{
+				if (!part.from().destroyItemByItemId(ItemProcessType.CRAFT, part.id(), part.count(), null, false))
+				{
+					return false;
+				}
+				taken++;
+			}
+			done = to.addItem(ItemProcessType.CRAFT, r.getItemId(), r.getCount(), null, false) != null;
+			return done;
+		}
+		finally
+		{
+			if (!done)
+			{
+				for (int i = 0; i < taken; i++)
+				{
+					final Part part = parts.get(i);
+					part.from().addItem(ItemProcessType.CRAFT, part.id(), part.count(), null, false);
+				}
+				if (cost > 0)
+				{
+					payer.addAdena(ItemProcessType.BUY, cost, null, false);
+				}
+			}
+		}
 	}
 
 	// ---------------------------------------------------------------- the wolf

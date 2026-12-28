@@ -1442,11 +1442,13 @@ final class AiTrip
 		{
 			final int here = bestPrice(me, e.getKey());
 			final int price = here < 0 ? AiShotKit.marketPrice(e.getKey()) : here; // bestPrice -1 - nobody here (S: a kit's shots - up to their craft cost); 0 / 1 - nothing is cheaper on the Market.
-			if (price <= 1)
+			if ((price <= 1) && !AiShotTrade.craftOnly(e.getKey()))
 			{
 				continue;
 			}
-			final int got = AiSupplyShare.buyOnMarket(_bot, me, e.getKey(), e.getValue(), price, spendable(me));
+			final int got = AiShotTrade.craftOnly(e.getKey())
+				? AiShotMarket.buy(me, e.getKey(), e.getValue(), spendable(me))
+				: AiSupplyShare.buyOnMarket(_bot, me, e.getKey(), e.getValue(), price, spendable(me));
 			if (got > 0)
 			{
 				LOGGER.info("AiBot: " + _bot.getName() + " bought " + AiSupply.name(e.getKey()) + " x" + got + " on the Market.");

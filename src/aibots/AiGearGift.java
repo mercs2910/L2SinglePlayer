@@ -2,8 +2,7 @@
  * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
  * Core 27.11j (user 27.11 20:00 + quiz round 10, "once, every bot 61+ now"): the siege test needs the attackers strong - every bot of the
  * server at level 61-75 gets the A grade of its class's role, 76+ the S grade (kb\class_gear.json: the weapon, the whole set, the jewels
- * without the epic ones, the shield of a shield role), its old gear goes to its warehouse; 5 000 shots of the grade (soulshots, blessed
- * spiritshots for the mages), 2 000 arrows of the grade for a bow, 500 Greater CP Potions. Once per bot ({@code data\aibots\gear_gift.json}).
+ * without the epic ones, the shield of a shield role), its old gear goes to its warehouse; 2 000 arrows of the grade for a bow, 500 Greater CP Potions. Once per bot ({@code data\aibots\gear_gift.json}).
  * Logic file: items and the warehouse through the core's inventory calls.
  */
 package org.l2jmobius.gameserver.aibots;
@@ -42,15 +41,10 @@ final class AiGearGift
 
 	static final int MIN_LEVEL = 61;
 	static final int S_LEVEL = 76;
-	static final int SHOTS = 5000;
 	static final int ARROWS = 2000;
 	static final int CP_POTIONS = 500;
 	/** Greater CP Potion (Interlude). */
 	static final int GREATER_CP = 5592;
-	private static final int SOULSHOT_A = 1466;
-	private static final int SOULSHOT_S = 1467;
-	private static final int BSPS_A = 3951;
-	private static final int BSPS_S = 3952;
 	private static final int ARROW_A = 1344; // Mithril Arrow
 	private static final int ARROW_S = 1345; // Shining Arrow
 	/**
@@ -224,8 +218,6 @@ final class AiGearGift
 				}
 			}
 		}
-		final boolean mage = (spec != null) ? spec.mage() : me.isMageClass();
-		final int shot = mage ? (s ? BSPS_S : BSPS_A) : (s ? SOULSHOT_S : SOULSHOT_A);
 		final int arrow = s ? ARROW_S : ARROW_A;
 		// Core 01.12c (bug report 01.12 #1): the whole gift into free bag slots (the old gear may stay in the bag when the warehouse is full,
 		// the arrows counted for any role) - else it waits on the list (AiGearGift.spawned: the next login, the end of a town trip).
@@ -234,7 +226,6 @@ final class AiGearGift
 		{
 			all.merge(id, 1, Integer::sum);
 		}
-		all.merge(shot, SHOTS, Integer::sum);
 		all.merge(arrow, ARROWS, Integer::sum);
 		all.merge(GREATER_CP, CP_POTIONS, Integer::sum);
 		if (!AiBag.roomForAll(me, all, "A / S gear gift"))
@@ -281,8 +272,6 @@ final class AiGearGift
 		{
 			got.add("нет плана снаряжения для роли " + role);
 		}
-		me.getInventory().addItem(ItemProcessType.REWARD, shot, SHOTS, me, null);
-		got.add(SHOTS + " " + itemName(shot));
 		final Item weapon = me.getInventory().getPaperdollItem(Inventory.PAPERDOLL_RHAND);
 		if ("ARCHER".equals(role) || ((weapon != null) && weapon.getTemplate().getName().contains("Bow")))
 		{

@@ -757,13 +757,13 @@ public final class AiBrain
 	public static final int MANA_GIFT = 500;
 
 	/**
-	 * Core 05.12 (user quiz 05.12, round 3: "one price for everybody"): the consumables of the GM shop - shots and arrows of every grade,
+	 * Core 05.12 (user quiz 05.12, round 3: "one price for everybody"): the consumables of the GM shop - No Grade shots and all arrows,
 	 * the pet's shots, the crystals D - S, Soul / Spirit Ore, Cursed Bone, Energy Stone, Einhasad's Holy Water, Phoenix Blood, the
 	 * Summoning Crystal, Greater Healing / CP Potion, the Mana Potion, Gemstone C - sold to bots and players at the reference price
 	 * (AiSupply.price; the Mana Potion - {@value #MANA_PRICE}). The same list is on its pages "Shots / Arrows" and "Ore / Potions"
 	 * (kb/tools/gen_gmshop.py GM_CONSUMABLES).
 	 */
-	private static final Set<Integer> GM_CONSUMABLES = Set.of(1835, 1463, 1464, 1465, 1466, 1467, 2509, 2510, 2511, 2512, 2513, 2514, 3947, 3948, 3949, 3950, 3951, 3952, 17, 1341, 1342, 1343, 1344, 1345, 6645, 6646, 6647, 1458, 1459, 1460, 1461, 1462, 1785, 3031, 2508, 5589, 8874, 8873, 8615, 1539, 5592, 728, 2131);
+	private static final Set<Integer> GM_CONSUMABLES = Set.of(1835, 2509, 3947, 17, 1341, 1342, 1343, 1344, 1345, 6645, 6646, 6647, 1458, 1459, 1460, 1461, 1462, 1785, 3031, 2508, 5589, 8874, 8873, 8615, 1539, 5592, 728, 2131);
 
 	/** Core 05.12: what one piece costs in the GM shop (bots and players) - the reference price, the Mana Potion {@value #MANA_PRICE}; -1 - not sold there (G1a: or the shop is closed). */
 	public static int gmBotPrice(int itemId)
@@ -1358,7 +1358,7 @@ public final class AiBrain
 		{
 			why.append(' ').append(supplies.why());
 		}
-		budget = AiShotKit.plan(s, rates, buy, budget, why); // S (owner quiz 14.12): the GM shop closed - the shots nobody sells by a kit, at its cost.
+		budget = AiShotKit.plan(s, rates, buy, budget, why); // S (owner quiz 14.12): the shots nobody sells by a kit, at its cost.
 		budget = want(buy, s.bag(), SOE, 4, budget, why); // R4-fix2: 4 (bought below 2) - the escape scroll saves lives now (AiHunt.panic).
 		if (s.level() >= 20)
 		{

@@ -67,18 +67,33 @@ final class AiStoreHunt
 	 * A stable sort preserves distance order within each priority. Only a real party spoiler can spoil a shared target. */
 	static Stream<Monster> prefer(Player owner, Stream<Monster> nearest)
 	{
+		final Comparator<Monster> order = priority(owner, owner);
+		return order == null ? nearest : nearest.sorted(order);
+	}
+
+	/** The captain supplies the plan. The party in the field supplies its own level and spoil skills. */
+	static Comparator<Monster> priority(Player owner, Player hunter)
+	{
 		final Plan plan = active(owner);
-		if (plan == null)
+		final Plan recipes = ((owner == null) || (owner == hunter)) ? null : active(hunter);
+		if ((plan == null) && (recipes == null))
 		{
-			return nearest;
+			return null;
 		}
-		final var party = owner.getParty();
+		final var party = hunter.getParty();
 		final boolean spoil = (party != null) && party.getMembers().stream().anyMatch(p -> p.isOnline() && !p.isAlikeDead()
-			&& (p.getInstanceId() == owner.getInstanceId()) && (p.calculateDistance3D(owner) <= AiCrewFight.FAR_TARGET)
+			&& (p.getInstanceId() == hunter.getInstanceId()) && (p.calculateDistance3D(hunter) <= AiCrewFight.FAR_TARGET)
 			&& AiSpoiler.is(p) && (p.getKnownSkill(AiFarm.SPOIL_SKILL) != null) && (p.getKnownSkill(SWEEPER) != null));
-		final int level = owner.getLevel();
-		return nearest.sorted(Comparator.comparingInt(m -> AiFarm.fits(m.getLevel(), level)
-			? plan.source(m.getTemplate()).best(spoil) : Integer.MAX_VALUE));
+		final int level = hunter.getLevel();
+		return Comparator.comparingInt(m ->
+		{
+			if (!AiFarm.fits(m.getLevel(), level))
+			{
+				return Integer.MAX_VALUE;
+			}
+			final int item = plan == null ? Integer.MAX_VALUE : plan.source(m.getTemplate()).best(spoil);
+			return recipes == null ? item : Math.min(item, recipes.source(m.getTemplate()).best(spoil));
+		});
 	}
 
 	record Ranks(int drop, int spoil)

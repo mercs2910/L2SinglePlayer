@@ -3,7 +3,7 @@
  * ADR-0089 (owner report and quiz 20.12: "she stands in Giran at level 1; called by a player - then she takes the level, the profession
  * and the equipment of the player's grade by her own class"): the kit of the player's companion on service - the weapon, the armor set,
  * the shield and the jewels of the class table of the grade of the OWNER'S level, not enchanted; a new grade - a new kit, the old one
- * goes; the shots of her weapon and the HP potions topped up. No adena. What is given is hers to wear and to use only: never sold,
+ * goes; No Grade shots and the HP potions topped up. No adena. What is given is hers to wear and to use only: never sold,
  * traded, stored nor left on the ground (the guards of the facade, {@link AiCompanion#keeps}).
  * Body file (CLAUDE.md 2.3): the inventory calls of the core; the rules are pure functions (the harness tools\run1220_test).
  */
@@ -307,17 +307,17 @@ final class AiCompanionKit
 		return (t != null) && t.isTradeable() && t.isDestroyable();
 	}
 
-	/** The supplies the kit gives, every grade: the shots (soulshots, blessed spiritshots), the arrows, the HP potions (KB of AiBrain / AiSupply). */
+	/** The supplies the kit gives: No Grade shots, the arrows, the HP potions (KB of AiBrain / AiSupply). */
 	static Set<Integer> supplyIds()
 	{
 		Set<Integer> ids = _supplies;
 		if (ids == null)
 		{
 			ids = new HashSet<>(AiSupply.HP_POTIONS);
+			ids.add(AiBrain.shotOf(false, 0));
+			ids.add(AiBrain.shotOf(true, 0));
 			for (int grade = 0; grade <= 5; grade++)
 			{
-				ids.add(AiBrain.shotOf(false, grade));
-				ids.add(AiBrain.shotOf(true, grade));
 				ids.add(AiBrain.arrowFor(grade));
 			}
 			ids = Set.copyOf(ids);
@@ -520,6 +520,10 @@ final class AiCompanionKit
 				AiBrain.arrowFor(s.grade())
 			})
 			{
+				if (!supplyIds().contains(id))
+				{
+					continue; // Graded shots were paid for or crafted. Keep them through a gear change.
+				}
 				final long have = me.getInventory().getInventoryItemCount(id, -1);
 				if (have > 0)
 				{
@@ -575,13 +579,16 @@ final class AiCompanionKit
 		return now;
 	}
 
-	/** The shots of the weapon she wears, the arrows of a bow, the HP potions of her level - topped up. @return something was given */
+	/** No Grade shots, the arrows of a bow, the HP potions of her level - topped up. @return something was given */
 	private static boolean supplies(AiBot bot, Player me, AiBrain.Profile profile)
 	{
 		final Map<Integer, Integer> add = new LinkedHashMap<>();
 		final int grade = AiSocial.weaponGrade(me);
 		final int shot = AiBrain.shotOf(profile.mage(), grade);
-		put(add, shot, topUp(me.getInventory().getInventoryItemCount(shot, -1), SHOTS_LOW, SHOTS));
+		if (!AiShotTrade.craftOnly(shot))
+		{
+			put(add, shot, topUp(me.getInventory().getInventoryItemCount(shot, -1), SHOTS_LOW, SHOTS));
+		}
 		if (AiSocial.hasBow(me))
 		{
 			final int arrow = AiBrain.arrowFor(grade);

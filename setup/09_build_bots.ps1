@@ -180,6 +180,11 @@ try {
   }
   # H25-H27: effect outcomes, target-specific skills and sleeping secondary targets.
   & (Join-Path $Root 'tools\party_combat\hooks.ps1') -GameSources (Join-Path $Chron 'java\org\l2jmobius\gameserver')
+  # H35: graded shots come from crafting. NPC offers and quest rewards must agree.
+  & (Join-Path $Root 'tools/shot_trade/hooks.ps1') -GameSources (Join-Path $Chron 'java/org/l2jmobius/gameserver')
+  foreach ($data in (Join-Path $Chron 'dist/game/data'), (Join-Path $Server 'game/data')) {
+    & (Join-Path $Root 'tools/shot_trade/quest_rewards.ps1') -DataRoot $data
+  }
   # H34: a separate, captain-owned location. Append it so core location ordinals stay unchanged.
   $locations = Join-Path $Chron 'java\org\l2jmobius\gameserver\entity\item\enums\ItemLocation.java'
   Apply-Hook $locations 'H34' '(\tFREIGHT)(\r?\n)(\})' '${1},${2}	SHAREDWH // AIBOTS-HOOK H34${2}${3}'

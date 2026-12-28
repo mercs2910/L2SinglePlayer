@@ -27,8 +27,7 @@ import java.util.regex.Pattern;
 import org.l2jmobius.gameserver.entity.actor.Player;
 
 /**
- * Core 15.11 (user 15.11: "soulshots and blessed spiritshots of every grade are free for the bots in the GM shop; the player cannot buy
- * them there - let him buy them from the bots or craft them himself in Giran"): a player's «куплю соски C 5000» - in private to a bot,
+ * Direct trades from actual stock: a player's «куплю соски C 5000» - in private to a bot,
  * by name, or aloud / in the trade chat. Bots with shots to spare (more than {@value #KEEP} of their own stock) whisper a price per shot
  * (the reference price x greed); the bot does not travel for it - it says where it is. The player walks up and opens a trade: the bot
  * puts the shots in the window and confirms when his adena is there (AiSocial.sellTrade - the core exchanges, nothing is created).
@@ -174,7 +173,8 @@ final class AiShots
 	{
 		final boolean spirit = (itemId >= 3947) && (itemId <= 3952);
 		final int keep = Math.max(KEEP, AiSupply.reserve(itemId, spirit ? AiSupply.SPIRITSHOTS_PER_HOUR : AiSupply.SOULSHOTS_PER_HOUR));
-		return (int) Math.max(0, bot.getInventory().getInventoryItemCount(itemId, -1, false) - keep);
+		final int spare = Math.max(0, bot.getInventory().getInventoryItemCount(itemId, -1, false) - keep);
+		return (spare > 0) && AiShotMarket.graded(itemId) ? Math.min(spare, AiShotMarket.unlisted(bot, itemId)) : spare;
 	}
 
 	/**

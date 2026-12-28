@@ -379,6 +379,10 @@ public final class AiTraders
 	/** @return what one piece of the good costs at this rate (on or off): its own price, else the auto one; -1 - not sold at any price */
 	private static int live(Good g, double adenaRate)
 	{
+		if (AiShotTrade.craftOnly(g.id()))
+		{
+			return -1; // Ignore old or hand-edited price overrides in traders.json.
+		}
 		final int ref = ref(g.id());
 		if (g.price() == null)
 		{
@@ -566,6 +570,10 @@ public final class AiTraders
 	 */
 	static String add(int itemId, int price)
 	{
+		if (AiShotTrade.craftOnly(itemId))
+		{
+			return "Graded shots must be crafted.";
+		}
 		synchronized (WRITE)
 		{
 			if (itemId == ADENA)

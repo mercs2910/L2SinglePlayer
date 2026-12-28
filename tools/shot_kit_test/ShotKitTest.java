@@ -16,14 +16,14 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * S (owner quiz 14.12) harness: the shots' kit while the GM shop is closed (AiShotKit) and the goal's crystals at the Luxury Shop
+ * S (owner quiz 14.12) harness: the shots' kit regardless of the GM shop switch (AiShotKit) and the goal's crystals at the Luxury Shop
  * (AiCraftChain.leafPrice, AiTrip CRAFT_BUY). No game, no database, no datapack: the KB is a copy of kb\*.json in data\aibots\kb of the
  * run folder (run.ps1 puts it there); life.ini and traders.json are written in the run folder.
  * <ul>
  * <li>the 15 recipes of the shots D - S (Soulshot, Spiritshot, Blessed Spiritshot), found by name in kb\crafting.json: the crafts and the
  * shots over, the bag's and the junk's crystals taken off, the ore never from the junk, the fee, the price of one shot by craft (given
  * prices and the real counter / merchants), the crafts of a tick, the kit going on / ending;</li>
- * <li>the GM shop open - no kit (applies, planned, plan, tripRates, marketPrice, counterSells) and leafPrice as before; closed - the kit,
+ * <li>the GM shop open - kit (applies, planned, plan, tripRates, marketPrice, counterSells) and leafPrice as before; closed - the kit,
  * leafPrice of a crystal at the Luxury price and -1 for an item the counter does not sell;</li>
  * <li>AiBrain.planTrip / tripNeed of a fighter 45 with a C weapon: the shots by craft and the trip to Giran, a poor bot - no trip for them;</li>
  * <li>by the text of the sources: the inserts in AiTrip / AiBrain / AiCraftChain, AiShotKit imports and calls no core; then spoiled copies
@@ -70,7 +70,8 @@ public class ShotKitTest
 			check(AiKb.isReady(), "the KB copy is loaded (items.json)");
 			shop(false);
 			AiTraders.load(25);
-			check(AiKb.sellersOf(SOULSHOT_D).contains(31756) && !AiShotKit.townMerchant(31756), "kb\\shops.json: the test server's helper 31756 (Mr. Cat) sells Soulshot D but stands in no town - no seller");
+			check(AiKb.sellersOf(SOULSHOT_D).isEmpty() && (AiKb.shopPrice(31756, SOULSHOT_D) == -1), "even the test server's helper cannot sell Soulshot D");
+			marketChecks();
 			check(!AiShotKit.townMerchant(AiBrain.GM_SHOP_NPC), "the GM shop is no town merchant (the counter prices it)");
 			check(AiKb.sellersOf(SOUL_ORE).stream().filter(AiShotKit::townMerchant).count() >= 10, "Soul Ore: 10+ town merchants (" + AiKb.sellersOf(SOUL_ORE).stream().filter(AiShotKit::townMerchant).count() + ")");
 			final List<AiData.Recipe> recipes = recipes();
@@ -244,7 +245,7 @@ public class ShotKitTest
 		}
 	}
 
-	// ---------------------------------------------------------------- the GM shop open: nothing changes
+	// ---------------------------------------------------------------- the GM shop open: only the ingredients, never graded shots
 
 	static void openChecks(List<AiData.Recipe> recipes) throws Exception
 	{
@@ -252,10 +253,14 @@ public class ShotKitTest
 		System.out.println("--- the GM shop open");
 		for (AiData.Recipe r : recipes)
 		{
-			check(!AiShotKit.gate(true, r.grade(), false), r.name() + ": open - the gate is shut");
-			check(!AiShotKit.applies(r, new HashMap<>(Map.of(r.product(), 1_000)), true, id -> false), r.name() + ": open - no kit in the SHOP step");
-			check(AiShotKit.marketPrice(r.product()) == AiSupply.price(r.product()), r.name() + ": open - a Market lot up to the reference price, as before");
+			check(AiShotKit.gate(r.grade(), false), r.name() + ": graded shots require crafting");
+			check(AiShotKit.applies(r, new HashMap<>(Map.of(r.product(), 1_000)), true, id -> false), r.name() + ": open - use the kit after the Market");
+			check(!AiBrain.isGmShopItem(r.product()) && (AiTraders.counterPrice(r.product()) < 0) && AiKb.sellersOf(r.product()).isEmpty(), r.name() + ": no seller");
+			check(!AiSocial.buyFromNpc(null, r.product(), 1, 0, null) && !AiSocial.buyFromNpc(null, r.product(), 1, 1, null, null, 1), r.name() + ": both purchase paths reject the item before payment");
+			check(!AiCompanionKit.supplyIds().contains(r.product()), r.name() + ": not given as a companion reward");
 		}
+		check(AiBrain.isGmShopItem(1835) && AiBrain.isGmShopItem(2509) && AiBrain.isGmShopItem(3947), "No Grade shots are still on the counter");
+		check(AiCompanionKit.supplyIds().contains(1835) && AiCompanionKit.supplyIds().contains(3947), "No Grade companion supplies are unchanged");
 		final AiData.Supply crystal = AiData.getSupply(CRYSTAL_D);
 		check(!AiShotKit.counterSells(crystal) && (AiShotKit.goalPrice(crystal) == AiBrain.botPrice(CRYSTAL_D, crystal.price())) && AiShotKit.sellsAt(crystal, AiBrain.GM_SHOP_NPC) && !AiShotKit.sellsAt(crystal, AiTraders.LUXURY_NPC), "open - the goal's Crystal D at the GM shop, the reference price " + crystal.price() + " (CRAFT_BUY as before)");
 		check(leafPrice(CRYSTAL_D) == AiBrain.botPrice(CRYSTAL_D, crystal.price()), "open - leafPrice(Crystal D) = " + crystal.price() + " (got " + leafPrice(CRYSTAL_D) + ")");
@@ -263,11 +268,30 @@ public class ShotKitTest
 		final AiSupply.Rates none = AiSupply.Rates.NONE;
 		final Map<Integer, Integer> buy = new HashMap<>(Map.of(SOULSHOT_C, 1_350));
 		final StringBuilder why = new StringBuilder();
-		check(AiShotKit.planned(s, none, buy) == null, "open - planned: no kit");
-		check((AiShotKit.plan(s, none, buy, 123_456, why) == 123_456) && (buy.get(SOULSHOT_C) == 1_350) && (why.length() == 0), "open - plan leaves the budget, the line and the reason as they were");
+		check(AiShotKit.planned(s, none, buy) != null, "open - plan the kit");
+		AiShotKit.plan(s, none, buy, 123_456, why);
+		check((buy.getOrDefault(SOULSHOT_C, 0) > 0) && why.toString().contains("by craft"), "open - reserve the materials");
 		check(AiShotKit.tripRates(s, none) == none, "open - tripRates gives the same rates");
 		final AiBrain.TripPlan t = AiBrain.planTrip(s, 0, none);
-		check(t.supplies().getOrDefault(SOULSHOT_C, 0) > 0 && !t.giran() && !t.reason().contains("by craft"), "open - planTrip of a fighter 45 (C): Soulshot C x" + t.supplies().getOrDefault(SOULSHOT_C, 0) + " from the GM shop, no Giran (" + t.reason() + ")");
+		check(t.supplies().getOrDefault(SOULSHOT_C, 0) > 0 && t.giran() && t.reason().contains("by craft"), "open - a fighter 45 goes to Giran for the C kit");
+	}
+
+	static void marketChecks()
+	{
+		final var lot = new AiBazaar.Lot(9, AiBazaar.Kind.SELL, 1, "Smith", true, true, 0, Long.MAX_VALUE);
+		for (int price : List.of(500, 10, 6, 8, 9))
+		{
+			final var line = new AiBazaar.Line(SOULSHOT_D, 100, 0, 0, 0);
+			line.unitAdena = price;
+			lot.lines.add(line);
+		}
+		lot.lines.get(2).unitItems.add(new AiBazaar.Want(1458, 1, 0));
+		final var offers = AiSupplyShare.offers(List.of(lot), 2, "Buyer", SOULSHOT_D, 10);
+		check(offers.stream().map(AiSupplyShare.Listing::unit).toList().equals(List.of(8L, 9L)), "sort lines by price, exclude barter and prices at or above the limit");
+		check(AiSupplyShare.offers(List.of(lot), 1, "Smith", SOULSHOT_D, 10).isEmpty(), "no self purchase");
+		lot.lines.remove(offers.getFirst().line());
+		check(lot.lines.indexOf(offers.getLast().line()) == 3, "second line can still be found after the first one was bought");
+		check(AiTraders.add(SOULSHOT_D, 9999) != null, "cannot add graded shots as custom Luxury goods");
 	}
 
 	// ---------------------------------------------------------------- the GM shop closed
@@ -278,7 +302,7 @@ public class ShotKitTest
 		System.out.println("--- the GM shop closed");
 		for (AiData.Recipe r : recipes)
 		{
-			check(AiShotKit.gate(false, r.grade(), false), r.name() + ": closed, nobody sells it - the gate is open");
+			check(AiShotKit.gate(r.grade(), false), r.name() + ": closed, nobody sells it - the gate is open");
 			check(AiShotKit.applies(r, new HashMap<>(Map.of(r.product(), 1_000)), true, id -> false), r.name() + ": closed - the SHOP step makes a kit");
 			check(!AiShotKit.applies(r, new HashMap<>(Map.of(r.product(), 1_000)), false, id -> false), r.name() + ": a trip not to Giran - no kit (the line goes the old way)");
 			check(!AiShotKit.applies(r, new HashMap<>(Map.of(r.product(), 1_000)), true, id -> id == r.product()), r.name() + ": sold here - no kit");
@@ -287,8 +311,8 @@ public class ShotKitTest
 			final boolean botShot = AiBrain.shotGrade(r.product()) >= 1;
 			check(AiShotKit.marketPrice(r.product()) == (botShot ? Math.max(AiSupply.price(r.product()), AiShotKit.unitCost(r)) : AiSupply.price(r.product())), r.name() + ": a Market lot up to " + (botShot ? "the craft cost " : "the reference price (no bot's line) ") + AiShotKit.marketPrice(r.product()));
 		}
-		check(!AiShotKit.gate(false, 0, false), "closed - a No grade recipe: no kit");
-		check(!AiShotKit.gate(false, 1, true), "closed - sold somewhere: no kit");
+		check(!AiShotKit.gate(0, false), "closed - a No grade recipe: no kit");
+		check(!AiShotKit.gate(1, true), "closed - sold somewhere: no kit");
 		final AiData.Supply crystal = AiData.getSupply(CRYSTAL_D);
 		check(AiShotKit.counterSells(crystal) && (AiShotKit.goalPrice(crystal) == AiTraders.price(CRYSTAL_D)) && AiShotKit.sellsAt(crystal, AiTraders.LUXURY_NPC) && !AiShotKit.sellsAt(crystal, AiBrain.GM_SHOP_NPC), "closed - the goal's Crystal D at the Luxury Shop for " + AiTraders.price(CRYSTAL_D));
 		check(leafPrice(CRYSTAL_D) == AiTraders.price(CRYSTAL_D) && (leafPrice(CRYSTAL_D) > 0), "closed - leafPrice(Crystal D) = the Luxury price " + AiTraders.price(CRYSTAL_D) + " (got " + leafPrice(CRYSTAL_D) + ")");
@@ -353,9 +377,10 @@ public class ShotKitTest
 		check(poorRates.unsold().contains(SOULSHOT_C), "closed - 20 000 adena pay no craft of Soulshot C: the shots start no trip");
 		shop(true);
 		final String poorOpen = AiBrain.tripNeed(poor, none);
+		check(AiShotKit.tripRates(fighter(100), none).unsold().contains(SOULSHOT_C), "open - no trip when the ingredients cannot be paid for");
 		shop(false);
 		final String poorClosed = AiBrain.tripNeed(poor, none);
-		check((poorOpen != null) && poorOpen.contains(AiSupply.name(SOULSHOT_C)) && ((poorClosed == null) || !poorClosed.contains(AiSupply.name(SOULSHOT_C))), "closed - a poor fighter: no trip for the shots (open: \"" + poorOpen + "\", closed: \"" + poorClosed + "\")");
+		check((poorOpen != null) && poorOpen.contains(AiSupply.name(SOULSHOT_C)) && ((poorClosed == null) || !poorClosed.contains(AiSupply.name(SOULSHOT_C))), "20k pays for GM ingredients but not for the Luxury crystal (open: \"" + poorOpen + "\", closed: \"" + poorClosed + "\")");
 		check(!AiBrain.tripUrgent(poor, none), "closed - a poor fighter: not urgent either");
 		final AiBrain.TripPlan poorPlan = AiBrain.planTrip(poor, 0, none);
 		check(!poorPlan.supplies().containsKey(SOULSHOT_C) && poorPlan.reason().contains("no money for one craft"), "closed - a poor fighter's plan drops the line (" + poorPlan.reason() + ")");
@@ -428,13 +453,13 @@ public class ShotKitTest
 		final Matcher call = Pattern.compile("\\b(World|ThreadPool|Npc|Player|WorldObject|Item|ItemData|ItemTemplate|RatesConfig|Rnd)\\s*\\.\\s*\\w+|\\.(getInventory|getWarehouse|reduceAdena|addItem|destroyItem|getTemplate)\\s*\\(").matcher(code(kit));
 		r.put("AiShotKit calls no core", call.find() ? "calls " + call.group() : "");
 		r.put("AiShotKit: no literal of the GM shop NPC (gm_shop_test)", Pattern.compile("(?<![0-9])50100(?![0-9])").matcher(kit).find() ? "found" : "");
-		r.put("AiShotKit: the gate needs the GM shop closed", body(kit, "static boolean gate(").contains("return !gmShopOpen && (grade >= 1) && !soldSomewhere;") ? "" : "not so");
+		r.put("AiShotKit: the gate needs an unsold grade D or higher", body(kit, "static boolean gate(").contains("return (grade >= 1) && !soldSomewhere;") ? "" : "not so");
 		boolean gated = true;
 		for (String m : List.of("static boolean applies(", "static AiData.Recipe planned(", "static AiSupply.Rates tripRates(", "static int marketPrice("))
 		{
-			gated &= body(kit, m).contains("gate(AiGmShop.open(),");
+			gated &= body(kit, m).contains("gate(r.grade(),");
 		}
-		r.put("AiShotKit: applies / planned / tripRates / marketPrice go through the gate with AiGmShop.open()", gated ? "" : "not so");
+		r.put("AiShotKit: applies / planned / tripRates / marketPrice check the recipe grade", gated ? "" : "not so");
 		r.put("AiShotKit: plan works only on a planned line", body(kit, "static int plan(").contains("final AiData.Recipe r = planned(s, rates, buy);") ? "" : "not so");
 		r.put("AiShotKit: a counter leaf only with the GM shop closed", body(kit, "static boolean counterSells(").contains("!AiGmShop.open()") ? "" : "not so");
 		r.put("AiShotKit: crafts without a kit stay 3, with one at most 10 a tick", body(kit, "static int craftsNow(").contains("return PLAIN_CRAFTS;") && body(kit, "static int craftsNow(").contains("Math.min(kit.crafts(), CRAFTS_PER_TICK)") ? "" : "not so");
@@ -489,10 +514,10 @@ public class ShotKitTest
 
 	static void spoilChecks(Map<String, String> src)
 	{
-		spoil(src, "AiShotKit.java", "return !gmShopOpen && (grade >= 1) && !soldSomewhere;", "return (grade >= 1) && !soldSomewhere;", "AiShotKit: the gate needs the GM shop closed");
+		spoil(src, "AiShotKit.java", "return (grade >= 1) && !soldSomewhere;", "return (grade >= 1);", "AiShotKit: the gate needs an unsold grade D or higher");
 		spoil(src, "AiShotKit.java", "import java.util.Map;", "import java.util.Map;\nimport org.l2jmobius.gameserver.entity.actor.Player;", "AiShotKit imports nothing");
 		spoil(src, "AiShotKit.java", "final int ref = AiSupply.price(itemId);", "final int ref = org.l2jmobius.gameserver.data.xml.ItemData.getInstance().getTemplate(itemId).getReferencePrice();", "AiShotKit calls no core");
-		spoil(src, "AiShotKit.java", "if ((r == null) || !gate(AiGmShop.open(), r.grade(), merchantSells(itemId)", "if ((r == null) || !gate(false, r.grade(), merchantSells(itemId)", "AiShotKit: applies / planned / tripRates / marketPrice");
+		spoil(src, "AiShotKit.java", "if ((r == null) || !gate(r.grade(), merchantSells(itemId)", "if ((r == null) || !gate(false, r.grade(), merchantSells(itemId)", "AiShotKit: applies / planned / tripRates / marketPrice");
 		spoil(src, "AiTrip.java", "_kit = AiShotKit.swap(", "_kit = null; AiShotKit.kit(", "AiTrip SHOP: the shots become a kit");
 		spoil(src, "AiTrip.java", "(made < AiShotKit.craftsNow(_kit, shots))", "(made < 3)", "AiTrip CRYSTALLIZE");
 		spoil(src, "AiTrip.java", "AiTraders.buy(me, seller, b.getKey(), b.getValue()) == null", "AiSocial.buyFromNpc(me, b.getKey(), b.getValue(), 1, seller)", "AiTrip CRAFT_BUY");

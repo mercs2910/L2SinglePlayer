@@ -18,6 +18,7 @@ final class AiStoreAccess
 	final Clan clan;
 	final Map<Integer, Player> pack = new LinkedHashMap<>();
 	final Map<Integer, Player> members = new LinkedHashMap<>();
+	private final Map<Integer, Player> helpers = new LinkedHashMap<>();
 	final Map<Integer, Player> bags = new LinkedHashMap<>();
 
 	static boolean leads(Clan clan, int id)
@@ -40,6 +41,14 @@ final class AiStoreAccess
 		if ((captain != null) && (owns() || (captain.getClan() == clan)))
 		{
 			pack.put(owner, captain);
+			for (AiBot bot : AiArtisans.members(captain))
+			{
+				final Player p = bot.getPlayer();
+				if ((p != null) && p.isOnline())
+				{
+					helpers.put(p.getObjectId(), p);
+				}
+			}
 			for (AiBot bot : AiCrew.crew(captain))
 			{
 				final Player p = bot.getPlayer();
@@ -75,12 +84,12 @@ final class AiStoreAccess
 
 	boolean belongs(int id)
 	{
-		return (id == owner) || pack.containsKey(id) || (leads(clan, owner) && (clan.getClanMember(id) != null));
+		return (id == owner) || pack.containsKey(id) || helpers.containsKey(id) || (leads(clan, owner) && (clan.getClanMember(id) != null));
 	}
 
 	List<Player> workers()
 	{
-		return members.values().stream().filter(p -> (p.getObjectId() == owner) || AiBotManager.getInstance().isBot(p)).toList();
+		return java.util.stream.Stream.concat(members.values().stream(), helpers.values().stream()).distinct().filter(p -> (p.getObjectId() == owner) || AiBotManager.getInstance().isBot(p)).toList();
 	}
 
 	List<Player> targets(int id)

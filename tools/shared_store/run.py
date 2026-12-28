@@ -37,7 +37,7 @@ class IsolatedRunner:
         if cmd[0] == arena.JDK / 'javac':
             cmd = [cmd[0], '-J-Djava.io.tmpdir=' + str(work), *cmd[1:]]
             if not options.fixture:
-                cmd += [base / 'StoreChecks.java']
+                cmd += [base / 'StoreChecks.java', base / 'ShotMarketChecks.java']
         if cmd[0] != arena.JDK / 'java':
             return subprocess.run(cmd, **kwargs)
         game = kwargs['cwd']

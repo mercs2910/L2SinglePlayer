@@ -139,8 +139,14 @@ public final class HuntFixesTest
 		}
 		// AiBot - the gear of a new character; AiPanel - the GM's own clicks. A new file here must take the rule (or a reason) first.
 		// A3 (owner quiz 14.12 evening): AiEnchantSpare.wearHigher puts the higher enchanted copy on - it asks mayChange of both copies first.
-		final Set<String> known = new TreeSet<>(Set.of("AiAct.java", "AiBot.java", "AiEnchant.java", "AiEnchantSpare.java", "AiGearGift.java", "AiPanel.java", "AiPkDrop.java", "AiSignsTrade.java", "AiSocial.java"));
+		final Set<String> known = new TreeSet<>(Set.of("AiAct.java", "AiBot.java", "AiCrewGearDesk.java", "AiStoreBox.java", "AiEnchant.java", "AiEnchantSpare.java", "AiGearGift.java", "AiPanel.java", "AiPkDrop.java", "AiSignsTrade.java", "AiSocial.java"));
 		check(files.equals(known), "the files of the module that change worn gear are the known ones: " + files + " vs " + known);
+		final String desk = src(root, "AiCrewGearDesk.java");
+		check(desk.contains("!AiSocial.mayChange(p, item)") && (desk.indexOf("!AiSocial.mayChange(p, item)") < desk.indexOf("p.useEquippableItem(item, true)")), "the captain can only change permitted equipment");
+		final String workshop = src(root, "AiStoreBox.java");
+		check((count(workshop, "!work.issue(smith).isEmpty()") >= 2)
+			&& method(src(root, "AiStoreWork.java"), "private static boolean busy(Player p)").contains("AiSocial.handsLocked(p)")
+			&& src(root, "AiStoreUpgrade.java").contains("AiSocial.handsLocked(p)"), "the store checks locked hands at proposal and again before changing worn gear");
 		final String social = src(root, "AiSocial.java");
 		check(social.contains("static boolean handsLocked(Player player)") && social.contains("player.isCursedWeaponEquipped()"), "AiSocial.handsLocked asks the core's flag");
 		check(social.contains("(part == BodyPart.R_HAND) || (part == BodyPart.L_HAND) || (part == BodyPart.LR_HAND)"), "AiSocial.handPiece: the three body parts of the core's UseItem check");

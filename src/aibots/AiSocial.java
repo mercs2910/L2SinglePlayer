@@ -1725,6 +1725,10 @@ public final class AiSocial
 
 	public static boolean buyFromNpc(Player player, int itemId, int count, int unitPrice, WorldObject npc)
 	{
+		if (AiShotTrade.craftOnly(itemId))
+		{
+			return false;
+		}
 		final long cost = (long) unitPrice * count;
 		// 14.12: a negative price is "this NPC does not sell it" (AiKb.shopPrice -1, a closed shop) - never a free item; 0 stays a price (rule C9).
 		if ((count <= 0) || (unitPrice < 0) || (cost > player.getAdena()) || !AiBag.roomFor(player, itemId, count, 0, "buy at " + (npc == null ? "-" : npc.getName()))) // Core 01.12c
@@ -1746,7 +1750,7 @@ public final class AiSocial
 		}
 		if ((cost > 0) && !player.reduceAdena(ItemProcessType.BUY, (int) cost, npc, false))
 		{
-			return false; // Core 15.11: cost 0 - the bots' free shots of the GM shop (rule C9).
+			return false;
 		}
 		player.addItem(ItemProcessType.BUY, itemId, count, npc, false);
 		if (dbg(player))
@@ -1764,6 +1768,10 @@ public final class AiSocial
 	 */
 	public static boolean buyFromNpc(Player player, int itemId, int count, int unitPrice, WorldObject npc, Clan clan, int fromClan)
 	{
+		if (AiShotTrade.craftOnly(itemId))
+		{
+			return false;
+		}
 		if ((clan == null) || (fromClan <= 0))
 		{
 			return buyFromNpc(player, itemId, count, unitPrice, npc);
@@ -2313,8 +2321,14 @@ public final class AiSocial
 				use = g != null ? AiBrain.Use.TRADE : AiBrain.Use.STORE;
 			}
 			final boolean newWh = !item.isStackable() || (player.getWarehouse().getItemByItemId(item.getId()) == null);
+			// Keep the stock for real trades. A full warehouse never sends it to an NPC instead.
+			final boolean crafted = AiShotTrade.craftOnly(item.getId()) || AiShotMarket.scroll(item.getId());
+			if (crafted && (use == AiBrain.Use.SELL))
+			{
+				use = AiBrain.Use.STORE;
+			}
 			final AiBrain.Use wanted = use;
-			use = AiBag.unloadTo(use, !item.isQuestItem() && item.isSellable(), item.isDepositable(true), !newWh || (whLeft > 0), newWh && (whLeft <= WH_FREE_SLOTS), !inLot && AiBag.npcWhenFull(item.getId(), wish));
+			use = AiBag.unloadTo(use, !item.isQuestItem() && item.isSellable(), item.isDepositable(true), !newWh || (whLeft > 0), newWh && (whLeft <= WH_FREE_SLOTS), !crafted && !inLot && AiBag.npcWhenFull(item.getId(), wish));
 			if (newWh && item.isDepositable(true) && (whLeft > 0) && ((use == AiBrain.Use.STORE) || (use == AiBrain.Use.TRADE)))
 			{
 				whLeft--;

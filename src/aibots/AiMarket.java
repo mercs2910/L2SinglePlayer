@@ -103,6 +103,13 @@ final class AiMarket
 			}
 		}
 		final Map<Integer, Integer> out = AiCraftChain.surplus(held, keep, wish.plan());
+		for (int id : held.keySet())
+		{
+			if (AiShotMarket.keepScroll(p, id))
+			{
+				out.computeIfPresent(id, (k, v) -> v > 1 ? v - 1 : null);
+			}
+		}
 		if (out.containsKey(AiPet.CRYSTAL_D) || out.containsKey(AiPet.CRYSTAL_C))
 		{
 			luxuryKept(p).forEach((id, n) -> out.computeIfPresent(id, (k, v) -> v > n ? v - n : null));
@@ -263,6 +270,11 @@ final class AiMarket
 	 */
 	static boolean toMerchant(int ownerId, int itemId, Set<Integer> wish)
 	{
+		// D-S ammunition has to be made. Its scrolls go back on the market even after an unsold term.
+		if (AiShotMarket.scroll(itemId))
+		{
+			return false;
+		}
 		if (toMerchant(itemId, wish))
 		{
 			return true;

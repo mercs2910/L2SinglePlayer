@@ -252,9 +252,10 @@ public class TradersTest
 		check(contains(AiTraders.add(57, -1), "Adena"), "adena is not added");
 		check(contains(AiTraders.add(1458, -1), "already"), "a good twice is not added");
 		check(contains(AiTraders.add(99_999_999, -1), "no item"), "an item the KB does not know is not added");
-		check(AiTraders.add(SOULSHOT_D, -1) == null && AiTraders.price(SOULSHOT_D) == 75, "the owner adds Soulshot D: auto 10 x 1.5 x 5 = 75");
-		check(AiTraders.remove(SOULSHOT_D) == null && AiTraders.price(SOULSHOT_D) == -1, "removed: -1");
-		check(AiTraders.remove(SOULSHOT_D) != null, "removing it again is refused");
+		check(AiTraders.add(SOULSHOT_D, -1) != null && AiTraders.add(SOULSHOT_D, 100) != null, "no graded shots at automatic or manual prices");
+		check(AiTraders.add(1835, -1) == null && AiTraders.price(1835) == 53, "the owner adds Soulshot NG: auto 7 x 1.5 x 5 rounded up = 53");
+		check(AiTraders.remove(1835) == null && AiTraders.price(1835) == -1, "removed: -1");
+		check(AiTraders.remove(1835) != null, "removing it again is refused");
 		final int noRef = noRefItem();
 		check(noRef > 0, "the KB has an item without a reference price (" + noRef + ")");
 		if (noRef > 0)

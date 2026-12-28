@@ -200,6 +200,7 @@ final class AiCrew
 	static void forgetAll()
 	{
 		TEAMS.clear();
+		AiArtisans.clear();
 		AiCrewLife.forgetAll();
 	}
 
@@ -530,6 +531,7 @@ final class AiCrew
 				{
 					continue;
 				}
+				AiArtisans.tick(p, now);
 				if (AiCompanion.companionsOf(p.getName()).isEmpty())
 				{
 					final Team alone = team(p);
@@ -567,6 +569,7 @@ final class AiCrew
 				AiCrewPack.tick(p, team, now);
 				AiCrewRivals.schedule(p, team, now);
 			}
+			AiArtisans.departures();
 			AiCrewRivals.tick(now);
 			AiCrewLife.saveIfDue(now);
 		}

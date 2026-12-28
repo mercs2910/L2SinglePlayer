@@ -1317,6 +1317,19 @@ final class AiHunt
 			{
 				return null; // ADR-0101: the leader of a party under the ground waits rather than take the crowd of a room (findTarget takes 1-2).
 			}
+			// Autoplay normally takes the nearest monster before the idle hunt gets a turn.
+			if ((picked == core) && (picked instanceof Monster pm) && !engaged(me, pm))
+			{
+				final Comparator<Monster> priority = artisanPriority(me);
+				if (priority != null)
+				{
+					final Monster better = findTarget(me, _zone, ENGAGE_RANGE);
+					if ((better != null) && (priority.compare(better, pm) < 0))
+					{
+						return petFirst(me, better);
+					}
+				}
+			}
 			return petFirst(me, picked);
 		}
 		final Monster best = pressTarget(me, press, me.getTarget());
@@ -4031,6 +4044,11 @@ final class AiHunt
 		// Owner 10.12 (quiz 10.12): the monsters not below the bot's level first (in the same order, the 5 nearest of them checked), a lower
 		// one (the 5 nearest) only when none of them can be reached; a quest monster and one that fights the bot count with the first.
 		final Predicate<Monster> high = m -> notBelow(m.getLevel(), level) || questMobs.contains(m.getId()) || farmMobs.contains(m.getId()) || AiBot.onMe(m, player);
+		final Comparator<Monster> priority = artisanPriority(player);
+		if (priority != null)
+		{
+			found.sort(priority); // Stable within each shortage rank. Keep the usual level and reachability checks.
+		}
 		final List<Monster> ordered = higherFirst(found, high);
 		int highChecked = 0;
 		int lowChecked = 0;
@@ -4046,6 +4064,16 @@ final class AiHunt
 			}
 		}
 		return null;
+	}
+
+	private Comparator<Monster> artisanPriority(Player hunter)
+	{
+		final var party = hunter.getParty();
+		if ((party == null) || !party.isLeader(hunter) || (_questZone != null) || (_farmZone != null) || !AiArtisans.worker(_bot))
+		{
+			return null;
+		}
+		return AiStoreHunt.priority(AiArtisans.owner(_bot), hunter);
 	}
 
 	/**

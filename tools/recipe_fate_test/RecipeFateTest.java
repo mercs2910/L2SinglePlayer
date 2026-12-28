@@ -283,7 +283,7 @@ public class RecipeFateTest
 					{
 						plainShots++;
 					}
-					shots = shots == 0 ? r.id() : shots;
+					shots = (shots == 0) && !AiShotMarket.scroll(r.id()) ? r.id() : shots;
 					shots2 = (shots2 == 0) && (r.id() != shots) ? r.id() : shots2;
 					break;
 				}
@@ -590,6 +590,15 @@ public class RecipeFateTest
 	static void stoodMerchant() throws Exception
 	{
 		System.out.println("M a shot recipe after its term - AiMarket.toMerchant with the owner");
+		clear();
+		for (AiData.Good g : recipes().values())
+		{
+			if (AiShotMarket.scroll(g.id()))
+			{
+				STOODS.add(AiBazaar.stoodKey(7, g.id()));
+				check(!AiMarket.toMerchant(7, g.id(), Set.of()), "craft-only shot scroll stays on the market after expiry " + g.id());
+			}
+		}
 		clear();
 		check(!AiMarket.toMerchant(7, shots, Set.of()), "no record - kept");
 		STOODS.add(AiBazaar.stoodKey(7, shots));

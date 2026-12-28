@@ -503,7 +503,7 @@ final class AiClanRecruit
 		double bestScore = 0;
 		for (Player t : AiClanCore.players())
 		{
-			if ((t.getClanId() == clan.getId()) || (t.getLevel() < 30) || t.isDead() || ((t.getAllyId() > 0) && (t.getAllyId() == clan.getAllyId())) || (clan.isAtWarWith(t.getClanId())) || ((System.currentTimeMillis() - s.num(OFFERED + t.getName(), 0)) < 6 * 3_600_000L) || AiCraftLab.isLab(t.getName()) || AiCompanion.serving(t.getName()))
+			if ((t.getClanId() == clan.getId()) || (t.getLevel() < 30) || t.isDead() || ((t.getAllyId() > 0) && (t.getAllyId() == clan.getAllyId())) || (clan.isAtWarWith(t.getClanId())) || ((System.currentTimeMillis() - s.num(OFFERED + t.getName(), 0)) < 6 * 3_600_000L) || AiCraftLab.isLab(t.getName()) || assigned(t))
 			{
 				continue; // Companion (09.12, owner quiz): on service she is not recruited.
 			}
@@ -577,6 +577,12 @@ final class AiClanRecruit
 			AiClan.merit(s, recruiter.getName(), 8, "переманил " + target.getName());
 			AiChronicle.note(target.getName(), target.getName() + " перешёл" + target.getPersona().g("", "а") + " в клан " + clan.getName() + (old == null ? "" : " из " + old.getName()) + " (" + offer[0] + ")", 2);
 		}
+	}
+
+	private static boolean assigned(Player player)
+	{
+		final AiBot bot = AiClan.bot(player.getName());
+		return AiCompanion.serving(player.getName()) || ((bot != null) && AiArtisans.worker(bot));
 	}
 
 	private static boolean kinIn(AiBot b, Clan clan)
@@ -704,7 +710,7 @@ final class AiClanRecruit
 		final int avg = (int) mine.stream().mapToInt(b -> b.getPlayer().getLevel()).average().orElse(40);
 		for (Player t : AiClanCore.players())
 		{
-			if ((t.getClanId() == clan.getId()) || t.isClanLeader() || (t.getLevel() > (avg + 3)) || (t.getLevel() < (avg - 10)) || ((t.getClanId() > 0) && (clan.isAtWarWith(t.getClanId()) || ((t.getAllyId() > 0) && (t.getAllyId() == clan.getAllyId())))) || PRESS.containsKey(key(t.getName())) || AiCraftLab.isLab(t.getName()) || AiCompanion.serving(t.getName()) || AiClanCore.isAcademy(t))
+			if ((t.getClanId() == clan.getId()) || t.isClanLeader() || (t.getLevel() > (avg + 3)) || (t.getLevel() < (avg - 10)) || ((t.getClanId() > 0) && (clan.isAtWarWith(t.getClanId()) || ((t.getAllyId() > 0) && (t.getAllyId() == clan.getAllyId())))) || PRESS.containsKey(key(t.getName())) || AiCraftLab.isLab(t.getName()) || assigned(t) || AiClanCore.isAcademy(t))
 			{
 				continue; // Companion (09.12, owner quiz): on service she is not pressed into a clan. ADR-0058 (owner quiz 13.12): nor a pupil of an academy.
 			}
@@ -930,7 +936,7 @@ final class AiClanRecruit
 		// User 18.11: sometimes clanless friends of the victim join the squad.
 		for (AiBot b : AiBotManager.getInstance().getBots())
 		{
-			if ((squad.size() < 5) && (b.getPlayer() != null) && (b.getPlayer().getClan() == null) && (b.getPersona().affinity(victim.getName()) >= 40) && (b.getPlayer().getLevel() >= (killer.getLevel() - 5)) && !AiClanDuty.busy(b) && !AiCompanion.serving(b)) // Companion (09.12, owner quiz): on service she joins no revenge squad.
+			if ((squad.size() < 5) && (b.getPlayer() != null) && (b.getPlayer().getClan() == null) && (b.getPersona().affinity(victim.getName()) >= 40) && (b.getPlayer().getLevel() >= (killer.getLevel() - 5)) && !AiClanDuty.busy(b) && !AiCompanion.serving(b) && !AiArtisans.worker(b)) // Companion (09.12, owner quiz): on service she joins no revenge squad.
 			{
 				squad.add(b);
 			}

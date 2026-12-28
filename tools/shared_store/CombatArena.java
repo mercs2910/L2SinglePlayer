@@ -70,6 +70,7 @@ public final class CombatArena extends GameClient {
         check(p!=null && name.equals(p.getName()),"player "+name);
         save(name,id(p));
         var c=new CombatArena(); c.setAccountName(name.toLowerCase()); p.setClient(c); c.setPlayer(p);
+        p.setLang("en"); // Login normally sets this before player market notifications.
         CharInfoTable.getInstance().addName(p);
         if(World.getPlayer(id(p))==null) World.addObject(p);
         p.setOnlineStatus(true,false);
@@ -147,6 +148,12 @@ public final class CombatArena extends GameClient {
         }
         if(!restore){
             for(var p:List.of(captain,smith,archer,member,outsider)) p.store(true);
+            // Actual worker spawns cause the manager to persist all online bots. Exclude the
+            // two synthetic crew members, whose human test accounts reload in probe() above.
+            var active=Path.of("data/aibots/active.txt");
+            var startup=Files.readAllLines(active);
+            startup.removeAll(List.of(smith.getName(),archer.getName()));
+            Files.write(active,startup);
             try(var out=Files.newOutputStream(state)){props.store(out,"isolated identities");}
         }
     }

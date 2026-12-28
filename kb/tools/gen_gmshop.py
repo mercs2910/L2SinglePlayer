@@ -3,7 +3,7 @@ Source: the server datapack (kb/source/datapack.zip unpacked). Only items that a
 (buylists 30xxxxx-32xxxxx) or a recipe produces; no SA, no hair accessories, no fishing rods.
 Price = the item's reference price (PRICE_FACTOR; was half of it - user 30.10; Core 05.12, user quiz 05.12: "remove every discount of
 the GM shop"); the bots pay the same - AiData.Gear.gmPrice. Core 05.12 (user quiz 05.12, round 3: "one price for everybody"): two pages
-of consumables at the reference price for bots and players alike - "Shots/Arrows" (soulshots, spiritshots, blessed spiritshots, arrows,
+of consumables at the reference price for bots and players alike - "Shots/Arrows" (NG soulshots, NG spiritshots, NG blessed spiritshots, arrows,
 the pets' shots) and "Ore/Potions" (Soul / Spirit Ore, Cursed Bone, Energy Stone, Einhasad's Holy Water, Phoenix Blood, Summoning
 Crystal, Greater Healing / CP Potion, the Mana Potion at the user's 3 000, Gemstone C) - the same list as AiBrain.GM_CONSUMABLES (were:
 plain spiritshots No grade - C; soulshots / blessed spiritshots free for the bots and not sold to players - Core 15.11).
@@ -25,8 +25,7 @@ NPC_ID = 50100
 PRICE_FACTOR = 1.0
 # Core 05.12: the consumables (keep equal to AiBrain.GM_CONSUMABLES and to GM_SHOTS / GM_CRYSTALS in gen_economy.py), at the reference
 # price; the Mana Potion at the user's 3 000 (AiBrain.MANA_PRICE).
-SHOTS_ARROWS = [1835, 1463, 1464, 1465, 1466, 1467, 2509, 2510, 2511, 2512, 2513, 2514, 3947, 3948, 3949, 3950, 3951, 3952,
-                17, 1341, 1342, 1343, 1344, 1345, 6645, 6646, 6647]
+SHOTS_ARROWS = [1835, 2509, 3947, 17, 1341, 1342, 1343, 1344, 1345, 6645, 6646, 6647]
 ORE_POTIONS = [1785, 3031, 2508, 5589, 8874, 8873, 8615, 1539, 5592, 728, 2131]
 GM_CRYSTALS = [1458, 1459, 1460, 1461, 1462]
 FIXED_PRICE = {728: 3000}
@@ -187,7 +186,7 @@ def page(title, buttons, back):
         label, action = buttons[-1]
         h.append('<table width=270><tr><td width=270 align=center><button value="%s" action="%s" %s></td></tr></table>' % (label, action, GRID))
     h.append('<br>')
-    h.append('<button value="Back" action="bypass -h npc_%%objectId%%_Chat 0" %s>' % face('Back') if back else '<font color=808080>Shots and arrows of every grade, ore, Cursed Bone, Energy Stone, potions, soul crystals, crystals D - S. One price for everybody.</font>')
+    h.append('<button value="Back" action="bypass -h npc_%%objectId%%_Chat 0" %s>' % face('Back') if back else '<font color=808080>NG shots, beast shots, all arrows, ores, potions and crystals. Craft D - S shots or buy them from players.</font>')
     h.append('</center></body></html>')
     return '\r\n'.join(h)
 main = [(v[0], 'bypass -h npc_%%objectId%%_Chat %d' % k) for k, v in pages.items()]

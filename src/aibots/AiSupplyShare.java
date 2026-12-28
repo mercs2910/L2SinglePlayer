@@ -48,7 +48,9 @@ final class AiSupplyShare
 	 */
 	static int spareOf(Player p, int itemId)
 	{
-		return share(p.getInventory().getInventoryItemCount(itemId, -1), sharePercent());
+		final int bag = p.getInventory().getInventoryItemCount(itemId, -1);
+		final int available = (bag > 0) && AiShotMarket.graded(itemId) ? Math.min(bag, AiShotMarket.unlisted(p, itemId)) : bag;
+		return share(available, sharePercent());
 	}
 
 	/** Core 07.12: a random share, {@value #SHARE_MIN_PCT}..{@value #SHARE_MAX_PCT} % both included. */
@@ -242,8 +244,35 @@ final class AiSupplyShare
 
 	// ---------------------------------------------------------------- the Market
 
+	/** A lot can contain several lines for the same item with different prices or payment methods. */
+	record Listing(AiBazaar.Lot lot, AiBazaar.Line line, long unit)
+	{
+	}
+
+	static List<Listing> offers(List<AiBazaar.Lot> lots, int buyerId, String name, int itemId, int maxUnit)
+	{
+		final List<Listing> offers = new ArrayList<>();
+		for (AiBazaar.Lot lot : lots)
+		{
+			if ((lot.kind != AiBazaar.Kind.SELL) || !lot.perUnit || (lot.ownerId == buyerId) || !lot.visibleTo(name))
+			{
+				continue;
+			}
+			for (AiBazaar.Line line : lot.lines)
+			{
+				final long price = line.unitAdena;
+				if ((line.itemId == itemId) && (price > 0) && line.unitItems.isEmpty() && (price < maxUnit))
+				{
+					offers.add(new Listing(lot, line, price));
+				}
+			}
+		}
+		offers.sort(java.util.Comparator.comparingLong(Listing::unit));
+		return offers;
+	}
+
 	/**
-	 * User 05.12 round 1 ("they buy on the Market"): per-unit adena lots of the item at most {@code maxUnit} each (the GM shop's or the
+	 * User 05.12 round 1 ("they buy on the Market"): per-unit adena lots of the item below {@code maxUnit} each (the GM shop's or the
 	 * merchant's price - the Market only when it is cheaper), the cheapest first, from the bag's {@code budget}. @return how many bought
 	 */
 	static int buyOnMarket(AiBot bot, Player me, int itemId, int count, int maxUnit, long budget)
@@ -252,68 +281,40 @@ final class AiSupplyShare
 		{
 			return 0;
 		}
-		final List<AiBazaar.Lot> lots = new ArrayList<>();
-		for (AiBazaar.Lot lot : AiBazaar.lotsFor(bot.getName()))
-		{
-			if ((lot.kind != AiBazaar.Kind.SELL) || !lot.perUnit || (lot.ownerId == me.getObjectId()) || !lot.visibleTo(me.getName()))
-			{
-				continue;
-			}
-			for (AiBazaar.Line line : lot.lines)
-			{
-				if ((line.itemId == itemId) && (line.unitAdena > 0) && line.unitItems.isEmpty() && (line.unitAdena < maxUnit))
-				{
-					lots.add(lot);
-					break;
-				}
-			}
-		}
-		lots.sort((a, b) -> Long.compare(unit(a, itemId), unit(b, itemId)));
 		int bought = 0;
 		long money = budget;
-		for (AiBazaar.Lot lot : lots)
+		final List<Listing> offers;
+		synchronized (AiBazaar.LOCK)
 		{
-			if (bought >= count)
+			offers = offers(AiBazaar.lotsFor(bot.getName()), me.getObjectId(), me.getName(), itemId, maxUnit);
+		}
+		for (Listing offer : offers)
+		{
+			if ((bought >= count) || (money < offer.unit()))
 			{
 				break;
 			}
-			final int[] avail = AiBazaar.available(lot);
-			final int[] q = new int[lot.lines.size()];
-			int n = 0;
-			for (int i = 0; i < q.length; i++)
+			final AiBazaar.Lot lot = offer.lot();
+			final int n;
+			synchronized (AiBazaar.LOCK)
 			{
-				final AiBazaar.Line line = lot.lines.get(i);
-				if ((line.itemId == itemId) && (line.unitAdena > 0) && line.unitItems.isEmpty() && (n == 0))
+				// The previous purchase may have removed an earlier line of this same lot.
+				final int index = lot.lines.indexOf(offer.line());
+				if (index < 0)
 				{
-					n = (int) Math.min(Math.min(count - bought, avail[i]), money / line.unitAdena);
-					q[i] = Math.max(0, n);
+					continue;
+				}
+				n = (int) Math.min(Math.min(count - bought, AiBazaar.available(lot)[index]), money / offer.unit());
+				if ((n <= 0) || !AiBazaar.takeExact(me, lot.id, index, itemId, n, offer.unit()).ok())
+				{
+					continue;
 				}
 			}
-			if (n <= 0)
-			{
-				continue;
-			}
-			final AiBazaar.Result res = AiBazaar.take(me, lot.id, q);
-			if (res.ok())
-			{
-				bought += n;
-				money -= (long) n * unit(lot, itemId);
-				bot.event("market", "купил" + bot.getPersona().g("", "а") + " на рынке у " + lot.owner + ": " + AiSupply.name(itemId) + " x" + n + " по " + unit(lot, itemId));
-			}
+			bought += n;
+			money -= n * offer.unit();
+			bot.event("market", "купил" + bot.getPersona().g("", "а") + " на рынке у " + lot.owner + ": " + AiSupply.name(itemId) + " x" + n + " по " + offer.unit());
 		}
 		return bought;
-	}
-
-	private static long unit(AiBazaar.Lot lot, int itemId)
-	{
-		for (AiBazaar.Line line : lot.lines)
-		{
-			if (line.itemId == itemId)
-			{
-				return line.unitAdena;
-			}
-		}
-		return Long.MAX_VALUE;
 	}
 
 	private static String pick(String... options)

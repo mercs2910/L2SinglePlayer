@@ -144,7 +144,7 @@ final class AiSignsMammon
 	}
 
 	/**
-	 * The crystal of the weapon's shots when the bot crafts them (AiShotKit: the GM shop closed, nobody sells the shots of the grade) and how
+	 * The crystal of the weapon's shots when the bot crafts them (AiShotKit: nobody sells the shots of the grade) and how
 	 * many of it one craft takes.
 	 * @param weaponGrade the grade of the worn weapon (AiData.GRADES index)
 	 * @return {crystal id, per craft}; {-1, 0} - the shots are bought, not crafted
@@ -162,7 +162,7 @@ final class AiSignsMammon
 		final int shot = AiBrain.shotFor(p, weaponGrade);
 		final AiData.Recipe r = AiBrain.shotGrade(shot) >= 1 ? AiBrain.shotRecipe(shot) : null;
 		final int crystal = AiShotKit.crystalOf(r);
-		if ((r == null) || (crystal < 0) || !AiShotKit.gate(AiGmShop.open(), r.grade(), AiShotKit.buyPrice(shot) > 0))
+		if ((r == null) || (crystal < 0) || !AiShotKit.gate(r.grade(), AiShotKit.buyPrice(shot) > 0))
 		{
 			return new int[]
 			{

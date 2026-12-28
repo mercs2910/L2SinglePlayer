@@ -873,6 +873,52 @@ final class AiGroup
 
 	// ---------------------------------------------------------------- slow tick: ask, answer, contracts
 
+	// A dedicated party has no term or public recruitment. Ordinary town trips and class
+	// quests still require solo mode. Give the trip planner a turn before rejoining.
+	private volatile long _awayUntil;
+	private long _nextSupplies;
+	private long _nextMarket;
+
+	boolean artisanAway(long now)
+	{
+		return (now < _awayUntil) || _bot.getGoals().isOnTrip();
+	}
+
+	private void artisanTick(Player p, long now)
+	{
+		if (p.isDead() || p.isInCombat() || p.isTeleporting() || _bot.getGoals().isOnTrip())
+		{
+			return;
+		}
+		if (_bot.getQuest().professionFocus() || (AiQuest.professionLate(p) && _bot.getQuest().prefersQuest()))
+		{
+			_awayUntil = now + 2 * SLOW_GAP_MS;
+			if (_managed)
+			{
+				leave("квест на профессию", false);
+			}
+			return;
+		}
+		if (!_managed || !p.isInParty() || (now < _nextSupplies))
+		{
+			return;
+		}
+		_nextSupplies = now + 60_000L;
+		final String need = urgentAffairs(p);
+		if (_nextMarket == 0)
+		{
+			_nextMarket = now + Rnd.get(900_000, 1_500_000);
+		}
+		if ((need != null) || ((now >= _nextMarket) && !AiSupplyShare.partyInDanger(_bot, p)))
+		{
+			_awayUntil = now + 2 * SLOW_GAP_MS;
+			_nextSupplies = now + 300_000L;
+			_nextMarket = now + Rnd.get(900_000, 1_500_000);
+			_supplyRun = true;
+			leave(need == null ? "по делам в город" : need, true);
+		}
+	}
+
 	/** Every {@value #SLOW_GAP_MS} ms: a managed member weighs its contract; a solo bot answers posts or posts itself. */
 	void slowTick(Player p)
 	{
@@ -882,6 +928,11 @@ final class AiGroup
 			return;
 		}
 		_nextSlow = now + SLOW_GAP_MS;
+		if (AiArtisans.worker(_bot))
+		{
+			artisanTick(p, now);
+			return;
+		}
 		cleanBoard(now);
 		if (_managed)
 		{

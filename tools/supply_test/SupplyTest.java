@@ -89,8 +89,8 @@ public class SupplyTest
 			check(!fighter.mage() && mage.mage() && necro.mage(), "profiles");
 
 			System.out.println("P1 prices: the reference price, nothing free, no bot discount");
-			check(AiBrain.gmBotPrice(1463) == 10, "Soulshot D in the GM shop: 10 (was free)");
-			check(AiBrain.gmBotPrice(3949) == 90, "Blessed Spiritshot C: 90");
+			check((AiBrain.gmBotPrice(1463) == -1) && (AiSupply.price(1463) == 10), "Soulshot D has a reference price only");
+			check((AiBrain.gmBotPrice(3949) == -1) && (AiSupply.price(3949) == 90), "Blessed Spiritshot C has a reference price only");
 			check(AiBrain.gmBotPrice(1345) == 10, "Shining Arrow: 10");
 			check(AiBrain.gmBotPrice(AiBrain.GHP) == 900, "Greater Healing Potion: 900 (was free for bots, 2 000 for players)");
 			check(AiBrain.gmBotPrice(AiBrain.CP_POTION) == 500, "Greater CP Potion: 500");

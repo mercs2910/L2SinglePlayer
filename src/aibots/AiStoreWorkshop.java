@@ -60,7 +60,7 @@ final class AiStoreWorkshop
 		}
 		final ItemTemplate t = item.getTemplate();
 		final AiData.Gear gear = AiData.getGear(item.getId());
-		if ((gear == null) || !gear.gmShop() || gear.sealed() || (gear.grade() < 1) || (gear.grade() > 2)
+		if (!AiGmShop.catalogued(gear) || gear.sealed() || (gear.grade() < 1) || (gear.grade() > 2)
 			|| (gear.temp() != 0) || (gear.coupon() != 0) || (AiOutfit.epicRank(item.getId()) >= 0)
 			|| (AiData.bestowOf(item.getId()) != null) || AiBag.expensive(item.getId()) || (item.getEnchantLevel() != 0)
 			|| item.isAugmented() || item.isEquipped() || item.isQuestItem() || item.isHeroItem() || item.isShadowItem()
@@ -83,8 +83,15 @@ final class AiStoreWorkshop
 	{
 		boolean knows(RecipeList recipe)
 		{
-			// Crew smiths use their trade skill, as in AiCrewSmith. A human must own the recipe in the active book.
-			return (recipe == null) || (((recipe.isDwarvenRecipe() ? dwarf : common) >= recipe.getLevel()) && (bot || player.hasRecipeList(recipe.getId())));
+			if (recipe == null)
+			{
+				return true;
+			}
+			if (AiShotTrade.craftOnly(recipe.getItemId()))
+			{
+				return AiShotMarket.known(player, recipe);
+			}
+			return ((recipe.isDwarvenRecipe() ? dwarf : common) >= recipe.getLevel()) && (bot || player.hasRecipeList(recipe.getId()));
 		}
 	}
 

@@ -302,10 +302,10 @@ public class MammonTest
 		check(AiSignsMammon.fitTimes(30_000, 10, 100_000) == 3, "100 000 AA: 3 gemstones A of 10");
 		check(AiSignsMammon.fitTimes(30_000, 10, 1_000_000) == 10, "1 000 000 AA: all 10");
 		check(AiSignsMammon.fitTimes(0, 2, 5) == 2 && AiSignsMammon.fitTimes(15_000, 3, -5) == 0, "a free line by the wanted count; a negative rest buys nothing");
-		// The shots: with the GM shop open the shots are bought - no crystal wanted.
+		// The shots: graded shots require crystals even with the GM shop open.
 		shop(true);
 		final AiBrain.Profile archer = new AiBrain.Profile(List.of("BOW"), "LIGHT", false, false, "ARCHER");
-		check(AiSignsMammon.shotCrystal(archer, 4)[0] == -1, "the GM shop open: the A shots are bought, no crystal of the kit");
+		check(AiSignsMammon.shotCrystal(archer, 4)[0] == CRYSTAL_A, "the GM shop open: A shots require crystal A");
 		shop(false);
 		final int[] kit = AiSignsMammon.shotCrystal(archer, 4);
 		final AiData.Recipe r = AiBrain.shotRecipe(AiBrain.shotFor(archer, 4));

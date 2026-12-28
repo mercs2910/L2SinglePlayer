@@ -1,7 +1,6 @@
 /*
  * L2_Bot_Build - AI bots for L2J Mobius CT_0 Interlude.
- * S (owner quiz 14.12: the GM shop is closed for everybody - "spoil, get the recipe and the parts, craft"; the ready shots are not sold in
- * the Luxury Shop, only crafted): the weapon's shots D - S nobody sells while the GM shop is closed are crafted at the Supply Crafter of
+ * Graded shots left after the Market are crafted at the Supply Crafter of
  * Giran. The line of the shots in the shopping list of a trip becomes a kit - the ore of the recipe (merchants), its crystals (the bot's own
  * junk crystallized first, then a Market lot, then the Luxury Shop through the counter, AiTraders) and the crafter's fee
  * (AiSocial.botCraftFee). How many shots - the line of the consumables (AiSupply.plan), only read here.
@@ -20,7 +19,7 @@ import java.util.logging.Logger;
 
 /**
  * The kit of the weapon's shots: pure functions over a recipe of the Supply Crafter (kb\crafting.json) and the prices of the counter and the
- * merchants; the gates read the switch of the GM shop (AiGmShop.open) - while it is open nothing here changes the bots' way.
+ * merchants. The GM switch still selects where ingredients can be bought.
  */
 final class AiShotKit
 {
@@ -223,12 +222,12 @@ final class AiShotKit
 		return Math.min(kit.crafts(), CRAFTS_PER_TICK);
 	}
 
-	// ---------------------------------------------------------------- the gates (the GM shop open - no kit)
+	// ---------------------------------------------------------------- the gates
 
-	/** @return a kit replaces the shots: the GM shop closed, a recipe of grade D or higher, nobody sells the shots (no merchant, not the counter) */
-	static boolean gate(boolean gmShopOpen, int grade, boolean soldSomewhere)
+	/** @return a kit replaces the shots: a recipe of grade D or higher, nobody sells the shots (no merchant, not the counter) */
+	static boolean gate(int grade, boolean soldSomewhere)
 	{
-		return !gmShopOpen && (grade >= 1) && !soldSomewhere;
+		return (grade >= 1) && !soldSomewhere;
 	}
 
 	/**
@@ -285,16 +284,16 @@ final class AiShotKit
 	}
 
 	/**
-	 * AiTrip SHOP: the line of these shots becomes a kit - the GM shop closed, the trip goes to Giran (CRYSTALLIZE), the list wants the
+	 * AiTrip SHOP: the line of these shots becomes a kit - the trip goes to Giran (CRYSTALLIZE), the list wants the
 	 * shots, nobody here sells them ({@code soldHere}), no merchant and not the counter anywhere.
 	 */
 	static boolean applies(AiData.Recipe r, Map<Integer, Integer> toBuy, boolean giran, IntPredicate soldHere)
 	{
-		return (r != null) && giran && (toBuy.getOrDefault(r.product(), 0) > 0) && !soldHere.test(r.product()) && gate(AiGmShop.open(), r.grade(), merchantSells(r.product()) || (AiTraders.counterPrice(r.product()) > 0));
+		return (r != null) && giran && (toBuy.getOrDefault(r.product(), 0) > 0) && !soldHere.test(r.product()) && gate(r.grade(), merchantSells(r.product()) || (AiTraders.counterPrice(r.product()) > 0));
 	}
 
 	/**
-	 * AiBrain.planTrip: the recipe of the weapon's shots when their line in {@code buy} becomes a kit (the GM shop closed, nobody sells them,
+	 * AiBrain.planTrip: the recipe of the weapon's shots when their line in {@code buy} becomes a kit (nobody sells them,
 	 * not paused as not sold lately - AiSupply.Rates#unsold); {@code null} - the line stays as it is.
 	 */
 	static AiData.Recipe planned(AiBrain.Snapshot s, AiSupply.Rates rates, Map<Integer, Integer> buy)
@@ -309,7 +308,7 @@ final class AiShotKit
 		{
 			return null;
 		}
-		return gate(AiGmShop.open(), r.grade(), merchantSells(shot) || (AiTraders.counterPrice(shot) > 0)) ? r : null;
+		return gate(r.grade(), merchantSells(shot) || (AiTraders.counterPrice(shot) > 0)) ? r : null;
 	}
 
 	/** ADR-0076: AiBrain.planTrip - the crystals of the bag (id -> count) the kit of the planned shots takes: they pay for no piece of the Luxury Shop. */
@@ -366,7 +365,7 @@ final class AiShotKit
 		}
 		final int shot = AiBrain.shotFor(s.profile(), s.weaponGrade());
 		final AiData.Recipe r = AiBrain.shotGrade(shot) >= 1 ? AiBrain.shotRecipe(shot) : null;
-		if ((r == null) || rates.unsold().contains(shot) || !gate(AiGmShop.open(), r.grade(), merchantSells(shot) || (AiTraders.counterPrice(shot) > 0)))
+		if ((r == null) || rates.unsold().contains(shot) || !gate(r.grade(), merchantSells(shot) || (AiTraders.counterPrice(shot) > 0)))
 		{
 			return rates;
 		}
@@ -388,7 +387,7 @@ final class AiShotKit
 	{
 		final int ref = AiSupply.price(itemId);
 		final AiData.Recipe r = AiBrain.shotGrade(itemId) >= 1 ? AiBrain.shotRecipe(itemId) : null;
-		if ((r == null) || !gate(AiGmShop.open(), r.grade(), merchantSells(itemId) || (AiTraders.counterPrice(itemId) > 0)))
+		if ((r == null) || !gate(r.grade(), merchantSells(itemId) || (AiTraders.counterPrice(itemId) > 0)))
 		{
 			return ref;
 		}

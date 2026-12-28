@@ -1,0 +1,420 @@
+package org.l2jmobius.gameserver.aibots;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.l2jmobius.gameserver.data.sql.CharInfoTable;
+import org.l2jmobius.gameserver.entity.Location;
+import org.l2jmobius.gameserver.entity.World;
+import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
+import org.l2jmobius.gameserver.entity.zone.ZoneId;
+
+/** One independent hunting party per captain. Character IDs live on the captain across pack changes.
+ * The workers are ordinary hunting bots, with no companion service, level matching or gear gifts. */
+final class AiArtisans
+{
+	private static final Logger LOG = Logger.getLogger(AiArtisans.class.getName());
+	private static final String MODE = "ArtisanMode";
+	private static final int REST = 0, AUTO = 1, FULL = 2;
+	private static final Map<Integer, Long> NEXT = new ConcurrentHashMap<>();
+	private static final Map<String, Integer> OWNERS = new ConcurrentHashMap<>();
+
+	private enum Role
+	{
+		SPOILER(53, 55, false, "Спойлер"),
+		SMITH(53, 57, false, "Коваль"),
+		PROPHET(10, 17, true, "Пророчиця"),
+		ELDER(38, 43, true, "Старійшина Шилен");
+
+		final int base, calling;
+		final boolean female;
+		final String title, key;
+
+		Role(int base, int calling, boolean female, String title)
+		{
+			this.base = base;
+			this.calling = calling;
+			this.female = female;
+			this.title = title;
+			key = "Artisan" + calling;
+		}
+
+		int id(Player captain)
+		{
+			return captain.getVariables().getInt(key, 0);
+		}
+
+		AiBot online(Player captain)
+		{
+			final int id = id(captain);
+			if (id <= 0)
+			{
+				return null;
+			}
+			final Player p = World.getPlayer(id);
+			final AiBot bot = p == null ? null : AiBotManager.getInstance().getBot(p.getName());
+			return (ownerId(bot) == captain.getObjectId()) && (bot.getPlayer() == p) && p.isOnline() ? bot : null;
+		}
+	}
+
+	private AiArtisans()
+	{
+	}
+
+	static int ownerId(AiBot bot)
+	{
+		return bot == null ? 0 : OWNERS.getOrDefault(bot.getName().toLowerCase(Locale.ROOT), 0);
+	}
+
+	static boolean worker(AiBot bot)
+	{
+		return ownerId(bot) != 0;
+	}
+
+	static Player owner(AiBot bot)
+	{
+		final int id = ownerId(bot);
+		final Player p = id > 0 ? World.getPlayer(id) : null;
+		return (p != null) && p.isOnline() && (mode(p) != REST) ? p : null;
+	}
+
+	static void clear()
+	{
+		NEXT.clear();
+		OWNERS.clear();
+	}
+
+	private static int mode(Player p)
+	{
+		return p.getVariables().getInt(MODE, AUTO);
+	}
+
+	static String change(Player p, int mode)
+	{
+		if ((mode < REST) || (mode > FULL))
+		{
+			throw new IllegalArgumentException("Artisan mode");
+		}
+		if (mode != mode(p))
+		{
+			p.getVariables().set(MODE, mode);
+			p.getVariables().saveNow();
+		}
+		NEXT.remove(p.getObjectId()); // The server tick handles spawning after the store lock is released.
+		return switch (mode)
+		{
+			case REST -> "Гноми · відпочинок";
+			case FULL -> "Гноми · повна група";
+			default -> "Гноми · автоматичний склад";
+		};
+	}
+
+	private static void covered(EnumSet<Role> roles, Player p)
+	{
+		if (p.getPlayerClass().equalsOrChildOf(PlayerClass.ARTISAN))
+		{
+			roles.remove(Role.SMITH);
+		}
+		if (p.getPlayerClass().equalsOrChildOf(PlayerClass.SCAVENGER))
+		{
+			roles.remove(Role.SPOILER);
+		}
+	}
+
+	private static EnumSet<Role> wanted(Player captain)
+	{
+		final int mode = mode(captain);
+		if (mode == FULL)
+		{
+			return EnumSet.allOf(Role.class);
+		}
+		if (mode != AUTO)
+		{
+			return EnumSet.noneOf(Role.class);
+		}
+		final var people = AiCrewLife.book(captain.getName()).people;
+		final var crew = AiCrew.crew(captain);
+		if (people.isEmpty() && crew.isEmpty())
+		{
+			return EnumSet.noneOf(Role.class);
+		}
+		final var roles = EnumSet.allOf(Role.class);
+		covered(roles, captain);
+		for (AiBot bot : crew)
+		{
+			final Player p = bot.getPlayer();
+			if (p != null)
+			{
+				covered(roles, p);
+			}
+		}
+		// A dwarf on a profession quest still occupies a slot in the main party.
+		for (String name : people)
+		{
+			final int calling = AiCrewPack.calling(name);
+			roles.removeIf(r -> (r.base == 53) && (r.calling == calling));
+		}
+		return (roles.size() > 2) ? roles : EnumSet.noneOf(Role.class);
+	}
+
+	static List<AiBot> members(Player captain)
+	{
+		final List<AiBot> bots = new ArrayList<>();
+		if (mode(captain) != REST)
+		{
+			for (Role role : Role.values())
+			{
+				final AiBot bot = role.online(captain);
+				if (bot != null)
+				{
+					bots.add(bot);
+				}
+			}
+		}
+		return bots;
+	}
+
+	private static String fresh(Role role)
+	{
+		for (int i = 0; i < 100; i++)
+		{
+			final String name = AiNames.make(AiNames.raceOf(role.base), role.female, 1);
+			if ((name != null) && (AiBotManager.getInstance().getBot(name) == null)
+				&& (CharInfoTable.getInstance().getIdByName(name) <= 0))
+			{
+				return name;
+			}
+		}
+		throw new IllegalStateException("No free artisan name");
+	}
+
+	private static AiBot enter(Player captain, Role role)
+	{
+		final int id = role.id(captain);
+		final String name = (id > 0) ? CharInfoTable.getInstance().getNameById(id) : fresh(role);
+		if ((name == null) || ((id > 0) && (CharInfoTable.getInstance().getIdByName(name) != id)))
+		{
+			return null; // Do not replace a saved body if a database read failed.
+		}
+		final String key = name.toLowerCase(Locale.ROOT);
+		final Integer present = OWNERS.putIfAbsent(key, captain.getObjectId());
+		if ((present != null) && (present != captain.getObjectId()))
+		{
+			return null;
+		}
+		final Location home = new Location(AiCompanion.HOME_X, AiCompanion.HOME_Y, AiCompanion.HOME_Z);
+		final AiBot bot = AiCompanionBody.ensure(name, role.female, role.base, role.calling, home);
+		if ((bot == null) || !bot.isSpawned())
+		{
+			OWNERS.remove(key, captain.getObjectId());
+			return null;
+		}
+		final Player p = bot.getPlayer();
+		if (id <= 0)
+		{
+			captain.getVariables().set(role.key, p.getObjectId());
+			captain.getVariables().saveNow();
+		}
+		return bot;
+	}
+
+	private static void rest(AiBot bot)
+	{
+		final String name = bot.getName();
+		bot.leaveParty();
+		AiBotManager.getInstance().despawnBot(name);
+		OWNERS.remove(name.toLowerCase(Locale.ROOT));
+	}
+
+	static synchronized void departures()
+	{
+		if (NEXT.isEmpty() && OWNERS.isEmpty())
+		{
+			return;
+		}
+		NEXT.keySet().removeIf(id -> !online(id));
+		for (var entry : OWNERS.entrySet())
+		{
+			if (!online(entry.getValue()))
+			{
+				final AiBot bot = AiBotManager.getInstance().getBot(entry.getKey());
+				if (bot != null)
+				{
+					rest(bot);
+				}
+				OWNERS.remove(entry.getKey(), entry.getValue());
+			}
+		}
+	}
+
+	private static boolean online(int id)
+	{
+		final Player p = World.getPlayer(id);
+		return (p != null) && p.isOnline();
+	}
+
+	static void tick(Player captain, long now)
+	{
+		final int id = captain.getObjectId();
+		if (captain.isSpawned() && (now >= NEXT.getOrDefault(id, 0L)))
+		{
+			NEXT.put(id, now + 12_000L);
+			try
+			{
+				sync(captain);
+			}
+			catch (RuntimeException ex)
+			{
+				LOG.log(Level.WARNING, "Artisan group for " + id, ex);
+			}
+		}
+	}
+
+	static synchronized void sync(Player captain)
+	{
+		if (!captain.isOnline() || (World.getPlayer(captain.getObjectId()) != captain) || AiBotManager.getInstance().isBot(captain))
+		{
+			return;
+		}
+		final var wanted = wanted(captain);
+		final long now = System.currentTimeMillis();
+		final List<AiBot> party = new ArrayList<>();
+		for (Role role : Role.values())
+		{
+			AiBot bot = role.online(captain);
+			if (!wanted.contains(role))
+			{
+				if (bot != null)
+				{
+					rest(bot);
+				}
+				continue;
+			}
+			if (bot == null)
+			{
+				bot = enter(captain, role);
+			}
+			if (bot != null)
+			{
+				party.add(bot);
+			}
+		}
+		// A returning level-one reserve cannot gain experience alongside a high-level party.
+		// Let the ordinary solo hunt catch up first. Class errands and shopping have priority.
+		final int top = party.stream().mapToInt(b -> b.getPlayer().getLevel()).max().orElse(0);
+		party.removeIf(b ->
+		{
+			if ((top - b.getPlayer().getLevel() > AiGroup.BAND_MYSTIC) || b.getGroup().artisanAway(now))
+			{
+				if (b.getPlayer().isInParty())
+				{
+					b.getGroup().leave("вернусь позже", false);
+				}
+				return true;
+			}
+			return false;
+		});
+		if (party.size() < 2)
+		{
+			return;
+		}
+		final Player lead = party.getFirst().getPlayer();
+		if (lead.isInParty() && (!lead.getParty().isLeader(lead) || lead.getParty().getMembers().stream()
+			.anyMatch(p -> party.stream().noneMatch(b -> b.getPlayer() == p))))
+		{
+			party.forEach(AiBot::leaveParty);
+		}
+		for (AiBot bot : party)
+		{
+			final Player p = bot.getPlayer();
+			if ((p != lead) && !p.isDead() && !lead.isDead() && !p.isTeleporting() && !lead.isTeleporting())
+			{
+				if (p.isInParty() && (p.getParty() != lead.getParty()))
+				{
+					bot.leaveParty();
+				}
+				if (!p.isInParty())
+				{
+					AiSocial.acceptPartyInvite(p, lead);
+				}
+			}
+		}
+		// Keep recipe hunting private to this party, even with warehouse contributions disabled.
+		final Map<Integer, Integer> recipes = new HashMap<>();
+		final AiBot smith = Role.SMITH.online(captain);
+		if (smith != null)
+		{
+			for (var formula : AiShotMarket.formulas().values())
+			{
+				final var recipe = formula.recipe();
+				final int scroll = recipe.getRecipeId();
+				if (!smith.getPlayer().hasRecipeList(recipe.getId())
+					&& party.stream().noneMatch(b -> b.getPlayer().getInventory().getInventoryItemCount(scroll, -1) > 0))
+				{
+					recipes.put(scroll, 0);
+				}
+			}
+		}
+		AiStoreHunt.update(lead, recipes);
+		for (AiBot bot : party)
+		{
+			final Player p = bot.getPlayer();
+			if (p.isInParty() && (p.getParty() == lead.getParty()))
+			{
+				bot.getGroup().startContract(p, now);
+				if (p.hasDwarvenCraft() && p.getPlayerClass().equalsOrChildOf(PlayerClass.ARTISAN))
+				{
+					AiCrewSmith.collect(bot, party);
+					AiShotMarket.tick(bot, p);
+				}
+			}
+		}
+	}
+
+	private static String activity(AiBot bot, Player p, int lots)
+	{
+		if (p.isDead()) return "Відродження";
+		if (p.isCrafting()) return "Крафт";
+		if (p.isInCombat()) return "У бою";
+		if (lots > 0) return "Торгує";
+		if (bot.getGoals().isOnTrip()) return "За припасами";
+		if (!p.isInParty() && bot.getQuest().profByQuestNow()) return "Квест на професію";
+		if (!p.isInParty()) return "Наздоганяє групу";
+		return p.isInsideZone(ZoneId.PEACE) ? "У місті" : "На полюванні";
+	}
+
+	static Map<String, Object> describe(Player p)
+	{
+		final List<Object> rows = new ArrayList<>();
+		final var wanted = wanted(p);
+		int count = 0;
+		for (Role role : Role.values())
+		{
+			final AiBot bot = role.online(p);
+			final Player player = bot == null ? null : bot.getPlayer();
+			final boolean active = player != null;
+			final int lots = active ? AiShotMarket.lots(player) : 0;
+			final long shots = active ? player.getInventory().getItems().stream()
+				.filter(i -> AiShotMarket.graded(i.getId())).mapToLong(i -> i.getCount()).sum() : 0;
+			final String name = active ? player.getName() : CharInfoTable.getInstance().getNameById(role.id(p));
+			final String state = active ? activity(bot, player, lots) : wanted.contains(role) ? "Збирається"
+				: ((mode(p) == AUTO) && (role.base == 53) && !wanted.isEmpty()) ? (role == Role.SMITH ? "У загоні вже є коваль" : "У загоні вже є спойлер") : "Відпочинок";
+			rows.add(Map.of("name", name == null ? "" : name, "role", role.title, "calling", role.calling, "level", active ? player.getLevel() : 0,
+				"active", active, "state", state, "adena", active ? player.getAdena() : 0, "shots", shots, "lots", lots));
+			if (active) count++;
+		}
+		final String note = (count != wanted.size()) ? "Склад оновлюється. Онови за кілька секунд."
+			: mode(p) == REST ? "Рівні, речі й рецепти зберігаються."
+			: wanted.isEmpty() ? "Група чекає, доки загону знадобиться коваль або спойлер."
+			: "Окрема група · " + count + " учасники · власні ресурси й адена";
+		return Map.of("mode", mode(p), "note", note, "rows", rows);
+	}
+}

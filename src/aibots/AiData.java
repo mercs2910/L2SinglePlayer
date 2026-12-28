@@ -412,7 +412,7 @@ public final class AiData
 					sellers.add(((Double) s).intValue());
 				}
 				final int id = Integer.parseInt(String.valueOf(e.getKey()));
-				supplies.put(id, new Supply(id, getString(e.getValue(), "name", "?"), getInt(e.getValue(), "price"), sellers));
+				supplies.put(id, new Supply(id, getString(e.getValue(), "name", "?"), getInt(e.getValue(), "price"), AiShotTrade.craftOnly(id) ? List.of() : sellers));
 			}
 			_supplies = Collections.unmodifiableMap(supplies);
 		}

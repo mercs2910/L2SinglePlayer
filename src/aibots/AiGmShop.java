@@ -40,7 +40,13 @@ public final class AiGmShop
 	/** @return does the GM shop sell this gear now (the KB flag of gear.json and the shop open) */
 	static boolean sellsGear(AiData.Gear g)
 	{
-		return (g != null) && g.gmShop() && open();
+		return catalogued(g) && open();
+	}
+
+	/** Whether the gear is ordinary catalogue stock. Salvage eligibility is independent of opening hours. */
+	static boolean catalogued(AiData.Gear g)
+	{
+		return (g != null) && g.gmShop();
 	}
 
 	/** @return the sellers of a supply (kb\supplies.json) a bot can buy from now: the GM shop left out while it is closed */

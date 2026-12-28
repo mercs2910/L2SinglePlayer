@@ -5,8 +5,11 @@ import java.util.*;
 import java.util.regex.*;
 import java.util.concurrent.*;
 import org.l2jmobius.commons.database.DatabaseFactory;
+import org.l2jmobius.gameserver.data.xml.NpcData;
 import org.l2jmobius.gameserver.data.xml.RecipeData;
+import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.clan.Clan;
 import org.l2jmobius.gameserver.entity.zone.ZoneId;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
@@ -959,6 +962,218 @@ final class StoreChecks {
         pass("automatic gathering deposited only a needed spare D scroll, respecting policy, the bot's own equipment and the captain's grants");
     }
 
+    private static Map<String,Object> artisans(Map<String,Object> desk){
+        check(desk.get("artisans") instanceof Map<?,?>,"missing artisan controls "+desk.keySet());
+        return (Map<String,Object>)desk.get("artisans");
+    }
+    private static Map<Integer,AiBot> artisanParty(int mode,Set<Integer> jobs,String capture){
+        AiArtisans.sync(captain);
+        var panel=artisans(view(captain));
+        if(capture!=null)sample(captain,capture);
+        check(field(panel,"mode")==mode,"artisan mode "+panel);
+        var active=new HashSet<String>();
+        for(var row:rows(panel,"rows")){
+            if(!Boolean.TRUE.equals(row.get("active")))continue;
+            String name=(String)row.get("name");
+            check(active.add(name) && !row.get("role").toString().isBlank(),"unique artisan "+row);
+            var bot=AiBotManager.getInstance().getBot(name);
+            check(bot!=null && bot.isSpawned(),"named artisan is in the world "+name);
+            check(field(row,"calling")==bot.getCareer().targetClass(),"career icon matches active profession path "+name);
+            var p=bot.getPlayer();
+            check(p==World.getPlayer(id(p)) && p.isSpawned() && p.getLevel()==field(row,"level"),"live artisan "+row);
+            check(!AiCompanion.serving(bot) && !AiCrew.crew(captain).contains(bot),"outside captain's combat roster "+name);
+        }
+        var group=new HashMap<Integer,AiBot>();
+        var access=new AiStoreAccess(captain,id(captain));
+        for(var bot:AiArtisans.members(captain)){
+            int job=bot.getCareer().targetClass();
+            var p=bot.getPlayer();
+            check(active.remove(bot.getName()) && group.put(job,bot)==null && AiArtisans.owner(bot)==captain,"duplicate, hidden or unowned artisan "+bot.getName());
+            check(p.getPlayerClass().getId()==AiCareer.baseOf(job),"starting class for "+job);
+            if(job==17 || job==43)check(p.getAppearance().isFemale(),"female support "+job);
+            check(!access.targets(-1).contains(p) && !access.pack.containsKey(id(p)),"artisans excluded from whole pack grants");
+            if(job==57)check(access.workers().contains(p) && access.belongs(id(p)),"auxiliary smith in owner's workshop");
+        }
+        check(active.isEmpty() && group.keySet().equals(jobs),"expected active careers "+jobs+" got "+group.keySet()+" panel "+panel);
+        if(!group.isEmpty()){
+            var party=group.values().iterator().next().getPlayer().getParty();
+            check(party!=null && party.getMemberCount()==jobs.size(),"independent party size "+jobs.size());
+            for(var bot:group.values())check(bot.getPlayer().getParty()==party && bot.getGroup().isManaged(),"managed party "+bot.getName());
+        }
+        return group;
+    }
+    private static final Set<Integer> ALL_TRADES=Set.of(55,57,17,43);
+    private static void startArtisans() throws Exception {
+        var crew=AiCrew.crew(captain);
+        check(field(artisans(view(captain)),"mode")==1,"default artisan policy");
+        check(!view(member).containsKey("artisans"),"clan member cannot see the captain's controls");
+        act(member,"artisans 0");
+        act(captain,"artisans 3");
+        check(field(AiArtisans.describe(captain),"mode")==1,"member and invalid mode denied");
+        act(captain,"artisans 2");
+        var group=artisanParty(2,ALL_TRADES,"artisans");
+        var startup=java.nio.file.Files.readAllLines(java.nio.file.Path.of("data/aibots/active.txt"));
+        for(var entry:group.entrySet()){
+            var p=entry.getValue().getPlayer();
+            check(!startup.contains(p.getName()),"worker cannot respawn before its captain "+p.getName());
+            check(p.getLevel()==1,"artisan starts at level one independently of captain "+p.getName());
+            save("artisan."+entry.getKey(),id(p));
+            props.setProperty("artisan.name."+entry.getKey(),p.getName());
+        }
+        check(!captain.isInParty() && AiCrew.crew(captain).equals(crew),"original crew unchanged");
+        // Award one shared victory through the server's ordinary XP split.
+        var party=group.get(55).getPlayer().getParty();
+        long before=captain.getExp();
+        party.distributeXpAndSp(1000,50,party.getMembers(),1,10,new Monster(NpcData.getInstance().getTemplate(20001)));
+        for(var entry:group.entrySet()){
+            var p=entry.getValue().getPlayer();
+            check(p.getLevel()>1 && p.getLevel()<captain.getLevel(),"party XP "+p.getName());
+            save("artisan.level."+entry.getKey(),p.getLevel());
+        }
+        check(captain.getExp()==before,"artisan XP isolated from the captain");
+        act(captain,"artisans 0");
+        check(AiArtisans.members(captain).isEmpty() && group.values().stream().allMatch(b->AiArtisans.owner(b)==null),
+            "owner pause revokes workshop and automatic deposit access before the next AI tick");
+        artisanParty(0,Set.of(),"artisans-pause");
+        var access=new AiStoreAccess(captain,id(captain));
+        for(int job:ALL_TRADES)check(!access.belongs(saved("artisan."+job)),"paused artisan removed from workshop");
+        pass("four independent level-one bots, two female supports, real party XP split, owner-only mode, pause and workshop access");
+    }
+    private static void resumeArtisans() throws Exception {
+        var crew=AiCrew.crew(captain);
+        artisanParty(0,Set.of(),null);
+        act(captain,"artisans 1");
+        var noSmith=artisanParty(1,Set.of(55,17,43),"artisans-auto");
+        var runner=noSmith.get(17);
+        AiSocial.leaveParty(runner.getPlayer());
+        artisanParty(1,Set.of(55,17,43),null);
+        var away=AiGroup.class.getDeclaredField("_awayUntil");
+        away.setAccessible(true);
+        away.setLong(runner.getGroup(),System.currentTimeMillis()+60000);
+        AiArtisans.sync(captain);
+        check(!runner.getPlayer().isInParty() && noSmith.get(55).getPlayer().isInParty(),"an artisan on a supply trip is free to travel alone");
+        away.setLong(runner.getGroup(),0L);
+        artisanParty(1,Set.of(55,17,43),null);
+        pass("artisan can run a solo errand and rejoin the same independent party");
+        var miner=recruit("VaultMiner",55);
+        artisanParty(1,Set.of(),null);
+        AiCompanionState.release(smith.getName());
+        artisanParty(1,Set.of(57,17,43),null);
+        AiCompanionState.release(miner.getName());
+        var all=artisanParty(1,ALL_TRADES,null);
+        for(var entry:all.entrySet()){
+            int job=entry.getKey();
+            var p=entry.getValue().getPlayer();
+            check(id(p)==saved("artisan."+job) && p.getName().equals(props.getProperty("artisan.name."+job))
+                && p.getLevel()==saved("artisan.level."+job),"same artisan and progress after restart "+job);
+        }
+        AiCompanionState.release(archer.getName());
+        artisanParty(1,Set.of(),null);
+        var first=captain;
+        captain=member;
+        AiCompanionState.take(archer.getName(),captain.getName(),any->true);
+        var second=artisanParty(1,ALL_TRADES,null);
+        var names=new HashSet<String>();
+        for(int job:ALL_TRADES)names.add(props.getProperty("artisan.name."+job));
+        for(var bot:second.values())check(!names.contains(bot.getName()),"unique artisans per captain "+bot.getName());
+        var digger=second.get(55);
+        var p=digger.getPlayer();
+        p.setInsideZone(ZoneId.PEACE,true);
+        give(p,IRON,7);
+        give(p,1804,1);
+        AiStoreAuto.pack(captain,digger,p);
+        check(qty(p,IRON)==0 && stock(IRON)==7 && qty(p,1804)==1,"surplus to the right store, shot scroll retained");
+        // Advance only the second fixture to exercise AI spell selection after the class change.
+        for(var entry:second.entrySet()){
+            var worker=entry.getValue().getPlayer();
+            worker.getStat().setLevel((byte)42);
+            worker.setPlayerClass(entry.getKey());
+            worker.setBaseClass(entry.getKey());
+            worker.giveAvailableSkills(false,true,true);
+            worker.fullRestore();
+        }
+        for(int job:new int[]{17,43}){
+            var support=second.get(job);
+            var actor=support.getPlayer();
+            check(support.getGroup().supportOnly() && support.getGroup().buffsParty(),"supports at second profession "+job);
+            var cast=AiBuffs.nextPartyBuff(actor,false);
+            check(cast!=null,"support picks party buff "+job);
+            check(actor.getParty().getMembers().contains(cast.target()),"target in artisan party");
+            cast.skill().applyEffects(actor,cast.target());
+            check(cast.target().isAffectedBySkill(cast.skill().getId()) && !captain.isAffectedBySkill(cast.skill().getId()),"support effect in own party "+job);
+        }
+        pass("both support classes choose a party buff and the effect applies within their own party at level 42");
+        captain.setOnlineStatus(false,false);
+        AiArtisans.departures();
+        check(AiArtisans.members(captain).isEmpty() && second.values().stream().noneMatch(AiBot::isSpawned),"workers leave on owner logout");
+        captain.setOnlineStatus(true,false);
+        act(captain,"artisans 0");
+        artisanParty(0,Set.of(),null);
+        AiCompanionState.release(archer.getName());
+        captain=first;
+        for(var bot:crew)AiCompanionState.take(bot.getName(),captain.getName(),any->true);
+        act(captain,"artisans 0");
+        artisanParty(0,Set.of(),null);
+        check(AiCrew.crew(captain).equals(crew),"original combat roster restored");
+        pass("cold restart retained names, IDs and progression. Auto adjusts to either, both or no dwarves, repairs a broken party and closes with the pack. Separate captain has separate workers");
+    }
+
+    private static void shotShops(){
+        var clan=member.getClan();
+        check(AiClanCore.payIn(member,clan,20)==20,"fund the clan contribution for shop tests");
+        long bag=member.getAdena(), bank=AiClanCore.treasury(clan);
+        for(int base:new int[]{1462,2509,3947})for(int grade=1;grade<=5;grade++){
+            int type=base+grade, before=qty(member,type);
+            check(!AiSocial.buyFromNpc(member,type,2,3,null)
+                && !AiSocial.buyFromNpc(member,type,2,0,null)
+                && !AiSocial.buyFromNpc(member,type,2,3,null,clan,4),"graded shot sold by NPC "+type);
+            check(qty(member,type)==before && member.getAdena()==bag && AiClanCore.treasury(clan)==bank,"no cost on refusal "+type);
+        }
+        for(int type:new int[]{1835,2509,3947}){
+            int before=qty(member,type);
+            check(AiSocial.buyFromNpc(member,type,2,3,null) && AiSocial.buyFromNpc(member,type,2,3,null,clan,4)
+                && qty(member,type)==before+4,"NG remains available "+type);
+        }
+        check(member.getAdena()==bag-24 && AiClanCore.treasury(clan)==bank-12,"only NG purchases charged");
+        pass("NPC refused all 15 graded shot types, even free or clan-funded. All 3 NG types remain purchasable");
+    }
+    private static void shotTrade() throws Exception {
+        shotShops();
+        captain=player("VaultTrade",5,false);
+        var dealer=player("VaultDealer",57,false);
+        companion(dealer);
+        var bot=AiBotManager.getInstance().getBot(dealer.getName());
+        dealer.setInsideZone(ZoneId.PEACE,true);
+        int shots=1463, crystal=1458, scroll=1804;
+        var recipe=RecipeData.getInstance().getRecipeByItemId(scroll);
+        var box=AiStoreBox.of(id(captain));
+        var access=new AiStoreAccess(captain,id(captain));
+        check(box.put(captain,give(captain,ORE,3).getObjectId(),3)
+            && box.put(captain,give(captain,crystal,1).getObjectId(),1),"workshop ingredients");
+        give(dealer,ORE,3);give(dealer,crystal,1);
+        check(!dealer.hasRecipeList(recipe.getId()) && dealer.getDwarvenCraft()>=recipe.getLevel(),"skilled, missing recipe");
+        check(!AiStoreWorkshop.execute(box,access.workers(),Set.of(),recipe.getId(),1,0,id(dealer),0)
+            && AiCrewSmith.make(captain,dealer,dealer,captain,shots,1,0)==0,"no crew or workshop craft without learned recipe");
+        check(qty(dealer,ORE)==3 && qty(dealer,crystal)==1 && qty(captain,shots)==0 && stock(shots)==0,"no charge before learning");
+        var miner=recruit("VaultDigger",55);
+        give(miner,scroll,2);
+        AiCrewSmith.collect(bot,AiCrew.crew(captain));
+        AiCrewSmith.collect(bot,AiCrew.crew(captain));
+        check(dealer.hasRecipeList(recipe.getId()) && qty(miner,scroll)==1 && qty(dealer,scroll)==0,"one physical scroll transferred and learned once");
+        dealer.setCurrentMp(1);
+        check(AiCrewSmith.make(captain,dealer,dealer,captain,shots,1,0)==0 && qty(dealer,ORE)==3 && qty(dealer,crystal)==1,"insufficient MP preserves ingredients");
+        dealer.fullRestore();
+        var before=dealer.getCurrentMp();
+        check(AiStoreWorkshop.execute(box,access.workers(),Set.of(),recipe.getId(),1,0,id(dealer),0)
+            && stock(shots)==156 && stock(ORE)==0 && stock(crystal)==0,"workshop made exactly one batch");
+        check(AiCrewSmith.make(captain,dealer,dealer,captain,shots,1,0)==156 && qty(captain,shots)==156
+            && qty(dealer,ORE)==0 && qty(dealer,crystal)==0 && dealer.getCurrentMp()==before-80,"crew and workshop charged 40 MP each");
+        give(dealer,57,100000);give(dealer,ORE,3);
+        check(AiCrewSmith.make(captain,dealer,dealer,captain,shots,157,100000)==0 && qty(dealer,ORE)==3
+            && dealer.getAdena()==100000 && qty(captain,shots)==156,"no crystal fabricated even when the smith can pay");
+        pass("real scroll required and consumed for Soulshot D. Both workshop and crew spent 3 ore + 1 crystal apiece for 156 shots");
+    }
+
     static void saveForRestart() throws Exception {
         int pending=ask(member,ORE,5,"Перевірка після перезапуску");save("pending",pending);
         int ring=add(RING,1).getObjectId();
@@ -977,7 +1192,8 @@ final class StoreChecks {
     }
     static void seed() throws Exception {
         System.out.println("PROBE server source "+AiCrewDesk.class.getProtectionDomain().getCodeSource().getLocation());
-        transfers();crafting();automaticPack();saveForRestart();
+        transfers();crafting();automaticPack();startArtisans();saveForRestart();
+        ShotMarketChecks.seed();
     }
     static void restore() throws Exception {
         String replay=props.getProperty("replay");
@@ -1041,6 +1257,7 @@ final class StoreChecks {
         check(qty(member,ORE)==22 && !pending(raced),"two concurrent approvals must commit once");
         stored(ORE,648);
         pass("two simultaneous confirmations delivered exactly one grant");
+        resumeArtisans();
         automaticClan();
         townTick();
         smithPlanning();
@@ -1048,5 +1265,7 @@ final class StoreChecks {
         upgrades();
         armorAndScrolls();
         duals();
+        shotTrade();
+        ShotMarketChecks.restore();
     }
 }

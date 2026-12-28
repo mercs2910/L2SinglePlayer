@@ -527,6 +527,7 @@ final class AiClan
 	private static void foundTick()
 	{
 		final List<AiBot> all = AiBotManager.getInstance().getBots();
+		all.removeIf(AiArtisans::worker);
 		if (all.size() < 8)
 		{
 			return;
@@ -677,6 +678,7 @@ final class AiClan
 	private static void joinTick()
 	{
 		final List<AiBot> all = new ArrayList<>(AiBotManager.getInstance().getBots());
+		all.removeIf(AiArtisans::worker);
 		if (all.isEmpty() || STATES.isEmpty())
 		{
 			return;
@@ -1391,14 +1393,15 @@ final class AiClan
 	static void split(State s, Clan clan, String heir)
 	{
 		final AiBot hb = bot(heir);
-		if (hb == null)
+		if ((hb == null) || AiArtisans.worker(hb))
 		{
 			return;
 		}
 		final List<String> going = new ArrayList<>();
 		for (String m : AiClanCore.members(clan, false)) // ADR-0058 (owner quiz 13.12): an academy pupil stays in his academy.
 		{
-			if (!m.equalsIgnoreCase(heir) && (s.discontent.getOrDefault(m, 0) >= 50) && (bot(m) != null) && !AiCompanion.serving(m)) // Companion (09.12, owner quiz): on service she is not led away in a split.
+			final AiBot member = bot(m);
+			if (!m.equalsIgnoreCase(heir) && (s.discontent.getOrDefault(m, 0) >= 50) && (member != null) && !AiCompanion.serving(m) && !AiArtisans.worker(member)) // Companion (09.12, owner quiz): on service she is not led away in a split.
 			{
 				going.add(m);
 			}

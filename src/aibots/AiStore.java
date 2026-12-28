@@ -253,6 +253,16 @@ final class AiStore
 		{
 			return "Вкажи кількість від 1.";
 		}
+		if (a[0].equals("artisans") && (a.length == 2))
+		{
+			if (!access.owns() || (id < 0) || (id > 2))
+			{
+				return DENIED;
+			}
+			final String message = AiArtisans.change(actor, id);
+			ledger.record(message);
+			return message;
+		}
 		if (a[0].equals("auto") && (a.length == 2))
 		{
 			if (!access.owns() || (id < AiStoreLedger.OFF) || (id > AiStoreLedger.ALL))
@@ -618,6 +628,7 @@ final class AiStore
 		if (access.owns())
 		{
 			out.put("auto", ledger.auto);
+			out.put("artisans", AiArtisans.describe(actor));
 			out.put("plan", plan.show(focus, Integer.MAX_VALUE));
 		}
 		final var inventory = bag == null ? box.getItems() : bag.getInventory().getItems();

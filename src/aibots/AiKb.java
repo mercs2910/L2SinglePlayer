@@ -163,7 +163,7 @@ final class AiKb
 			}
 			final int id = AiData.getInt(o, "id");
 			final String desc = clip(AiData.getString(o, "desc", ""), 140);
-			items.put(id, new Item(id, name, AiData.getString(o, "sub", ""), AiData.getString(o, "grade", "NONE"), AiData.getInt(o, "price"), AiData.getInt(o, "shop_price"), desc, norm(name)));
+			items.put(id, new Item(id, name, AiData.getString(o, "sub", ""), AiData.getString(o, "grade", "NONE"), AiData.getInt(o, "price"), AiShotTrade.craftOnly(id) ? 0 : AiData.getInt(o, "shop_price"), desc, norm(name)));
 		}
 		final Map<Integer, Npc> npcs = new HashMap<>();
 		final Map<Integer, int[][]> spawnPoints = new HashMap<>();
@@ -216,11 +216,11 @@ final class AiKb
 			final List<int[]> goods = new ArrayList<>();
 			for (Object it : AiData.getList(o, "items"))
 			{
-				goods.add(new int[]
+				final int id = AiData.getInt(it, "id");
+				if (!AiShotTrade.craftOnly(id))
 				{
-					AiData.getInt(it, "id"),
-					AiData.getInt(it, "price")
-				});
+					goods.add(new int[] {id, AiData.getInt(it, "price")});
+				}
 			}
 			for (Object npc : AiData.getList(o, "npcs"))
 			{
@@ -230,11 +230,12 @@ final class AiKb
 		final Map<Integer, List<Source>> sources = new HashMap<>();
 		for (Object o : list(read("item_sources.json"), "items"))
 		{
+			final int id = AiData.getInt(o, "id");
 			final List<Source> found = new ArrayList<>();
 			for (Object s : AiData.getList(o, "sources"))
 			{
 				final String how = AiData.getString(s, "how", "?");
-				if (!AiData.getBoolean(s, "spawned", true) || how.startsWith("manor") || how.equals("harvest"))
+				if ((!how.equals("craft") && AiShotTrade.craftOnly(id)) || !AiData.getBoolean(s, "spawned", true) || how.startsWith("manor") || how.equals("harvest"))
 				{
 					continue; // A monster that never spawns / castle manor: useless to the bots.
 				}
@@ -254,7 +255,7 @@ final class AiKb
 			}
 			// Shops first (cheapest), then the best drop / spoil chances.
 			found.sort(Comparator.comparingInt((Source s) -> s.how().equals("shop") ? 0 : 1).thenComparing(Comparator.comparingDouble(Source::chance).reversed()).thenComparingInt(Source::price));
-			sources.put(AiData.getInt(o, "id"), found.size() > SOURCES_PER_ITEM ? new ArrayList<>(found.subList(0, SOURCES_PER_ITEM)) : found);
+			sources.put(id, found.size() > SOURCES_PER_ITEM ? new ArrayList<>(found.subList(0, SOURCES_PER_ITEM)) : found);
 		}
 		final List<Quest> quests = new ArrayList<>();
 		final Map<Integer, List<Integer>> questKills = new HashMap<>();

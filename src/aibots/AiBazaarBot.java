@@ -81,6 +81,7 @@ final class AiBazaarBot
 	static final double ENCHANT_STEP = 0.12;
 
 	private final AiBot _bot;
+	private long _nextShots;
 	private long _next = System.currentTimeMillis() + Rnd.get(90_000, 600_000);
 	private long _nextAd = System.currentTimeMillis() + Rnd.get(120_000, 600_000);
 	/** User 18.11: the bot's WTS (its most expensive lot) and WTB (its most needed item) - each at most once in {@value #AD_GAP_MIN} min. */
@@ -226,7 +227,7 @@ final class AiBazaarBot
 	}
 
 	/** ADR-0074 (second pass 16.12): adena of one deal on the market - {@link #funds}, a small part of them while the bot saves for its weapon. */
-	private long budget(Player p)
+	long budget(Player p)
 	{
 		return AiGearDeal.marketLimit(_bot.getName(), null, null, funds(p));
 	}
@@ -276,6 +277,17 @@ final class AiBazaarBot
 		return p.isDead() || p.isInCombat() || _bot.isUnderAttack() || _bot.getCombat().isFighting() || _bot.getBuffs().isDealing() || p.isTeleporting() || p.isCastingNow();
 	}
 
+	/** The same smith may be visited by both the crew and ordinary market ticks. */
+	synchronized boolean startShots(long now)
+	{
+		if (now < _nextShots)
+		{
+			return false;
+		}
+		_nextShots = now + 90_000 + Rnd.get(0, 30_000);
+		return true;
+	}
+
 	void tick(Player p)
 	{
 		final long now = System.currentTimeMillis();
@@ -284,6 +296,10 @@ final class AiBazaarBot
 			return;
 		}
 		final boolean busy = busy(p);
+		if (!busy)
+		{
+			AiShotMarket.tick(_bot, p);
+		}
 		if (!busy && (now >= _nextAd))
 		{
 			_nextAd = now + AD_GAP_MS + Rnd.get(0, 120_000);

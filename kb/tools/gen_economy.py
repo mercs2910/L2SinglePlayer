@@ -244,6 +244,8 @@ for t in towns:
 print('travel: %d gatekeepers, %d town-to-town teleports' % (len(towns), sum(1 for t in towns for e in t['edges'] if e['to'] >= 0)))
 
 # ------------------------------------------------------------------ supplies
+# Keep the reference price for market and craft planning, even when no NPC sells the item.
+CRAFT_ONLY_SHOTS = set(range(1463, 1468)) | set(range(2510, 2515)) | set(range(3948, 3953))
 SUPPLIES = [736, 1060, 1061, 1539, 1835, 1463, 1464, 1465, 1466, 1467, 2509, 2510, 2511, 2512, 2513, 2514,
             3947, 3948, 3949, 3950, 3951, 3952, 17, 1341, 1342, 1343, 1344, 1345,
             1785, 3031, 1458, 1459, 1460, 1461, 1462, 2130, 2131, 2132, 2133, 2134,  # ores, crystals, gemstones (craft materials)
@@ -260,16 +262,13 @@ for f in glob.glob(dp + '/buylists/*.xml'):
         continue  # "Mr. Cat" / "Miss Queen" test-server helpers, not real shops.
     for it in ET.parse(f).getroot().findall('item'):
         i = int(it.get('id'))
-        if i in sellers:
+        if i in sellers and i not in CRAFT_ONLY_SHOTS:
             sellers[i].add(npc)
             p = int(it.get('price') or 0)
             buy_price[i] = p if p > 0 else price(i)
-# R4-fix2b: the GM shop (NPC 50100) sells shots; Core 05.12 (user quiz 05.12: no discounts, one price for everybody): every grade of
-# the shots and arrows, the pets' shots, the ore, the potions at the reference price (keep equal to SHOTS_ARROWS / ORE_POTIONS in
-# gen_gmshop.py and to AiBrain.GM_CONSUMABLES); where no vanilla merchant sells them its price is the price.
+# GM Shop sells NG shots, all arrows and selected supplies at their reference prices.
 GM_SHOP = 50100
-GM_SHOTS = {i: price(i) for i in (1835, 1463, 1464, 1465, 1466, 1467, 2509, 2510, 2511, 2512, 2513, 2514, 3947, 3948, 3949, 3950, 3951, 3952,
-                                   17, 1341, 1342, 1343, 1344, 1345, 1785, 3031, 1539, 2131) if i in sellers}
+GM_SHOTS = {i: price(i) for i in (1835, 2509, 3947, 17, 1341, 1342, 1343, 1344, 1345, 1785, 3031, 1539, 2131) if i in sellers}
 for i, p in GM_SHOTS.items():
     if not sellers[i]:
         buy_price[i] = p
@@ -288,7 +287,7 @@ for iid, n, colour, stage, p in gen_sa.crystals({k: dict(name=v['name']) for k, 
     buy_price[iid] = p
 supplies = {str(i): dict(name=name(i), price=buy_price.get(i, price(i)), sellers=sorted(sellers[i])) for i in SUPPLIES}
 for i in SUPPLIES:
-    if not sellers[i]:
+    if not sellers[i] and i not in CRAFT_ONLY_SHOTS:
         print('WARNING: no vanilla merchant sells', i, name(i))
 
 # ------------------------------------------------------------------ trade goods (what bots keep, store, trade or sell)
