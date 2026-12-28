@@ -1012,6 +1012,10 @@ final class StoreChecks {
         check(field(AiArtisans.describe(captain),"mode")==1,"member and invalid mode denied");
         act(captain,"artisans 2");
         var group=artisanParty(2,ALL_TRADES,"artisans");
+        for(var worker:group.values()){
+            var zone=worker.getHunt().currentZone();
+            check(zone==null || zone.id()!=-1,"meeting in town must not pin an artisan to a manual hunting spot");
+        }
         SpoilTripChecks.verify();
         var startup=java.nio.file.Files.readAllLines(java.nio.file.Path.of("data/aibots/active.txt"));
         for(var entry:group.entrySet()){

@@ -216,8 +216,8 @@ final class AiArtisans
 		{
 			return null;
 		}
-		final Location home = new Location(AiCompanion.HOME_X, AiCompanion.HOME_Y, AiCompanion.HOME_Z);
-		final AiBot bot = AiCompanionBody.ensure(name, role.female, role.base, role.calling, home);
+		// A spawn location passed to ensure() is a permanent "hunt here" order. The square is only a meeting point.
+		final AiBot bot = AiCompanionBody.ensure(name, role.female, role.base, role.calling, null);
 		if ((bot == null) || !bot.isSpawned())
 		{
 			OWNERS.remove(key, captain.getObjectId());
@@ -226,6 +226,7 @@ final class AiArtisans
 		final Player p = bot.getPlayer();
 		if (id <= 0)
 		{
+			AiBot.teleport(p, new Location(AiCompanion.HOME_X, AiCompanion.HOME_Y, AiCompanion.HOME_Z));
 			captain.getVariables().set(role.key, p.getObjectId());
 			captain.getVariables().saveNow();
 		}
