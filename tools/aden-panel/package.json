@@ -1,0 +1,33 @@
+{
+  "name": "aden-panel",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@astryxdesign/cli": "^0.7.36",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@typescript/typescript6": "^6.0.2",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.36",
+    "@astryxdesign/theme-gothic": "^0.7.36",
+    "@stylexjs/stylex": "^0.19.2",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "npm run check && node build.mjs && astryx doctor --built dist",
+    "test": "node --test test/*.test.mjs",
+    "installPanel": "npm run build && node install.mjs"
+  },
+  "overrides": {
+    "linkedom": {
+      "htmlparser2": "11.0.0"
+    }
+  }
+}
