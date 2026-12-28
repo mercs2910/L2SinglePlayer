@@ -88,7 +88,7 @@ def build(work, family=None):
     original = compile_java(work / 'original', [VENDOR / name for name in CORE])
     # The installed jar may stop at any earlier generation of the hooks.
     earlier = [original, *(compile_java(work / f'previous-{name}', combat_sources(work / f'before-{name}', before=name))
-                           for name in ('CombinedBuffs', 'Spoiler', 'Smith', 'Families', 'PartyPets'))]
+                           for name in ('CombinedBuffs', 'Spoiler', 'Smith', 'Families', 'PartyPets', 'PartyPotions'))]
     sources = combat_sources(work / 'engine', family=family)
     rebuilt = compile_java(work / 'classes', [*bot_sources(work, family), *sources])
     with ZipFile(JAR) as installed:

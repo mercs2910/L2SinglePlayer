@@ -1,6 +1,6 @@
 # Optional module callbacks. An unmodified AutoUse rotation and skill handling remain valid
 # when the bot module is absent. Keep the same anchors on the Windows and Mac installers.
-param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs, [switch]$BeforeSpoiler, [switch]$BeforeSmith, [switch]$BeforeFamilies, [switch]$BeforePartyPets, [string]$Family)
+param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs, [switch]$BeforeSpoiler, [switch]$BeforeSmith, [switch]$BeforeFamilies, [switch]$BeforePartyPets, [switch]$BeforePartyPotions, [string]$Family)
 $ErrorActionPreference = "Stop"
 
 function Add-CombatHook([string]$File, [string]$Id, [string]$Anchor, [string]$Inserted) {
@@ -64,6 +64,15 @@ if (!$BeforeCombinedBuffs) {
                     Add-CombatHook 'entity/groups/Party.java' 'H31d' 'refreshPartyEffectIcons\(\);' @'
 		org.l2jmobius.gameserver.aibots.AiPartyPets.refresh(this); // AIBOTS-HOOK H31d
 '@
+                    if (!$BeforePartyPotions) {
+                        # The drinker keeps the short-buff slot. Party members need the timed effect in PartySpelled.
+                        Add-CombatHook 'entity/actor/holders/creature/EffectList.java' 'H32' 'shortBuffStatusUpdate\(info\);' @'
+							if ((ps != null) && !isSummon && !info.isRemoved() && (info.getTime() > 0)) // AIBOTS-HOOK H32
+							{
+								ps.addSkill(info);
+							}
+'@
+                    }
                 }
             }
         }
