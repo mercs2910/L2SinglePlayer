@@ -1,9 +1,8 @@
-# H39. Extend the three existing creation fields for the male human fighter.
+# H39. Human fighters and female human mages can use black dye. Extra faces and style stay male fighter-only.
 param([Parameter(Mandatory=$true)][string]$GameSources)
 $ErrorActionPreference = 'Stop'
 $path = Join-Path $GameSources 'network/clientpackets/CharacterCreate.java'
 $body = [IO.File]::ReadAllText($path)
-if ($body.Contains('AIBOTS-HOOK H39')) { return }
 $nl = if ($body.Contains("`r`n")) { "`r`n" } else { "`n" }
 $body = $body.Replace("`r`n", "`n")
 function Replace-Once([string]$old, [string]$new) {
@@ -12,26 +11,44 @@ function Replace-Once([string]$old, [string]$new) {
     }
     $script:body = $script:body.Replace($old, $new.Replace("`r`n", "`n"))
 }
+$limits = @'
+		final boolean fighter = classId == PlayerClass.FIGHTER.getId();
+		final boolean maleFighter = !female && fighter;
+		final boolean blackDye = fighter || (female && (classId == PlayerClass.MAGE.getId()));
+		final int lastStyle = female ? 6 : (maleFighter ? 5 : 4);
+		if ((style < 0) || (style > lastStyle) || (color < 0) || (color > (blackDye ? 4 : 3)) || (face < 0) || (face > (maleFighter ? 4 : 2)))
+'@
+$limits = $limits.Replace("`r`n", "`n")
+if ($body.Contains('AIBOTS-HOOK H39')) {
+    if ($body.Contains($limits)) { return }
+    # Upgrade a previously patched checkout without rewriting any other creation checks.
+    $oldLimits = @'
+		final boolean fighter = !female && (classId == PlayerClass.FIGHTER.getId());
+		final int lastStyle = female ? 6 : (fighter ? 5 : 4);
+		if ((style < 0) || (style > lastStyle) || (color < 0) || (color > (fighter ? 4 : 3)) || (face < 0) || (face > (fighter ? 4 : 2)))
+'@
+    Replace-Once $oldLimits.Replace("`r`n", "`n") $limits
+    [IO.File]::WriteAllText($path, $body.Replace("`n", $nl), [Text.UTF8Encoding]::new($false))
+    return
+}
 # Validate the full packet values before narrowing to the stored byte fields.
 foreach ($field in '_hairStyle', '_hairColor', '_face') {
     Replace-Once "private byte $field;" "private int $field;"
     Replace-Once "$field = (byte) readInt();" "$field = readInt();"
 }
-Replace-Once 'private int _face;' @'
+Replace-Once 'private int _face;' @"
 private int _face;
 
 	// AIBOTS-HOOK H39
 	static PlayerAppearance creationLook(int classId, boolean female, int style, int color, int face)
 	{
-		final boolean fighter = !female && (classId == PlayerClass.FIGHTER.getId());
-		final int lastStyle = female ? 6 : (fighter ? 5 : 4);
-		if ((style < 0) || (style > lastStyle) || (color < 0) || (color > (fighter ? 4 : 3)) || (face < 0) || (face > (fighter ? 4 : 2)))
+$limits
 		{
 			return null;
 		}
 		return new PlayerAppearance((byte) face, (byte) color, (byte) style, female);
 	}
-'@
+"@
 # Anchor the whole block so later core checks are never silently discarded.
 $checks = @'
 if ((_face > 2) || (_face < 0))
