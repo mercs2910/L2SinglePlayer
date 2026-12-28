@@ -26,8 +26,8 @@ final class AiCrewDesk
 	private static final int WISH_MAX = 200;
 	/** The client asks every 15 s at most: silent for longer - it is another client, it gets the usual windows. */
 	private static final long ALIVE_MS = 60_000L;
-	/** The order of the client's row: weapon, shield, helmet, body, legs, gloves, boots, necklace, earrings, rings. */
-	private static final int[] SLOTS =
+	/** The order of the client's row: weapon, shield, helmet, body, legs, gloves, boots, necklace, earrings, rings, underwear, cloak and head accessories. */
+	static final int[] SLOTS =
 	{
 		Inventory.PAPERDOLL_RHAND,
 		Inventory.PAPERDOLL_LHAND,
@@ -40,7 +40,11 @@ final class AiCrewDesk
 		Inventory.PAPERDOLL_LEAR,
 		Inventory.PAPERDOLL_REAR,
 		Inventory.PAPERDOLL_LFINGER,
-		Inventory.PAPERDOLL_RFINGER
+		Inventory.PAPERDOLL_RFINGER,
+		Inventory.PAPERDOLL_UNDER,
+		Inventory.PAPERDOLL_CLOAK,
+		Inventory.PAPERDOLL_HAIR,
+		Inventory.PAPERDOLL_HAIR2
 	};
 	private static final Map<Integer, Long> ASKED = new ConcurrentHashMap<>();
 	/** An order from the desk: the old windows it would open stay closed. */
@@ -77,6 +81,11 @@ final class AiCrewDesk
 		if (command.equals("packs"))
 		{
 			send(owner, Map.of("packs", packs()));
+			return;
+		}
+		if (command.startsWith("bag ") || command.startsWith("equip ") || command.startsWith("unequip "))
+		{
+			send(owner, Map.of("bag", AiCrewGearDesk.handle(owner, command)));
 			return;
 		}
 		if (command.startsWith("wish ") && !AiCrew.crew(owner).isEmpty())
@@ -154,6 +163,7 @@ final class AiCrewDesk
 		m.put("pack", crew.isEmpty() ? "" : pack == null ? AiCrewPack.CUSTOM : pack.name());
 		m.put("title", crew.isEmpty() ? "" : AiCrewPack.title(name));
 		m.put("auto", team.auto);
+		m.put("wardrobe", true);
 		m.put("spread", team.spread && (chief != null));
 		m.put("stance", team.stance.name());
 		m.put("chief", chief == null ? "" : chief);
@@ -212,6 +222,7 @@ final class AiCrewDesk
 		m.put("job", AiCrewPack.job(p.getName()));
 		m.put("class", p.getPlayerClass().getId());
 		m.put("level", p.getLevel());
+		m.put("cp", List.of((int) p.getCurrentCp(), p.getMaxCp()));
 		m.put("hp", List.of((int) p.getCurrentHp(), p.getMaxHp()));
 		m.put("mp", List.of((int) p.getCurrentMp(), p.getMaxMp()));
 		m.put("state", p.isDead() ? "загинув" : bot.getCombat().isFighting() || p.isInCombat() ? "у бою" : p.isSitting() ? "відпочиває" : p.isMoving() ? "у дорозі" : "поруч");

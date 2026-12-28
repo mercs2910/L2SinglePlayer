@@ -1,0 +1,213 @@
+package org.l2jmobius.gameserver.aibots;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+
+import org.l2jmobius.gameserver.entity.actor.Creature;
+import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.templates.CreatureTemplate;
+import org.l2jmobius.gameserver.entity.item.Armor;
+import org.l2jmobius.gameserver.entity.item.ItemTemplate;
+import org.l2jmobius.gameserver.entity.item.Weapon;
+import org.l2jmobius.gameserver.entity.item.enums.BodyPart;
+import org.l2jmobius.gameserver.entity.item.enums.ItemLocation;
+import org.l2jmobius.gameserver.entity.item.instance.Item;
+import org.l2jmobius.gameserver.entity.itemcontainer.Inventory;
+import org.l2jmobius.gameserver.util.StatSet;
+
+/** Real Mobius paperdoll and bag, fixed test IDs, no Player creation, database, world or server. */
+public class GearDeskTest
+{
+	private static final int OWNER = 900_000_001;
+	private static int sequence = OWNER;
+
+	private static final class Dummy extends Creature
+	{
+		Dummy() { super(OWNER, new CreatureTemplate(new StatSet())); }
+		@Override public void updateAbnormalEffect() {}
+		@Override public void sendInfo(Player player) {}
+		@Override public boolean isAutoAttackable(Creature attacker) { return false; }
+		@Override public int getLevel() { return 46; }
+		@Override public Item getActiveWeaponInstance() { return null; }
+		@Override public Weapon getActiveWeaponItem() { return null; }
+		@Override public Item getSecondaryWeaponInstance() { return null; }
+		@Override public ItemTemplate getSecondaryWeaponItem() { return null; }
+	}
+
+	private static final class Piece extends Item
+	{
+		private final int owner;
+
+		Piece(int id, String part, int owner)
+		{
+			super(++sequence, template(id, part));
+			this.owner = owner;
+			setItemLocation(ItemLocation.INVENTORY);
+		}
+
+		private static ItemTemplate template(int id, String part)
+		{
+			final StatSet set = new StatSet();
+			set.set("item_id", id);
+			set.set("name", "Test");
+			set.set("bodypart", part);
+			return new Armor(set);
+		}
+
+		@Override public int getOwnerId() { return owner; }
+		@Override public void updateDatabase() {}
+		@Override public void updateDatabase(boolean force) {}
+		@Override public void setItemLocation(ItemLocation location, int slot, boolean checkSkills)
+		{
+			super.setItemLocation(location, slot, false);
+		}
+	}
+
+	private static final class Bag extends Inventory
+	{
+		private final Dummy dummy = new Dummy();
+		@Override protected Creature getOwner() { return dummy; }
+		@Override protected ItemLocation getBaseLocation() { return ItemLocation.INVENTORY; }
+		@Override protected ItemLocation getEquipLocation() { return ItemLocation.PAPERDOLL; }
+
+		Item piece(int id, String part)
+		{
+			final Item item = new Piece(id, part, OWNER);
+			_items.add(item);
+			return item;
+		}
+
+		void foreignItem() { _items.add(new Piece(9, "head", OWNER + 1)); }
+		Item slot(int slot) { return getPaperdollItem(AiCrewDesk.SLOTS[slot]); }
+		List<Item> worn() { return Arrays.stream(AiCrewDesk.SLOTS).mapToObj(this::getPaperdollItem).toList(); }
+
+		void equip(Item item, int slot)
+		{
+			final List<Item> before = worn();
+			equipItemAndRecord(item);
+			AiCrewGearDesk.selectSide(this, before, item, slot, AiCrewGearDesk.mask(item.getTemplate().getBodyPart()));
+			check(item.isEquipped());
+			check(slot == -1 || slot(slot) == item);
+		}
+	}
+
+	private static void check(boolean pass)
+	{
+		if (!pass) throw new AssertionError();
+	}
+
+	private static void commands()
+	{
+		check(AiCrewGearDesk.Request.parse("bag Claire 0").page() == 0);
+		check(AiCrewGearDesk.Request.parse("equip Claire 301 -1 1").id() == 301);
+		check(AiCrewGearDesk.Request.parse("unequip Claire 301 15 1").slot() == 15);
+		for (String command : List.of("", " ", "bag", "bag Claire -1", "bag Claire 0 extra", "bag Claire 2147483648", "equip Claire 1 16 0",
+			"equip Claire 0 0 0", "equip Claire 42 -2 0", "unequip Claire -42 0 0", "trade Claire 42 0 0", "equip Claire 42 0"))
+		{
+			check(AiCrewGearDesk.Request.parse(command) == null);
+		}
+		check(AiCrewGearDesk.mask(BodyPart.NONE) == 0);
+		check(AiCrewGearDesk.mask(BodyPart.WOLF) == 0);
+		check(AiCrewGearDesk.mask(BodyPart.LR_HAND) == 1);
+		check(AiCrewGearDesk.mask(BodyPart.FULL_ARMOR) == 1 << 3);
+		check(AiCrewGearDesk.mask(BodyPart.LR_EAR) == 3 << 8);
+		check(AiCrewGearDesk.mask(BodyPart.LR_FINGER) == 3 << 10);
+		check(AiCrewGearDesk.mask(BodyPart.UNDERWEAR) == 1 << 12);
+		check(AiCrewGearDesk.mask(BodyPart.BACK) == 1 << 13);
+		check(AiCrewGearDesk.mask(BodyPart.HAIRALL) == 1 << 14);
+		check(AiCrewGearDesk.mask(BodyPart.HAIR2) == 1 << 15);
+	}
+
+	private static void jewelry(String part, int left)
+	{
+		final Bag bag = new Bag();
+		final Item a = bag.piece(10, part);
+		final Item b = bag.piece(10, part);
+		final Item c = bag.piece(11, part);
+		final AiCrewGearDesk.Request equip = AiCrewGearDesk.Request.parse("equip Claire " + a.getObjectId() + " -1 0");
+		final AiCrewGearDesk.Request remove = AiCrewGearDesk.Request.parse("unequip Claire " + a.getObjectId() + " " + (left + 1) + " 0");
+		check(equip.current(OWNER, bag, a));
+		check(!remove.current(OWNER, bag, a));
+		check(!equip.current(OWNER + 1, bag, a));
+		check(!equip.current(OWNER, new Bag(), a));
+		check(!equip.current(OWNER, bag, b));
+		bag.equip(a, left + 1);
+		check(!equip.current(OWNER, bag, a));
+		check(remove.current(OWNER, bag, a));
+		check(AiCrewGearDesk.Request.parse("unequip Claire " + a.getObjectId() + " -1 0").current(OWNER, bag, a));
+		check(!AiCrewGearDesk.Request.parse("unequip Claire " + a.getObjectId() + " " + left + " 0").current(OWNER, bag, a));
+		check(bag.slot(left) == null);
+		bag.equip(b, -1);
+		check(bag.slot(left) == b);
+		bag.equip(c, left + 1);
+		check(bag.slot(left) == b && !a.isEquipped() && !remove.current(OWNER, bag, a));
+		bag.unEquipItemInBodySlotAndRecord(BodyPart.fromItem(c));
+		check(bag.slot(left) == b && bag.slot(left + 1) == null);
+		bag.equip(a, left);
+		check(!b.isEquipped() && bag.slot(left + 1) == null);
+		check(bag.getSize() == 3);
+	}
+
+	private static void gear()
+	{
+		final Bag bag = new Bag();
+		final Item sword = bag.piece(10, "rhand");
+		final Item shield = bag.piece(11, "lhand");
+		final Item two = bag.piece(12, "lrhand");
+		bag.equip(sword, 0);
+		bag.equip(shield, 1);
+		final List<Item> before = bag.worn();
+		bag.equip(two, 0);
+		check(bag.slot(1) == null && !sword.isEquipped() && !shield.isEquipped());
+		final long now = System.currentTimeMillis();
+		AiCrewGearDesk.protect(OWNER, before, now);
+		check(AiCrewGearDesk.kept(shield) && AiCrewGearDesk.kept(sword) && !AiCrewGearDesk.kept(two));
+		check(AiCrewGearDesk.manual(OWNER + 1, now) == null);
+		check(AiCrewGearDesk.manual(OWNER, now + 1_799_999) != null);
+		check(AiCrewGearDesk.manual(OWNER, now + 1_800_000) == null);
+		check(!AiCrewGearDesk.kept(sword));
+		bag.equip(shield, 1);
+		check(!two.isEquipped() && bag.slot(0) == null);
+		bag.equip(bag.piece(13, "legs"), 4);
+		bag.equip(bag.piece(14, "fullarmor"), 3);
+		check(bag.slot(4) == null);
+		bag.equip(bag.piece(15, "hair2"), 15);
+		bag.equip(bag.piece(16, "hairall"), 14);
+		check(bag.slot(15) == null);
+	}
+
+	private static void pages()
+	{
+		final Bag bag = new Bag();
+		check(AiCrewGearDesk.snapshot("Claire", OWNER, bag, 54, "", false).get("page").equals(0));
+		final Item worn = bag.piece(2, "head");
+		bag.equip(worn, 2);
+		for (int i = 0; i < 24; i++) bag.piece(1, "none");
+		final Item spare = bag.piece(5, "feet");
+		bag.foreignItem();
+		final Map<String, Object> first = AiCrewGearDesk.snapshot("Claire", OWNER, bag, 0, "", false);
+		check(first.get("name").equals("Claire") && first.get("pages").equals(2) && first.get("total").equals(25));
+		final List<?> gear = (List<?>) first.get("gear");
+		check(gear.size() == 16 && gear.get(0).equals(List.of(0,0,0,0,0)));
+		check(gear.get(2).equals(List.of(worn.getObjectId(), 2, 0, 1, 4)));
+		final List<?> items = (List<?>) first.get("items");
+		check(items.size() == 24 && items.get(0).equals(List.of(spare.getObjectId(), 5, 0, 1, 64)));
+		final Map<String, Object> last = AiCrewGearDesk.snapshot("Claire", OWNER, bag, Integer.MAX_VALUE, "", false);
+		check(last.get("page").equals(1) && ((List<?>) last.get("items")).size() == 1);
+		bag.equip(spare, 6);
+		check(AiCrewGearDesk.snapshot("Claire", OWNER, bag, 1, "", false).get("page").equals(0));
+		final String json = AiConsole.json(Map.of("bag", first));
+		check(json.length() < 16000 && AiData.get(AiData.parseJson(json), "bag") instanceof Map);
+	}
+
+	public static void main(String[] args)
+	{
+		commands();
+		jewelry("rfinger;lfinger", 10);
+		jewelry("rear;lear", 8);
+		gear();
+		pages();
+		System.out.println("GEAR DESK TEST ALL OK");
+	}
+}

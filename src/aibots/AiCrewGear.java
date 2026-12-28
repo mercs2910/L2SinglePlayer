@@ -135,7 +135,7 @@ final class AiCrewGear
 			for (Item item : from.player().getInventory().getItems())
 			{
 				final AiData.Gear g = item.isEquipped() ? null : AiData.getGear(item.getId());
-				if ((g == null) || (g.temp() > 0) || !item.isTradeable() || ((from.bot() == null) && !found.contains(item.getObjectId())))
+				if ((g == null) || (g.temp() > 0) || !item.isTradeable() || AiCrewGearDesk.kept(item) || ((from.bot() == null) && !found.contains(item.getObjectId())))
 				{
 					continue;
 				}
@@ -179,7 +179,7 @@ final class AiCrewGear
 
 	private static long gain(One one, Item item, AiData.Gear g)
 	{
-		if (!AiSocial.wearable(one.player(), item))
+		if (((one.bot() != null) && (AiCrewGearDesk.manual(one.player().getObjectId(), System.currentTimeMillis()) != null)) || !AiSocial.wearable(one.player(), item))
 		{
 			return 0;
 		}
@@ -222,9 +222,13 @@ final class AiCrewGear
 		final Player p = to.player();
 		if (from != to)
 		{
-			if (!AiBag.roomFor(p, item.getId()) || !p.getInventory().validateWeight(item.getTemplate().getWeight()) || (from.player().transferItem(ItemProcessType.TRANSFER, item.getObjectId(), 1, p.getInventory(), p) == null))
+			synchronized (item)
 			{
-				return false;
+				if (item.isEquipped() || AiCrewGearDesk.kept(item) || !AiBag.roomFor(p, item.getId()) || !p.getInventory().validateWeight(item.getTemplate().getWeight())
+					|| (from.player().transferItem(ItemProcessType.TRANSFER, item.getObjectId(), 1, p.getInventory(), p) == null))
+				{
+					return false;
+				}
 			}
 		}
 		if (to.bot() == null)
@@ -322,6 +326,10 @@ final class AiCrewGear
 		final Player smith = AiCrewSmith.near(owner);
 		for (Item i : junk)
 		{
+			if (i.isEquipped() || AiCrewGearDesk.kept(i))
+			{
+				continue;
+			}
 			if ((smith == null) || !AiCrewSmith.crystals(p, i))
 			{
 				AiSocial.sellToNpc(p, i, null);
@@ -364,6 +372,10 @@ final class AiCrewGear
 	/** Buys what he lacks for his own adena, {@code keep} of it stays. @return what was bought */
 	static List<String> outfit(AiBot bot, Player p, long keep)
 	{
+		if (AiCrewGearDesk.manual(p.getObjectId(), System.currentTimeMillis()) != null)
+		{
+			return List.of(); // No automatic purchases for deliberately empty slots.
+		}
 		final List<Ware> wares = wares(p, AiSocial.profile(p));
 		final List<String> bought = new ArrayList<>();
 		for (int i = 0; i < AiBrain.SLOTS.length; i++)
