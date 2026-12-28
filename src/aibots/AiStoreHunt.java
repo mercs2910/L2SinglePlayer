@@ -2,9 +2,11 @@ package org.l2jmobius.gameserver.aibots;
 
 import java.lang.ref.WeakReference;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.IntPredicate;
 import java.util.stream.Stream;
 
 import org.l2jmobius.gameserver.entity.actor.Player;
@@ -13,7 +15,7 @@ import org.l2jmobius.gameserver.entity.actor.holders.npc.DropHolder;
 import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.actor.templates.NpcTemplate;
 
-/** Read-only hints for targets and loot the party would already consider. Never open the store in combat. */
+/** Short-lived, captain-specific hunt and deposit priorities. Never open the store in combat. */
 final class AiStoreHunt
 {
 	private static final long VALID_MS = 90_000L;
@@ -30,6 +32,20 @@ final class AiStoreHunt
 
 	private AiStoreHunt()
 	{
+	}
+
+	/** A worker must be allowed to deposit what we send it to collect. Recipe hunts for its own book are independent. */
+	static void update(Player owner, Map<Integer, Integer> shortageRanks, int policy)
+	{
+		if (policy == AiStoreLedger.OFF)
+		{
+			update(owner, Map.of());
+			return;
+		}
+		final var wanted = new HashMap<>(shortageRanks);
+		wanted.keySet().removeIf(id -> (id == 57) || ((policy != AiStoreLedger.ALL)
+			&& (!AiClanStock.pooled(id) || "recipe".equals(AiData.getGood(id).cls()))));
+		update(owner, wanted);
 	}
 
 	static void update(Player owner, Map<Integer, Integer> shortageRanks)
@@ -61,6 +77,13 @@ final class AiStoreHunt
 	{
 		final Plan plan = active(owner);
 		return plan == null ? Map.of() : plan.items;
+	}
+
+	/** Keep requested stacks in a worker's bag until a town visit. No access to the owner's personal inventory. */
+	static IntPredicate cargo(AiBot bot)
+	{
+		final var wanted = items(AiArtisans.owner(bot));
+		return wanted.isEmpty() ? id -> false : id -> wanted.containsKey(id) && AiClanStock.pooled(id) && !AiBag.expensive(id);
 	}
 
 	/** The caller has already applied the captain's orders, danger checks and the nearest-six limit.

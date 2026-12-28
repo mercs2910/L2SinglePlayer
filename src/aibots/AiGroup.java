@@ -977,13 +977,13 @@ final class AiGroup
 
 	boolean artisanAway(long now)
 	{
-		return _earnFare || (now < _awayUntil) || _bot.getGoals().isOnTrip() || _bot.getQuest().artisanShotsAway(now)
+		return AiForgeTrip.traveling(_bot, now) || _earnFare || (now < _awayUntil) || _bot.getGoals().isOnTrip() || _bot.getQuest().artisanShotsAway(now)
 			|| _bot.getQuest().professionActive();
 	}
 
 	private void artisanTick(Player p, long now)
 	{
-		if (p.isDead() || p.isInCombat() || p.isTeleporting() || _bot.getGoals().isOnTrip())
+		if (AiForgeTrip.traveling(_bot, now) || p.isDead() || p.isInCombat() || p.isTeleporting() || _bot.getGoals().isOnTrip())
 		{
 			return;
 		}

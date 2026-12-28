@@ -13,7 +13,10 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.l2jmobius.commons.util.Rnd;
 import org.l2jmobius.gameserver.aibots.AiStoreLedger.Job;
+import org.l2jmobius.gameserver.entity.World;
+import org.l2jmobius.gameserver.entity.actor.Npc;
 import org.l2jmobius.gameserver.data.xml.ItemData;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
@@ -65,7 +68,7 @@ final class AiStore
 		craftPage = recipePage;
 	}
 
-	/** Also plan while the desk is closed. Do not consume a captain's open ticket or move a single item. */
+	/** Plan while the desk is closed and dispatch only previously approved work. */
 	static void tick(Player owner, long now)
 	{
 		final int id = owner.getObjectId();
@@ -80,6 +83,7 @@ final class AiStore
 			final Job offer;
 			final Player smith;
 			final String proposal;
+			final AiForgeOrder approved;
 			synchronized (box)
 			{
 				final AiStore desk = new AiStore(owner, box, 0, 0, 0, 0);
@@ -88,7 +92,19 @@ final class AiStore
 				desk.ledger.save();
 				offer = plan.pending();
 				smith = plan.smith();
-				proposal = (offer != null) && offer.service() ? plan.work(offer).action() + " · " : "";
+				approved = (offer != null) && (desk.ledger.forge == offer.id()) ? plan.forge(offer) : null;
+				proposal = (offer != null) && offer.service() ? (offer.forge() ? "Кузня" : plan.work(offer).action()) + " · " : "";
+			}
+			if ((approved != null) && !approved.parts.isEmpty())
+			{
+				AiForgeTrip.request(owner, smith, offer.id());
+				return;
+			}
+			AiForgeTrip.cancel(id);
+			if (approved != null)
+			{
+				atForge(owner, smith, offer.id(), null);
+				return;
 			}
 			final Notice last = NOTIFIED.get(id);
 			if ((offer != null) && !smith.isInCombat() && !owner.isInCombat() && owner.isOnline()
@@ -102,6 +118,91 @@ final class AiStore
 		{
 			LOG.log(Level.WARNING, "Cannot plan shared store crafts for " + id, e);
 		}
+	}
+
+	/** Only the current captain, current smith, original recipe and its exact remaining bill may spend.
+	 * Return false while the smith needs to wait or another stage is due. */
+	static boolean atForge(Player owner, Player smith, int id, Npc npc)
+	{
+		if (!AiForgeTrip.assigned(owner, smith) || (World.getPlayer(owner.getObjectId()) != owner)
+			|| AiBotManager.getInstance().isBot(owner))
+		{
+			return true;
+		}
+		try
+		{
+			final AiStoreBox box = AiStoreBox.of(owner.getObjectId());
+			synchronized (box)
+			{
+				final AiStore desk = new AiStore(owner, box, 0, 0, 0, 0);
+				final Job job = desk.ledger.jobs.get(id);
+				if (!desk.access.owns() || (desk.ledger.forge != id) || (job == null) || !job.forge()
+					|| (job.smith() != smith.getObjectId()) || !desk.access.belongs(job.smith()))
+				{
+					return true;
+				}
+				final AiStorePlan plan = new AiStorePlan(desk.access, box, desk.ledger);
+				final AiForgeOrder order = plan.forge(job);
+				if ((order == null) || (plan.smith() != smith))
+				{
+					desk.ledger.retire(job);
+					desk.ledger.save();
+					return true;
+				}
+				if (AiStoreWork.busy(smith) || (!order.parts.isEmpty() && !AiForge.verify(smith, npc, order.parts, order.fees)))
+				{
+					return false;
+				}
+				final var step = order.step(smith);
+				return (step != null) && desk.forgeStep(job, smith, order, step);
+			}
+		}
+		catch (RuntimeException | SQLException e)
+		{
+			LOG.log(Level.WARNING, "Cannot complete forge order " + id, e);
+			return true;
+		}
+	}
+
+	private boolean forgeStep(Job job, Player smith, AiForgeOrder order, AiForgeOrder.Step step) throws SQLException
+	{
+		final var bill = step.bill();
+		final boolean last = step.after() == null;
+		ledger.begin(job);
+		final boolean failed = last && (Rnd.get(100) >= order.gear.recipe().getSuccessRate());
+		boolean paid = false;
+		smith.reduceCurrentMp(bill.mp());
+		try
+		{
+			paid = failed ? box.failedAttempt(smith, order.gear) : box.craft(smith, 0, bill.cost(), bill.gain());
+		}
+		finally
+		{
+			if (!paid)
+			{
+				smith.setCurrentMp(smith.getCurrentMp() + bill.mp());
+			}
+		}
+		if (!paid)
+		{
+			ledger.record("Кузня №" + job.id() + " · операцію зупинено. Перевір склад.");
+			ledger.save();
+			return true;
+		}
+		if (!last)
+		{
+			ledger.restore(step.after().job(job.id(), smith));
+			ledger.forge = job.id();
+		}
+		final String result = failed ? "Невдача · матеріали витрачено" : step.action() + " · " +
+			goods(bill.gain().entrySet().stream().map(e -> List.of(e.getKey(), e.getValue())).toList());
+		ledger.record("№" + job.id() + " · " + smith.getName() + " · " + result);
+		ledger.save();
+		if (!failed)
+		{
+			bill.gain().forEach((id, n) -> AiItemNotices.crafted(smith, id, n));
+		}
+		return last;
 	}
 
 	private AiStorePlan plan()
@@ -469,6 +570,10 @@ final class AiStore
 		}
 		if (action.equals("no") && (access.owns() || (actor.getObjectId() == job.who())))
 		{
+			if (ledger.forge == job.id())
+			{
+				PLAN_AT.remove(access.owner);
+			}
 			ledger.close(job);
 			ledger.record((access.owns() ? "Відхилено" : "Відкликано") + " №" + job.id() + " · " + job.name());
 			return "Заявку закрито";
@@ -486,6 +591,18 @@ final class AiStore
 		{
 			ledger.retire(job);
 			return "Потреби загону змінилися. Переглянь оновлений план.";
+		}
+		if (job.forge())
+		{
+			if ((n != 1) || (ledger.forge != 0) || (current == null) || (current.forge(job) == null)
+				|| !AiForgeTrip.assigned(actor, current.smith()))
+			{
+				return STALE;
+			}
+			ledger.forge = job.id();
+			ledger.record("Погоджено №" + job.id() + " · " + job.reason());
+			PLAN_AT.remove(access.owner);
+			return "Погоджено одну спробу. Коваль візьметься за роботу, щойно звільниться.";
 		}
 		final String detail;
 		final boolean done;
@@ -550,7 +667,21 @@ final class AiStore
 		out.put("who", job.name());
 		out.put("reason", job.reason());
 		out.put("n", job.n());
-		if (job.service())
+		if (job.forge())
+		{
+			final var order = plan == null ? null : plan.forge(job);
+			if (order == null)
+			{
+				out.put("issue", STALE);
+			}
+			else
+			{
+				final var quote = order.quote(plan.smith(), box, ledger.forge == job.id());
+				out.put("craft", quote);
+				out.put("issue", quote.get("issue"));
+			}
+		}
+		else if (job.service())
 		{
 			final var work = plan == null ? null : plan.work(job);
 			if (work == null)

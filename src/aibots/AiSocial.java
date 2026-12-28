@@ -1933,7 +1933,8 @@ public final class AiSocial
 	{
 		// The sales plan can be stale by the time the worker reaches the merchant.
 		// A sale consumes the entire stack, even if it contains the last unread copy.
-		if (((item != null) && AiArtisanRecipes.keep(AiBotManager.getInstance().getBot(player.getName()), item.getId()))
+		final AiBot seller = AiBotManager.getInstance().getBot(player.getName());
+		if (((item != null) && (AiArtisanRecipes.keep(seller, item.getId()) || AiStoreHunt.cargo(seller).test(item.getId())))
 			|| AiCompanion.keeps(player, item))
 		{
 			return 0; // ADR-0089 (owner quiz 20.12): a thing of the companion's kit is never sold.
@@ -2183,14 +2184,14 @@ public final class AiSocial
 	/** Sorts the bag (unequipped items) by what the bot does with them ({@link AiBrain#use}). */
 	public static Map<AiBrain.Use, List<Item>> sortBag(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish)
 	{
-		return sortBag(player, profile, wish, null, null);
+		return sortBag(player, profile, wish, null, null, false);
 	}
 
 	/** Core 01.12c: the bag's items nobody takes now - no merchant buys them, no warehouse slot is left for them (AiBag.unloadTo). */
 	public static List<Item> stuckInBag(Player player, java.util.Set<Integer> wish)
 	{
 		final List<Item> stuck = new ArrayList<>();
-		sortBag(player, profile(player), wish, null, stuck);
+		sortBag(player, profile(player), wish, null, stuck, false);
 		return stuck;
 	}
 
@@ -2201,7 +2202,7 @@ public final class AiSocial
 	public static List<Item> marketGear(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish)
 	{
 		final List<Item> held = new ArrayList<>();
-		sortBag(player, profile, wish, held, null);
+		sortBag(player, profile, wish, held, null, false);
 		return held;
 	}
 
@@ -2212,7 +2213,7 @@ public final class AiSocial
 	public static List<Item> tradeGear(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish)
 	{
 		final List<Item> out = new ArrayList<>();
-		for (Item it : sortBag(player, profile, wish, null, null).get(AiBrain.Use.TRADE))
+		for (Item it : sortBag(player, profile, wish, null, null, false).get(AiBrain.Use.TRADE))
 		{
 			if (!it.isStackable() && it.isTradeable() && (AiData.getGear(it.getId()) != null) && !AiCrystal.low(player, it)) // ADR-0101, ADR-0103: a piece of the owner's list is broken, not listed.
 			{
@@ -2222,7 +2223,12 @@ public final class AiSocial
 		return out;
 	}
 
-	private static Map<AiBrain.Use, List<Item>> sortBag(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish, List<Item> heldOut, List<Item> stuckOut)
+	static Map<AiBrain.Use, List<Item>> sortForStore(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish)
+	{
+		return sortBag(player, profile, wish, null, null, true);
+	}
+
+	private static Map<AiBrain.Use, List<Item>> sortBag(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish, List<Item> heldOut, List<Item> stuckOut, boolean forStore)
 	{
 		final java.util.Set<Integer> listed = AiBazaar.listedObjects(player.getObjectId());
 		long heldWeight = 0;
@@ -2242,6 +2248,7 @@ public final class AiSocial
 		final java.util.Set<Integer> clanHeld = AiClanStock.heldForClan(player); // ADR-0088: a piece borrowed from the clan, one carried to a live player.
 		final java.util.Set<Integer> kit = AiCompanion.kitObjects(player); // ADR-0089: the pieces of the companion's kit (empty for anybody else).
 		final AiBot worker = AiBotManager.getInstance().getBot(player.getName());
+		final var cargo = AiStoreHunt.cargo(worker);
 		final java.util.Set<Integer> owedCrystals = AiCrystal.owedBy(player.getName()).keySet(); // Review 23.12: a crystallizer's crystals owed to a live player.
 		final boolean roomy = AiBag.freeSlots(player) >= AiBag.ROOM_HOLD;
 		// Core 01.12c (bug report 01.12 #1): a bag at 80 %+ of its slots holds no gear for the Market; the warehouse's free slots are used up
@@ -2270,6 +2277,12 @@ public final class AiSocial
 			{
 				// ADR-0088: the clan's piece is not the bot's to sell, list or store - it waits in the bag for the clan warehouse / its wearer.
 				result.get(AiBrain.Use.KEEP).add(item);
+				continue;
+			}
+			if (cargo.test(item.getId()))
+			{
+				// The shared store has its own capacity, independent of this worker's private warehouse.
+				result.get(forStore ? AiBrain.Use.STORE : AiBrain.Use.KEEP).add(item);
 				continue;
 			}
 			final AiData.Gear g = AiData.getGear(item.getId());

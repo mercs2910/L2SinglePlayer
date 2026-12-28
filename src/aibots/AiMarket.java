@@ -82,6 +82,12 @@ final class AiMarket
 	 */
 	static Map<Integer, Integer> surplusOf(AiBot bot)
 	{
+		return surplusOf(bot, false);
+	}
+
+	/** A requested stack is not for sale. The shared store still observes all personal and quest reserves. */
+	static Map<Integer, Integer> surplusOf(AiBot bot, boolean forStore)
+	{
 		final Map<Integer, Integer> held = new HashMap<>();
 		final Player p = bot.getPlayer();
 		if (p == null)
@@ -90,9 +96,16 @@ final class AiMarket
 		}
 		final AiBrain.Wish wish = bot.getGoals().getWish();
 		final Set<Integer> keep = wish.items();
+		final var cargo = AiStoreHunt.cargo(bot);
 		for (Item it : p.getInventory().getItems())
 		{
-			if (!it.isEquipped() && tradable(it.getId()) && !keep.contains(it.getId()) && !AiBrain.isBagSupply(it.getId()) && !toMerchant(p.getObjectId(), it.getId(), keep)) // Core 05.12: its own consumables are not surplus (were free - Core 26.11c). ADR-0078: nor a recipe for the merchant.
+			if (it.isEquipped() || keep.contains(it.getId()) || AiBrain.isBagSupply(it.getId()))
+			{
+				continue;
+			}
+			// A requested trade good can include a low-grade recipe that would otherwise go to a merchant.
+			final boolean requested = forStore && cargo.test(it.getId());
+			if (requested || tradable(it.getId()) && !toMerchant(p.getObjectId(), it.getId(), keep)) // Core 05.12, ADR-0078.
 			{
 				held.merge(it.getId(), (int) Math.min(Integer.MAX_VALUE, it.getCount()), Integer::sum);
 			}
@@ -118,6 +131,10 @@ final class AiMarket
 		}
 		AiCrystal.owedBy(p.getName()).forEach((id, n) -> out.computeIfPresent(id, (k, v) -> v > n ? v - n : null)); // Review 23.12: a live player's crystals.
 		keepForProofs(out, id -> questReserve(p, id));
+		if (!forStore && AiArtisans.worker(bot))
+		{
+			out.keySet().removeIf(cargo::test);
+		}
 		return out;
 	}
 

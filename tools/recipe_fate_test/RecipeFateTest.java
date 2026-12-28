@@ -773,7 +773,7 @@ public class RecipeFateTest
 		check(out.contains("AiSocial.withdraw(me, it.getId(), it.getCount(), keeper)") && !out.contains("keeper, true)"), "AiTrip.recipesOut: through AiSocial.withdraw, as many as the bag takes (not 'spent at once')");
 		check(!out.contains("nextStep") && !out.contains("_tripStep") && !out.contains("transferItem") && !out.contains("setPlan") && !out.contains("_forced") && !out.contains("find("), "AiTrip.recipesOut: no step, no visit, no trip, no core call of its own");
 		// AiMarket: the surplus, the lab, the lock-free goals, no core call.
-		final String surplus = block(market, "static Map<Integer, Integer> surplusOf(AiBot bot)", "\n\t}\n");
+		final String surplus = block(market, "static Map<Integer, Integer> surplusOf(AiBot bot, boolean forStore)", "\n\t}\n");
 		eq(count(surplus, "!toMerchant(p.getObjectId(), it.getId(), keep)"), 2, "AiMarket.surplusOf: no recipe for the merchant (with the owner - a shot recipe that stood its term too) - of the bag and of the warehouse");
 		eq(count(surplus, "toMerchant("), 2, "AiMarket.surplusOf: no call of the rule without the owner");
 		final String demandBody = block(market, "static Set<Integer> demand()", "\n\t}\n");

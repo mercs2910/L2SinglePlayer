@@ -124,7 +124,8 @@ final class AiStoreAuto
 	{
 		final var profile = AiSocial.profile(p);
 		final Set<Integer> wish = bot.getGoals().getWish().items();
-		final var sorted = AiSocial.sortBag(p, profile, wish);
+		final boolean artisan = pack && (AiArtisans.owner(bot) == owner);
+		final var sorted = artisan ? AiSocial.sortForStore(p, profile, wish) : AiSocial.sortBag(p, profile, wish);
 		final var candidates = new ArrayList<>(sorted.get(AiBrain.Use.STORE));
 		candidates.addAll(sorted.get(AiBrain.Use.TRADE));
 		candidates.addAll(sorted.get(AiBrain.Use.SELL));
@@ -138,7 +139,7 @@ final class AiStoreAuto
 			// When space runs out, keep the next weapon ahead of lower-priority stock.
 			candidates.sort(Comparator.comparingInt(i -> priority.getOrDefault(i.getId(), Integer.MAX_VALUE)));
 		}
-		final Map<Integer, Integer> surplus = AiMarket.surplusOf(bot);
+		final Map<Integer, Integer> surplus = AiMarket.surplusOf(bot, artisan);
 		final Set<Integer> promised = promised(bot, p);
 		final List<AiBot> workers = pack && AiArtisans.worker(bot) ? AiArtisans.members(owner) : List.of();
 		final List<Player> crew = pack ? AiCrew.crew(owner).stream().map(AiBot::getPlayer).toList() : List.of();

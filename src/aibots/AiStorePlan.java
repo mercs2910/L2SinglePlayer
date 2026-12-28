@@ -43,6 +43,7 @@ final class AiStorePlan
 		Item owned;
 		Step step;
 		AiStoreWork work;
+		AiForgeOrder forge;
 		Offer upgrade;
 		boolean blocked;
 		String state = "Збираємо матеріали";
@@ -57,6 +58,10 @@ final class AiStorePlan
 			if ((smith == null) || (j.recipient() != goal.who().getObjectId()) || (j.goal() != goal.item()) || (j.smith() != smith.getObjectId()))
 			{
 				return false;
+			}
+			if (j.forge())
+			{
+				return (forge != null) && forge.matches(j);
 			}
 			return j.service() ? (work != null) && (j.recipe() == work.operation()) && j.terms().equals(work.terms())
 				: (step != null) && (j.recipe() == step.recipe()) && (j.n() == step.batches());
@@ -76,9 +81,12 @@ final class AiStorePlan
 		this.ledger = ledger;
 		final var pack = List.copyOf(access.pack.values());
 		final var bots = AiBotManager.getInstance();
+		final Job approved = ledger.jobs.get(ledger.forge);
 		smith = access.workers().stream().filter(p -> bots.isBot(p) && p.isOnline() && p.hasDwarvenCraft()
 			&& (access.pack.containsKey(p.getObjectId()) || (AiCompanion.owner(p.getName()) == null)))
-			.max(Comparator.comparingInt(Player::getDwarvenCraft).thenComparingInt(p -> access.pack.containsKey(p.getObjectId()) ? 1 : 0)
+			.max(Comparator.comparingInt((Player p) -> ((approved != null) && (approved.smith() == p.getObjectId())) ? 1 : 0)
+				.thenComparingInt(p -> AiForgeTrip.assigned(access.actor, p) ? 1 : 0).thenComparingInt(Player::getDwarvenCraft)
+				.thenComparingInt(p -> access.pack.containsKey(p.getObjectId()) ? 1 : 0)
 				.thenComparingInt(p -> -p.getObjectId())).orElse(null);
 		// An archer pack may only have a spoiler. Keep the shopping list when the smith is on the bench.
 		products = AiStoreWorkshop.products();
@@ -103,6 +111,7 @@ final class AiStorePlan
 				left.merge(item.getId(), item.getCount(), Math::addExact);
 			}
 		}
+		AiForgeOrder.select(products, left, approved);
 		final Map<Integer, Integer> copiesLeft = new HashMap<>();
 		equipment.forEach((id, items) -> copiesLeft.put(id, items.size()));
 		final Set<Integer> ready = new HashSet<>();
@@ -160,6 +169,15 @@ final class AiStorePlan
 				row.state = "Немає доступного рецепта";
 				continue;
 			}
+			// A guaranteed recipe with all components on hand remains a normal workshop request.
+			// Keep the original order after the smith has bought its last component.
+			if (AiForgeOrder.required(f) && ((f.recipe().getSuccessRate() < 100)
+				|| ((approved != null) && (approved.goal() == goal.item()) && (approved.recipient() == goal.who().getObjectId()))
+				|| (f.bill().maximum(left, Integer.MAX_VALUE, true) == 0)))
+			{
+				forge(row, f, access.actor, approved);
+				continue;
+			}
 			allocate(row, f, 1, new HashSet<>());
 			if (!canMake(f))
 			{
@@ -196,6 +214,64 @@ final class AiStorePlan
 				rows.add(row);
 				service(row, offer.cost(), offer.action());
 			}
+		}
+	}
+
+	/** Allocate the full chain before proposing it. Never reserve an impossible NPC scroll or hunt adena. */
+	private void forge(Row row, Formula f, Player owner, Job approved)
+	{
+		final int funds = left.getOrDefault(57, 0);
+		final var order = AiForgeOrder.reserve(row.goal, f, products, left, smith);
+		// Keep scarce materials for the priority weapon. An incomplete shopping list must not
+		// lock all adena against a separate, ready service (for example an SA).
+		final boolean available = canMake(f) && AiForgeTrip.assigned(owner, smith);
+		if (!order.missing.isEmpty() || !available)
+		{
+			left.put(57, funds);
+		}
+		final String odds = " · " + f.recipe().getSuccessRate() + "%";
+		order.cost.forEach((id, n) -> row.cost.add(List.of(id, n, n - order.missing.getOrDefault(id, 0))));
+		row.gather.putAll(order.missing);
+		for (int id : row.gather.keySet())
+		{
+			if ((id != 57) && !AiStoreWorkshop.npcPart(id))
+			{
+				hunt.putIfAbsent(id, hunt.size() + 1);
+			}
+		}
+		if (!available)
+		{
+			row.state = "Потрібен свій коваль · ремесло " + f.recipe().getLevel();
+			return;
+		}
+		if (!row.gather.isEmpty() || (!order.parts.isEmpty() && order.fees.isEmpty()))
+		{
+			row.state = row.gather.containsKey(f.recipe().getRecipeId()) ? "Потрібен сувій рецепта" + odds : "Збір для кузні" + odds;
+			return;
+		}
+		if (equipment.containsKey(row.goal.item()))
+		{
+			left.put(57, funds);
+			row.state = "Спершу видай готову річ";
+			return;
+		}
+		final Job offer = order.job(0, smith);
+		if (ledger.snoozed.getOrDefault(offer.key(), 0L) > System.currentTimeMillis())
+		{
+			left.put(57, funds);
+			row.state = "Пропозицію відкладено";
+			return;
+		}
+		row.forge = order;
+		row.state = "Кузня · потрібна згода" + odds;
+		if ((approved != null) && row.matches(approved, smith))
+		{
+			row.state = "Коваль виконує замовлення" + odds;
+			next = row;
+		}
+		else if ((approved == null) && (next == null))
+		{
+			next = row;
 		}
 	}
 
@@ -397,7 +473,7 @@ final class AiStorePlan
 	/** A single proposed workshop step. Never change an existing ticket's recipe or recipient. */
 	void propose(AiStoreAccess access, AiStoreBox box)
 	{
-		AiStoreHunt.update(access.actor, ledger.auto == AiStoreLedger.OFF ? Map.of() : hunt);
+		AiStoreHunt.update(access.actor, hunt, ledger.auto);
 		for (Job job : List.copyOf(ledger.jobs.values()))
 		{
 			if ((job.goal() > 0) && !current(job))
@@ -407,6 +483,11 @@ final class AiStorePlan
 		}
 		if (next == null)
 		{
+			return;
+		}
+		if (next.forge != null)
+		{
+			queue(next.forge.job(ledger.next(), smith));
 			return;
 		}
 		if (next.work != null)
@@ -504,6 +585,11 @@ final class AiStorePlan
 		return true;
 	}
 
+	AiForgeOrder forge(Job job)
+	{
+		return job.forge() && current(job) ? next.forge : null;
+	}
+
 	AiStoreWork work(Job job)
 	{
 		return job.service() && current(job) ? next.work : null;
@@ -548,9 +634,10 @@ final class AiStorePlan
 			card.put("state", state);
 			card.put("cost", row.cost);
 			card.put("gather", row.gather.entrySet().stream().map(e -> List.of(e.getKey(), e.getValue())).toList());
-			card.put("step", row.step == null ? 0 : row.step.item());
+			card.put("step", row.forge != null ? g.item() : row.step == null ? 0 : row.step.item());
 			card.put("job", job);
-			card.put("ready", ((row.step != null) || (row.work != null)) && !row.blocked);
+			card.put("ready", ((row.step != null) || (row.work != null) || (row.forge != null)) && !row.blocked
+				&& ((job == 0) || (ledger.forge != job)));
 			card.put("owned", row.owned != null);
 		}
 		final String note = rows.isEmpty() ? "Доступних покращень для загону немає."

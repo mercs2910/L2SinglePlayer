@@ -85,7 +85,8 @@ public final class StoreWorkshopTest
 				check((b != null) && (b.mp() > 0) && (b.maximum(b.cost(), b.mp(), false) == 1), r.getRecipeName());
 				// Titan Key requires quest items. The ring and bead are themselves quest items.
 				final boolean quest = (r.getItemId() == 3030) || (r.getItemId() == 3139) || (r.getItemId() == 3136);
-				check(allowed != quest, "Store rules " + r.getRecipeName());
+				final boolean townOnly = (r.getItemId() >= 5551) && (r.getItemId() <= 5554);
+				check(allowed == (!quest && !townOnly), "Store rules " + r.getRecipeName());
 				safe++;
 			}
 			else

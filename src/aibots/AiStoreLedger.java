@@ -33,6 +33,8 @@ final class AiStoreLedger
 	static final int MATERIALS = 1;
 	static final int ALL = 2;
 	int auto = ALL;
+	// One approval for one named attempt. The active job always holds only the unpaid remainder.
+	int forge;
 	private record Grant(int who, int type, int count) {}
 	private final Map<Integer, Grant> grants = new HashMap<>();
 	private int serial;
@@ -43,7 +45,12 @@ final class AiStoreLedger
 	{
 		boolean service()
 		{
-			return (recipe >= AiStoreWork.DUAL) && (recipe <= AiStoreWork.AUGMENT);
+			return (recipe >= AiStoreWork.DUAL) && (recipe <= AiStoreWork.FORGE);
+		}
+
+		boolean forge()
+		{
+			return recipe == AiStoreWork.FORGE;
 		}
 
 		String key()
@@ -125,6 +132,10 @@ final class AiStoreLedger
 					final Job job = Job.read((List<?>) row);
 					jobs.put(job.id, job);
 				}
+				if ((data.get("forge") instanceof Number n) && jobs.containsKey(n.intValue()) && jobs.get(n.intValue()).forge())
+				{
+					forge = n.intValue();
+				}
 				((Map<?, ?>) data.get("scrap")).forEach((id, type) -> scrap.put(Integer.parseInt((String) id), ((Number) type).intValue()));
 				((Map<?, ?>) data.get("wait")).forEach((key, until) -> snoozed.put((String) key, ((Number) until).longValue()));
 				((List<?>) data.get("log")).forEach(line -> log.add((String) line));
@@ -139,7 +150,7 @@ final class AiStoreLedger
 			return;
 		}
 		final String state = AiConsole.json(Map.of("serial", serial, "jobs", jobs.values().stream().map(Job::fields).toList(),
-			"scrap", scrap, "wait", snoozed, "log", log, "auto", auto, "grants", grants.entrySet().stream()
+			"scrap", scrap, "wait", snoozed, "log", log, "auto", auto, "forge", forge, "grants", grants.entrySet().stream()
 				.map(e -> List.of(e.getKey(), e.getValue().who, e.getValue().type, e.getValue().count)).toList()));
 		try (var con = DatabaseFactory.getConnection(); var st = con.prepareStatement(
 			"INSERT INTO ai_shared_store(owner_id,state) VALUES(?,?) ON DUPLICATE KEY UPDATE state=VALUES(state)"))
@@ -225,12 +236,21 @@ final class AiStoreLedger
 	/** Replanning is not a refusal. A previous goal may become relevant again. */
 	void retire(Job job)
 	{
+		if (forge == job.id)
+		{
+			forge = 0;
+			record("Кузня №" + job.id + " · зупинено через зміну умов. Готові складники на складі.");
+		}
 		jobs.remove(job.id);
 		dirty = true;
 	}
 
 	void close(Job job)
 	{
+		if (forge == job.id)
+		{
+			forge = 0;
+		}
 		jobs.remove(job.id);
 		snoozed.put(job.key(), System.currentTimeMillis() + 600_000);
 		dirty = true;

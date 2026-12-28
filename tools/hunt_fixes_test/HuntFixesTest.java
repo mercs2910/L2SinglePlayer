@@ -145,7 +145,7 @@ public final class HuntFixesTest
 		check(desk.contains("!AiSocial.mayChange(p, item)") && (desk.indexOf("!AiSocial.mayChange(p, item)") < desk.indexOf("p.useEquippableItem(item, true)")), "the captain can only change permitted equipment");
 		final String workshop = src(root, "AiStoreBox.java");
 		check((count(workshop, "!work.issue(smith).isEmpty()") >= 2)
-			&& method(src(root, "AiStoreWork.java"), "private static boolean busy(Player p)").contains("AiSocial.handsLocked(p)")
+			&& method(src(root, "AiStoreWork.java"), "static boolean busy(Player p)").contains("AiSocial.handsLocked(p)")
 			&& src(root, "AiStoreUpgrade.java").contains("AiSocial.handsLocked(p)"), "the store checks locked hands at proposal and again before changing worn gear");
 		final String social = src(root, "AiSocial.java");
 		check(social.contains("static boolean handsLocked(Player player)") && social.contains("player.isCursedWeaponEquipped()"), "AiSocial.handsLocked asks the core's flag");

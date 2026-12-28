@@ -5,6 +5,9 @@ import static org.l2jmobius.gameserver.aibots.CombatArena.*;
 import java.util.Map;
 import java.util.Set;
 
+import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
+import org.l2jmobius.gameserver.entity.zone.ZoneId;
+
 /** Installed Interlude data, real level penalties and both careers before the class change. */
 final class ArtisanRouteChecks {
     static void ammoRoute() {
@@ -37,7 +40,74 @@ final class ArtisanRouteChecks {
         if (dp==0) check(trip.equals(AiBrain.planTrip(s,40,AiSupply.Rates.NONE,false)),"ordinary budget without a penalty");
     }
 
-    static void verify(Map<Integer,AiBot> workers) {
+    static void materialRoute() {
+        var wanted=Map.of(7580,1,7579,2,4039,3);
+        var source=AiArtisanRoute.select(Set.of(),wanted,80,80,true,z->true);
+        check(source!=null && source.zone().id()==763 && source.mobs().equals(Set.of(22171)),
+            "skip the unavailable bow scroll and seek its shaft before the more common mold glue");
+        var travel=AiFarm.huntCut(80,82698,148598,-3473,500000,Set.of(763,766));
+        var fallback=AiArtisanRoute.select(Set.of(),wanted,80,80,true,travel);
+        check(fallback!=null && fallback.mobs().equals(Set.of(21371)) && travel.test(fallback.zone()),
+            "a real route from Giran to a reachable alternative shaft camp");
+        var shafts=Map.of(7579,1);
+        check(AiArtisanRoute.select(Set.of(),shafts,80,80,false,z->true)==null
+            && AiArtisanRoute.select(Set.of(),shafts,79,79,true,z->true)==null
+            && AiArtisanRoute.select(Set.of(),shafts,80,80,true,z->false)==null,
+            "do not force an unreachable, too strong or spoil-only supplier without the required skills");
+        check(AiArtisanRoute.select(Set.of(),Map.of(7580,1,57,2),80,84,true,z->true)==null,
+            "no source for the final recipe and no automatic adena hunt");
+        var novice=AiArtisanRoute.select(Set.of(2135),Map.of(1864,1),10,13,true,z->true);
+        check(novice!=null && novice.zone().id()==33 && novice.mobs().contains(20326),
+            "an early recipe still outranks the captain's raw materials");
+    }
+
+    private static void cargo(AiBot worker) throws Exception {
+        var p=worker.getPlayer();
+        var owner=AiArtisans.owner(worker);
+        var previous=AiStoreHunt.items(owner);
+        var wanted=Map.of(7579,1,7580,2,57,3);
+        var box=AiStoreBox.of(id(owner));
+        boolean town=p.isInsideZone(ZoneId.PEACE);
+        try {
+            AiStoreHunt.update(owner,wanted,AiStoreLedger.OFF);
+            check(AiStoreHunt.items(owner).isEmpty(),"manual deposits disable targeted gathering");
+            AiStoreHunt.update(owner,wanted,AiStoreLedger.MATERIALS);
+            check(AiStoreHunt.items(owner).equals(Map.of(7579,1)),"materials-only excludes the bow recipe and adena");
+            AiStoreHunt.update(owner,wanted,AiStoreLedger.ALL);
+            if(!town)p.setInsideZone(ZoneId.PEACE,true);
+            var shaft=give(p,7579,2);
+            var scroll=give(p,7580,1);
+            var money=p.getAdena();
+            var bag=AiSocial.sortBag(p,AiSocial.profile(p),worker.getGoals().getWish().items());
+            var sale=AiMarket.surplusOf(worker);
+            check(bag.get(AiBrain.Use.KEEP).containsAll(java.util.List.of(shaft,scroll))
+                && !sale.containsKey(7579) && !sale.containsKey(7580)
+                && AiSocial.sellToNpc(p,shaft,null)==0 && AiSocial.sellToNpc(p,scroll,null)==0,
+                "the merchant and new market lots cannot take requested parts or a scroll without monster sources");
+            var ledger=new AiStoreLedger(id(owner));
+            ledger.issued(p,shaft,1);
+            ledger.save();
+            AiStoreAuto.pack(owner,worker,p);
+            check(qty(p,7579)==1 && qty(p,7580)==0 && p.getAdena()==money,
+                "only the unreserved shaft and the recipe go to the captain's store");
+            for(int item:new int[]{7579,7580}){
+                var stack=box.getItemByItemId(item);
+                check(stack!=null && box.give(owner,java.util.List.of(owner),stack.getObjectId(),1),
+                    "a real, withdrawable item in the right store "+item);
+                owner.destroyItemByItemId(ItemProcessType.DESTROY,item,1,null,false);
+            }
+            p.destroyItemByItemId(ItemProcessType.DESTROY,7579,1,null,false);
+            ledger=new AiStoreLedger(id(owner));
+            ledger.reconcile(p);
+            ledger.save();
+        } finally {
+            if(!town)p.setInsideZone(ZoneId.PEACE,false);
+            AiStoreHunt.update(owner,previous);
+        }
+        pass("captain's material route, protected bow parts and quest recipe, physical deposit after personal reserves");
+    }
+
+    static void verify(Map<Integer,AiBot> workers) throws Exception {
         check(!AiArtisanRoute.canPayClass(1_000_359,1_000_000) && AiArtisanRoute.canPayClass(1_004_100,1_000_000),
             "a self-funded second transfer leaves enough for the return trip");
         recovery(21,15,19767,0,0,3);
@@ -105,6 +175,8 @@ final class ArtisanRouteChecks {
         check(shots!=null && shots.mobs().stream().anyMatch(id->AiData.getFarmMobs(3032).stream()
             .anyMatch(m->m.npcId()==id) || AiData.getFarmMobs(1804).stream().anyMatch(m->m.npcId()==id)),"available D shot recipe zone");
         ammoRoute();
+        materialRoute();
+        cargo(workers.get(55));
         var scout=workers.get(55).getPlayer();
         var smith=workers.get(57).getPlayer();
         var mate=workers.get(17).getPlayer();

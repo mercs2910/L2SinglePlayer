@@ -15,9 +15,11 @@ import org.l2jmobius.gameserver.entity.actor.Player;
 /** Private hunting goals of one artisan leader. Ordinary hunters and player-led trips keep their own route. */
 final class AiArtisanRoute
 {
-	private record Source(int scroll, int lastLevel, AiData.FarmMob mob) {}
+	private static final int URGENT_BOOK = 0, STORE = 1, BOOK = 2;
+	private record Source(int item, int priority, int rank, AiData.FarmMob mob) {}
 
 	private Map<Integer, Integer> _wanted = Map.of();
+	private Map<Integer, Integer> _materials = Map.of();
 	private AiFarm.Target _target;
 	private int _level, _cap;
 	private boolean _spoil;
@@ -124,11 +126,14 @@ final class AiArtisanRoute
 			return null;
 		}
 		final var wanted = AiStoreHunt.items(lead);
+		final var worker = AiBotManager.getInstance().getBot(lead.getName());
+		final var materials = AiStoreHunt.items(AiArtisans.owner(worker));
 		_earning = earnFirst(_earning, level, lead.getAdena());
-		if (wanted.isEmpty() || _earning || party.getMembers().stream().anyMatch(AiArtisanRoute::needsRecovery))
+		if ((wanted.isEmpty() && materials.isEmpty()) || _earning || party.getMembers().stream().anyMatch(AiArtisanRoute::needsRecovery))
 		{
 			_target = null;
 			_wanted = Map.of();
+			_materials = Map.of();
 			return null;
 		}
 		cap = recipeCap(lead, cap);
@@ -144,7 +149,7 @@ final class AiArtisanRoute
 		// Travelling changes the route score at every gatekeeper. A party was repeatedly
 		// turning around mid-journey. A new scroll, a lower cap or a blocked camp still wins.
 		if (keepPlan(_target != null, now - _started, now < _checkAt, level == _level, _cap, cap)
-			&& (spoil == _spoil) && wanted.equals(_wanted)
+			&& (spoil == _spoil) && wanted.equals(_wanted) && materials.equals(_materials)
 			&& ((_target == null) || !excluded.get().contains(_target.zone().id())))
 		{
 			return _target;
@@ -164,8 +169,9 @@ final class AiArtisanRoute
 		_cap = cap;
 		_spoil = spoil;
 		_wanted = wanted;
+		_materials = materials;
 		_checkAt = now + 30_000;
-		final AiFarm.Target next = select(wanted.keySet(), level, cap, spoil,
+		final AiFarm.Target next = select(wanted.keySet(), materials, level, cap, spoil,
 			AiFarm.huntCut(work.getAsInt(), lead.getX(), lead.getY(), lead.getZ(), adena, blocked));
 		if ((next != null) && (_target != null) && (next.zone().id() == _target.zone().id())
 			&& next.mobs().equals(_target.mobs()) && Arrays.deepEquals(next.zone().spots(), _target.zone().spots()))
@@ -189,11 +195,30 @@ final class AiArtisanRoute
 	 * Do not limit the search by craft rank. The smith can keep a scroll until the next profession. */
 	static AiFarm.Target select(Set<Integer> missing, int level, int cap, boolean spoil, Predicate<AiData.Zone> reachable)
 	{
+		return select(missing, Map.of(), level, cap, spoil, reachable);
+	}
+
+	/** Before the second profession finish the early recipe book. Later give the captain's queue
+	 * priority over scrolls that will still have a usable source in three levels. */
+	static AiFarm.Target select(Set<Integer> missing, Map<Integer, Integer> materials, int level, int cap, boolean spoil,
+		Predicate<AiData.Zone> reachable)
+	{
 		final var choices = new ArrayList<Source>();
-		for (int scroll : missing)
+		final var items = new HashSet<>(missing);
+		items.addAll(materials.keySet());
+		for (int item : items)
 		{
-			final var rows = AiData.getFarmMobs(scroll);
-			final int last = rows.stream().mapToInt(AiData.FarmMob::level).max().orElse(0);
+			final boolean book = missing.contains(item);
+			if (!book && (!AiClanStock.pooled(item) || AiBag.expensive(item)))
+			{
+				continue;
+			}
+			final var rows = AiData.getFarmMobs(item);
+			final int last = rows.stream().filter(m -> (!m.spoil() || spoil) && (m.chance() > 0) && (m.count() > 0))
+				.mapToInt(AiData.FarmMob::level).max().orElse(0);
+			final boolean urgent = book && ((level < 40) || !AiFarm.fits(last, level + 3));
+			final int priority = urgent ? URGENT_BOOK : materials.containsKey(item) ? STORE : BOOK;
+			final int rank = priority == STORE ? materials.get(item) : last;
 			for (var mob : rows)
 			{
 				if ((mob.level() > cap) || !AiFarm.fits(mob.level(), level) || (mob.spoil() && !spoil)
@@ -201,12 +226,12 @@ final class AiArtisanRoute
 				{
 					continue;
 				}
-				choices.add(new Source(scroll, last, mob));
+				choices.add(new Source(item, priority, rank, mob));
 			}
 		}
-		choices.sort(Comparator.comparingInt(Source::lastLevel)
+		choices.sort(Comparator.comparingInt(Source::priority).thenComparingInt(Source::rank)
 			.thenComparingDouble(row -> -AiFarm.score(row.mob(), level))
-			.thenComparingInt(Source::scroll).thenComparingInt(row -> row.mob().zoneId()));
+			.thenComparingInt(Source::item).thenComparingInt(row -> row.mob().zoneId()));
 		for (Source source : choices)
 		{
 			final var zone = AiData.getZone(source.mob().zoneId());
@@ -218,7 +243,8 @@ final class AiArtisanRoute
 			final Set<Integer> targets = new HashSet<>();
 			for (Source other : choices)
 			{
-				if (other.mob().zoneId() == zone.id())
+				if ((other.mob().zoneId() == zone.id()) && (source.priority() == STORE
+					? ((other.priority() == STORE) && (other.rank() == source.rank())) : (other.priority() != STORE)))
 				{
 					targets.add(other.mob().npcId());
 				}

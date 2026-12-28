@@ -22,6 +22,7 @@ record AiStoreWork(Goal goal, Offer offer, Map<Item, Integer> payment, String te
 	static final int SA = DUAL + 1;
 	static final int ENCHANT = DUAL + 2;
 	static final int AUGMENT = DUAL + 3;
+	static final int FORGE = DUAL + 4;
 
 	int operation()
 	{
@@ -72,7 +73,7 @@ record AiStoreWork(Goal goal, Offer offer, Map<Item, Integer> payment, String te
 			offer == null ? 0 : offer.item().getEnchantLevel(), 0, operation(), 0, by, terms, goal.who().getObjectId(), goal.item());
 	}
 
-	private static boolean busy(Player p)
+	static boolean busy(Player p)
 	{
 		return !AiAct.canUseItems(p) || AiSocial.handsLocked(p) || !p.isOnline() || p.isInCombat() || p.isAttackingNow() || p.isCastingNow()
 			|| p.isCrafting() || p.isProcessingTransaction() || p.isTeleporting() || p.isInStoreMode() || p.isFishing()

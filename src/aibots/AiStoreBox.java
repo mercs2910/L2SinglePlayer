@@ -342,7 +342,20 @@ final class AiStoreBox extends ItemContainer
 	 * input may be chosen by template, even when it has the same enchant level. */
 	synchronized boolean craft(Player smith, int breakObjectId, Map<Integer, Integer> input, Map<Integer, Integer> output)
 	{
-		if (blocked || !ready(smith) || input.isEmpty() || output.isEmpty())
+		return !output.isEmpty() && applyCraft(smith, breakObjectId, input, output);
+	}
+
+	/** A failed risky recipe spends its bill once and never produces an item. */
+	synchronized boolean failedAttempt(Player smith, AiStoreWorkshop.Formula recipe)
+	{
+		final var r = recipe.recipe();
+		return (r.getSuccessRate() < 100) && (AiStoreWorkshop.forgeFormula(r) != null)
+			&& applyCraft(smith, 0, recipe.bill().cost(), Map.of());
+	}
+
+	private boolean applyCraft(Player smith, int breakObjectId, Map<Integer, Integer> input, Map<Integer, Integer> output)
+	{
+		if (blocked || !ready(smith) || input.isEmpty())
 		{
 			return false;
 		}

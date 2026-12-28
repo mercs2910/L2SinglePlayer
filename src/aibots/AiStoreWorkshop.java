@@ -132,7 +132,13 @@ final class AiStoreWorkshop
 	/** Exact RecipeData quantities. Reject unsupported resource costs instead of quietly making them free. */
 	static Bill bill(RecipeList r)
 	{
-		if ((r == null) || (r.getId() <= 0) || (r.getSuccessRate() != 100) || (r.getCount() <= 0) || (r.getRecipes().length == 0))
+		return bill(r, false);
+	}
+
+	private static Bill bill(RecipeList r, boolean explicitRisk)
+	{
+		if ((r == null) || (r.getId() <= 0) || (r.getSuccessRate() <= 0) || (r.getSuccessRate() > 100)
+			|| (!explicitRisk && (r.getSuccessRate() != 100)) || (r.getCount() <= 0) || (r.getRecipes().length == 0))
 		{
 			return null;
 		}
@@ -192,8 +198,30 @@ final class AiStoreWorkshop
 
 	static Formula formula(RecipeList r)
 	{
-		final Bill bill = bill(r);
-		if (bill == null)
+		return formula(r, false);
+	}
+
+	static boolean npcPart(int id)
+	{
+		return (id >= 5551) && (id <= 5554);
+	}
+
+	/** Chance recipes are never part of the ordinary workshop. Only a named, single-attempt forge order may use one. */
+	static Formula forgeFormula(RecipeList r)
+	{
+		if ((r == null) || !r.isDwarvenRecipe() || (r.getCount() != 1))
+		{
+			return null;
+		}
+		final Formula f = formula(r, true);
+		return (f != null) && f.gear() && f.bill().cost().containsKey(r.getRecipeId())
+			&& f.bill().cost().keySet().stream().anyMatch(AiStoreWorkshop::npcPart) ? f : null;
+	}
+
+	private static Formula formula(RecipeList r, boolean explicitRisk)
+	{
+		final Bill bill = bill(r, explicitRisk);
+		if ((bill == null) || npcPart(r.getItemId()))
 		{
 			return null;
 		}

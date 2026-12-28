@@ -1188,6 +1188,8 @@ final class StoreChecks {
         ArtisanRecipeChecks.verify(second);
         ArtisanOrderChecks.verify(second);
         ArtisanRecipeChecks.collection(second);
+        ForgeCatalogChecks.verify(second.get(57).getPlayer());
+        ForgeTravelChecks.verify(captain,second.get(57));
         ArtisanBookChecks.verify(captain,second.get(57));
         int restedSmith=id(second.get(57).getPlayer());
         TuitionChecks.verify(captain,second.get(55));
@@ -1356,5 +1358,6 @@ final class StoreChecks {
         duals();
         shotTrade();
         ShotMarketChecks.restore();
+        ForgeOrderChecks.verify();
     }
 }

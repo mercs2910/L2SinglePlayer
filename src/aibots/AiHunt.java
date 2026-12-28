@@ -374,10 +374,10 @@ final class AiHunt
 				() -> workLevel(player), this::excludedZones, now < _noGkUntil ? 0 : player.getAdena(), now);
 			if ((target != null) && (_farmZone != target.zone()))
 			{
-				_bot.event("zone", "Похід за рецептом · " + target.zone().name());
+				_bot.event("zone", "Похід за ресурсами й рецептами · " + target.zone().name());
 				if (dbg())
 				{
-					dbg("FARM", "artisan recipe zone #" + target.zone().id() + " " + target.zone().name() + " targets " + target.mobs());
+					dbg("FARM", "artisan supplies zone #" + target.zone().id() + " " + target.zone().name() + " targets " + target.mobs());
 				}
 			}
 		}
