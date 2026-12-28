@@ -215,7 +215,7 @@ final class AiStoreWorkshop
 		}
 		final Formula f = formula(r, true);
 		return (f != null) && f.gear() && f.bill().cost().containsKey(r.getRecipeId())
-			&& f.bill().cost().keySet().stream().anyMatch(AiStoreWorkshop::npcPart) ? f : null;
+			&& (f.bill().cost().keySet().stream().anyMatch(AiStoreWorkshop::npcPart) || AiRecipeQuest.source(r.getRecipeId())) ? f : null;
 	}
 
 	private static Formula formula(RecipeList r, boolean explicitRisk)

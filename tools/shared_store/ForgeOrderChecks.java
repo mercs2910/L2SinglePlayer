@@ -149,6 +149,12 @@ final class ForgeOrderChecks {
         check(npc!=null && npc.isSpawned(),"live Pushkin");
         maker.setXYZ(npc.getX()+3000,npc.getY(),npc.getZ());
         var box=AiStoreBox.of(id(captain));
+        if(trial==Trial.RISK){
+            var empty=target(view(captain),bow);
+            var route=AiRecipeQuest.choose(captain,maker);
+            check(row(empty,"gather",0,scroll)!=null && route!=null && route.scroll()==scroll && route.quest()==617,
+                "a real empty store generates the bow recipe order without a manual quest "+route);
+        }
         var bill=new HashMap<Integer,Integer>();
         for(var part:formula.getRecipes())bill.merge(part.getItemId(),part.getQuantity(),Math::addExact);
         check(bill.remove(HOLDER)==holders && bill.get(scroll)==1,"Interlude Draconic ingredients "+bill);
@@ -173,6 +179,7 @@ final class ForgeOrderChecks {
         var before=stockOf(box);
         var desk=view(captain);
         int job=quote(desk,maker,bow,bill,rate);
+        if(trial==Trial.RISK)check(!AiStoreHunt.items(captain).containsKey(scroll),"stocked recipe clears its hunt order");
         sample(captain,"forge-"+rate);
         if(trial==Trial.REFUSE){
             // Keep enough materials for the cheaper variant. The old 100% consent must not authorize a 60% roll.

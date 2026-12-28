@@ -1092,6 +1092,13 @@ final class StoreChecks {
         captain=member;
         AiCompanionState.take(archer.getName(),captain.getName(),any->true);
         var second=artisanParty(1,ALL_TRADES,null);
+        // The scripted fixtures below drive these five workers one tick at a time. As in CombatArena,
+        // do not let a background shopping trip race the quest driver while it waits for actual movement.
+        for(String field:List.of("_seekTask","_pumpTask")){
+            var timer=AiBot.class.getDeclaredField(field);
+            timer.setAccessible(true);
+            for(var bot:second.values())((java.util.concurrent.Future<?>)timer.get(bot)).cancel(false);
+        }
         var names=new HashSet<String>();
         for(int job:ALL_TRADES)names.add(props.getProperty("artisan.name."+job));
         for(var bot:second.values())check(!names.contains(bot.getName()),"unique artisans per captain "+bot.getName());
@@ -1190,6 +1197,10 @@ final class StoreChecks {
         ArtisanRecipeChecks.collection(second);
         ForgeCatalogChecks.verify(second.get(57).getPlayer());
         ForgeTravelChecks.verify(captain,second.get(57));
+        RecipeCounterChecks.verify(second.get(57).getPlayer());
+        RecipeQuestChecks.verify(captain,second);
+        DinnQuestChecks.verify(captain);
+        RecipeSourceChecks.verify(captain,second);
         ArtisanBookChecks.verify(captain,second.get(57));
         int restedSmith=id(second.get(57).getPlayer());
         TuitionChecks.verify(captain,second.get(55));

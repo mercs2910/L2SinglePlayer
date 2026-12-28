@@ -44,7 +44,7 @@ final class AiStoreHunt
 		}
 		final var wanted = new HashMap<>(shortageRanks);
 		wanted.keySet().removeIf(id -> (id == 57) || ((policy != AiStoreLedger.ALL)
-			&& (!AiClanStock.pooled(id) || "recipe".equals(AiData.getGood(id).cls()))));
+			&& (!AiClanStock.pooled(id) || AiRecipeQuest.source(id) || "recipe".equals(AiData.getGood(id).cls()))));
 		update(owner, wanted);
 	}
 
@@ -83,7 +83,8 @@ final class AiStoreHunt
 	static IntPredicate cargo(AiBot bot)
 	{
 		final var wanted = items(AiArtisans.owner(bot));
-		return wanted.isEmpty() ? id -> false : id -> wanted.containsKey(id) && AiClanStock.pooled(id) && !AiBag.expensive(id);
+		final int delivery = AiArtisans.worker(bot) ? AiRecipeQuest.cargo(bot.getPlayer()) : 0;
+		return id -> ((delivery != 0) && (id == delivery)) || (wanted.containsKey(id) && AiClanStock.pooled(id) && !AiBag.expensive(id));
 	}
 
 	/** The caller has already applied the captain's orders, danger checks and the nearest-six limit.

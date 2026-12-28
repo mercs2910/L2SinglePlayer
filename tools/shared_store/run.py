@@ -38,6 +38,7 @@ class IsolatedRunner:
             cmd = [cmd[0], '-J-Djava.io.tmpdir=' + str(work), *cmd[1:]]
             if not options.fixture:
                 cmd += [base / name for name in (
+                    'RecipeCounterChecks.java', 'RecipeQuestChecks.java', 'DinnQuestChecks.java', 'RecipeSourceChecks.java',
                     'ForgeCatalogChecks.java', 'ForgeTravelChecks.java', 'ForgeOrderChecks.java',
                     'StoreChecks.java', 'ShotMarketChecks.java', 'SpoilTripChecks.java', 'ArtisanBookChecks.java',
                     'NoticeChecks.java', 'DropNoticeChecks.java', 'TuitionChecks.java',

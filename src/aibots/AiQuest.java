@@ -179,6 +179,11 @@ final class AiQuest
 	private long _questMs;
 	// R4-fix U7: the bot asked its party for help with the quest / the party agreed.
 	private volatile boolean _partyQuest;
+	// The captain only nominates a goal. State changes and dialog always run on the leader's tick.
+	private volatile AiRecipeQuest.Order _requested;
+	private volatile AiRecipeQuest.Order _recipe;
+	private volatile long _recipeRetry;
+	private int _rooneyX, _rooneyY, _rooneyZ;
 	private volatile String _partyAsked;
 	// ADR-0059: the forced quest (the GM's "take" - strict false, the quest lab - strict true). The GM's thread sets these fields, the
 	// bot's own tick applies them (the quest fields belong to the tick): a strict switch leaves the quest at hand, a GM drop gives it up.
@@ -445,6 +450,75 @@ final class AiQuest
 		_partyAsked = null;
 	}
 
+	void orderRecipe(Player captain, Player p, long now)
+	{
+		if ((_forced != 0) || (now < _recipeRetry) || (_artisanUntil != 0) || professionPlan(_active)
+			|| _bot.getGoals().isOnTrip() || _bot.getGroup().earnFare() || p.isAlikeDead() || (p.getKarma() > 0))
+		{
+			_requested = null;
+			return;
+		}
+		final var current = _recipe;
+		_requested = ((current != null) && current.current(_bot, p)) ? current : AiRecipeQuest.choose(captain, p,
+			id -> (_banned.getOrDefault(id, 0L) <= now) && !refusedToAll(id, p.getLevel()));
+	}
+
+	int recipeScroll()
+	{
+		final var order = _requested;
+		return order == null ? 0 : order.scroll();
+	}
+
+	String recipeStatus(Player p)
+	{
+		final var order = _requested;
+		return order == null ? null : order.status(p);
+	}
+
+	private void recipeTick(Player player, long now)
+	{
+		final var order = _requested;
+		if ((order == null) && (_recipe == null))
+		{
+			return;
+		}
+		if ((player == null) || (_forced != 0) || (order == null) || !order.current(_bot, player)
+			|| professionPlan(_active) || (_artisanUntil != 0) || _bot.getGroup().earnFare())
+		{
+			_requested = null;
+			if (_recipe != null)
+			{
+				// Discard only the AI destination. Never abort the character's quest or discard earned tokens.
+				_bot.getRescue().questEnded(_recipe.quest());
+				end();
+			}
+			return;
+		}
+		if (order.equals(_recipe) || player.isAlikeDead() || player.isTeleporting() || isPaused(player)
+			|| _bot.isUnderAttack() || _bot.getRescue().holds() || (proofPick(player) != null))
+		{
+			return;
+		}
+		final var plan = AiQuestPlan.get(order.quest());
+		if ((plan == null) || (player.getLevel() < plan.min()))
+		{
+			return;
+		}
+		if (_active != null)
+		{
+			end();
+		}
+		_recipe = order;
+		_requested = order;
+		setPartyQuest(true);
+		_active = plan;
+		_activeSince = now;
+		_cond = -1;
+		_started = false;
+		_asked.clear();
+		_bot.event("quest", "Похід за рецептом · " + plan.name() + " · " + order.status(player));
+	}
+
 	/** The pilgrim must earn the kill personally. Let the others cover the temple approach. */
 	boolean pilgrimRun(Player p, long now)
 	{
@@ -498,6 +572,7 @@ final class AiQuest
 		final long dt = _lastTick == 0 ? 0 : Math.min(10_000, now - _lastTick);
 		_lastTick = now;
 		requests();
+		recipeTick(player, now);
 		if ((_artisanUntil != 0) && ((now >= _artisanUntil) || ((player != null) && isPaused(player))))
 		{
 			deferArtisanShots(0, AiQuestLog.CODE_TIMEOUT, "back to artisan party", now);
@@ -727,6 +802,11 @@ final class AiQuest
 		{
 			_condSince = _pilgrimKillAt;
 		}
+		if ((_recipe != null) && (plan.id() == AiDinnQuest.QUEST) && (_lastKillMob == AiDinnQuest.ANCIENT_EGG)
+			&& (_lastKillAt > _condSince))
+		{
+			_condSince = _lastKillAt; // A real attempt at the rare egg, even if it did not drop.
+		}
 		progress(player, plan, now, qs);
 		if (AiQuestWork.timedOut(now - _condSince, now - _activeSince, STEP_TIMEOUT_MS, QUEST_TIMEOUT_MS))
 		{
@@ -805,6 +885,12 @@ final class AiQuest
 			}
 			case "hunt":
 			{
+				if ((_recipe != null) && (plan.id() == AiDinnQuest.QUEST))
+				{
+					_activity = _recipe.status(player);
+					return AiDinnQuest.ready(player) ? talkTo(player, plan, plan.startNpc(), plan.startXyz(), "вибрати рецепт")
+						: huntFor(player, plan, AiDinnQuest.hunt(player, step));
+				}
 				if (openHunt(plan, step))
 				{
 					return openHunt(player, plan, step);
@@ -1007,7 +1093,7 @@ final class AiQuest
 		if (_itemSigSet)
 		{
 			_condSince = now;
-			if (plan.kinds().contains("prof2") && gained)
+			if ((plan.kinds().contains("prof2") || (_recipe != null)) && gained)
 			{
 				// A single trial can contain several long hunts. Keep the idle timeout,
 				// but do not abandon a productive collection after 90 minutes.
@@ -1372,6 +1458,33 @@ final class AiQuest
 	 */
 	private boolean openHunt(Player player, AiQuestPlan.Plan plan, AiQuestPlan.Step step)
 	{
+		if ((_recipe != null) && ((plan.id() == AiRecipeCounter.QUEST) || (plan.id() == 619)))
+		{
+			_activity = _recipe.status(player);
+			final var source = AiData.getCraftQuest(plan.id());
+			if (AiRecipeQuest.count(player, source.collect()) < _recipe.need())
+			{
+				return huntFor(player, plan, step);
+			}
+			if (plan.id() == 619)
+			{
+				return talkTo(player, plan, plan.startNpc(), plan.startXyz(), "обміняти реліквії");
+			}
+			final Npc rooney = AiRecipeCounter.find(player);
+			if (rooney == null)
+			{
+				_bot.getHunt().setQuestTarget(null, null, false);
+				return false;
+			}
+			if ((_rooneyX != rooney.getX()) || (_rooneyY != rooney.getY()) || (_rooneyZ != rooney.getZ()))
+			{
+				_bot.getHunt().setQuestTarget(null, null, false);
+				_rooneyX = rooney.getX();
+				_rooneyY = rooney.getY();
+				_rooneyZ = rooney.getZ();
+			}
+			return talkTo(player, plan, AiRecipeCounter.ROONEY, new int[] {_rooneyX, _rooneyY, _rooneyZ}, "вибрати рецепт у Руні");
+		}
 		final boolean firstGrant = (_artisanUntil != 0) && FIRST_SHOT_QUESTS.contains(plan.id());
 		long have = 0;
 		if (firstGrant && (plan.id() == 293))
@@ -1544,7 +1657,7 @@ final class AiQuest
 				}
 				final boolean personal = _artisanUntil != 0;
 				rescueOrDrop(fee > 0 ? AiRescue.Kind.NO_MONEY : AiRescue.Kind.NO_WAY, reason.isEmpty() ? "не смог дойти до " + who : reason, "NPC " + npcId + " at " + xyz[0] + "," + xyz[1] + " unreachable / too far: " + reason, fee > 0 ? AiQuestLog.CODE_NO_MONEY : AiQuestLog.CODE_NO_PATH);
-				if (!personal && (npcId != TOMA) && !_bot.getRescue().holds() && !reason.startsWith("далеко") && !AiGoalRoads.has(xyz[0], xyz[1], xyz[2])) // E10: no ban for every bot of an NPC with a goal road.
+				if (!personal && (npcId != TOMA) && (npcId != AiRecipeCounter.ROONEY) && !_bot.getRescue().holds() && !reason.startsWith("далеко") && !AiGoalRoads.has(xyz[0], xyz[1], xyz[2])) // E10: no ban for every bot of an NPC with a goal road.
 				{
 					AiLearned.ban("npc:" + npcId, "NPC " + npcId + " (quest " + plan.name() + ")", _bot.getName(), xyz[0], xyz[1]); // P2: for every bot - only once the rescue gave up.
 				}
@@ -1556,7 +1669,7 @@ final class AiQuest
 		final Npc npc = AiSocial.findNpc(player, tower ? 9000 : NEAR_NPC + 1500, n -> n.getId() == npcId);
 		if (npc == null)
 		{
-			if (npcId == TOMA)
+			if ((npcId == TOMA) || (npcId == AiRecipeCounter.ROONEY))
 			{
 				_toma = null;
 				return true; // He moved between the lookup and our arrival.
@@ -1578,7 +1691,7 @@ final class AiQuest
 			return true;
 		}
 		_notSpawned.remove(npcId);
-		if (player.calculateDistance2D(npc) > NPC_INTERACT)
+		if ((_recipe != null ? player.calculateDistance3D(npc) : player.calculateDistance2D(npc)) > NPC_INTERACT)
 		{
 			hunt.setHunting(false);
 			if (_bot.getMove().goNpc(npc, NPC_INTERACT - 40, "идёт к " + npc.getName() + " по квесту «" + plan.name() + "»") == AiMove.Result.BLOCKED)
@@ -1633,6 +1746,14 @@ final class AiQuest
 			drop("квест не найден на сервере", "script " + plan.script() + " not loaded", AiQuestLog.CODE_OTHER);
 			return;
 		}
+		final var order = _recipe;
+		if ((order != null) && (!order.current(_bot, player) || !npc.canInteract(player)
+			|| (npc.getInstanceId() != player.getInstanceId()) || !npc.isSpawned() || npc.isAlikeDead() || npc.isInvisible()))
+		{
+			_asked.remove(npc.getId());
+			return;
+		}
+		final var stock = order == null ? null : AiRecipeQuest.inventory(player);
 		final QuestState before = player.getQuestState(plan.script());
 		final int condBefore = (before != null) && before.isStarted() ? before.getCond() : 0;
 		final List<String> clicks = new ArrayList<>();
@@ -1656,7 +1777,8 @@ final class AiQuest
 				break;
 			}
 			final String answer = AiCrewWolf.answer(plan, html);
-			final String event = answer != null ? answer : craftLink(player, html, plan, seen); // Core 14.11: resource quests choose their reward.
+			final String event = order != null ? recipeLink(order, player, npc, plan, res, html, seen)
+				: answer != null ? answer : craftLink(player, html, plan, seen); // Core 14.11: resource quests choose their reward.
 			if (event == null)
 			{
 				break;
@@ -1667,6 +1789,16 @@ final class AiQuest
 			}
 			clicks.add(event);
 			res = quest.onEvent(event, npc, player);
+			if ((order != null) && ((npc.getId() == AiRecipeCounter.ROONEY) || event.startsWith("event_")
+				|| event.equals("31538-09.htm") || !player.hasQuestState(plan.script())))
+			{
+				break;
+			}
+		}
+		if ((order != null) && AiRecipeQuest.received(_bot, player, stock))
+		{
+			finished(player, plan);
+			return;
 		}
 		final QuestState after = player.getQuestState(plan.script());
 		final String state = after == null ? "none" : after.isCompleted() ? "completed" : after.isStarted() ? "cond " + after.getCond() : "created";
@@ -1834,6 +1966,48 @@ final class AiQuest
 		{
 			dbg("QUEST #" + plan.id() + " " + plan.name() + " TROUBLE at cond " + cond + ": " + bots.size() + " bots " + bots + " timed out, nobody passed (check the plan)");
 		}
+	}
+
+	private String recipeLink(AiRecipeQuest.Order order, Player player, Npc npc, AiQuestPlan.Plan plan, String page,
+		String html, Set<String> seen)
+	{
+		if (!order.current(_bot, player) || !npc.canInteract(player))
+		{
+			return null;
+		}
+		if (plan.id() == AiDinnQuest.QUEST)
+		{
+			return AiDinnQuest.link(player, npc, html, order.scroll());
+		}
+		final var state = player.getQuestState(plan.script());
+		if ((plan.id() == AiRecipeCounter.QUEST) && (npc.getId() == AiRecipeCounter.ROONEY))
+		{
+			return AiRecipeCounter.PAGE.equals(page) && (state != null) && state.isStarted()
+				&& (AiRecipeQuest.count(player, AiRecipeCounter.TORCH) >= order.need()) && AiRecipeCounter.inRange(player, npc)
+				? AiRecipeCounter.link(html, order.scroll()) : null;
+		}
+		final String event = pickLink(html, plan, seen);
+		if ((event == null) || (state == null))
+		{
+			return null;
+		}
+		// Only the start button at Vulcan. Never trade 1000 torches for a random scroll.
+		if (plan.id() == AiRecipeCounter.QUEST)
+		{
+			return state.isCreated() && (npc.getId() == plan.startNpc()) && event.equals("31539-03.htm") ? event : null;
+		}
+		if ((plan.id() == 619) && state.isStarted())
+		{
+			return event.equals("31538-09.htm") && (AiRecipeQuest.count(player, 7254) >= order.need()) ? event : null;
+		}
+		if ((event.equals("32069-06.htm") && (!state.isCond(2) || (AiRecipeQuest.count(player, 8100) < 500)))
+			|| (event.equals("31521-05.htm") && (plan.id() == 623) && (!state.isCond(2)
+				|| (AiRecipeQuest.count(player, 7199) < 100) || (AiRecipeQuest.count(player, 7200) < 100)
+				|| (AiRecipeQuest.count(player, 7201) < 100))))
+		{
+			return null;
+		}
+		return event;
 	}
 
 	/** @return the dialog page text, or {@code null} when the answer is not a page (chat text, nothing) */
@@ -2102,8 +2276,14 @@ final class AiQuest
 		int candidates = 0;
 		int crowded = 0;
 		final int[] village = homeVillage(player); // ADR-0086: the start NPC of the race's own beginner-shot quest stands in its village.
+		final boolean artisan = AiArtisans.worker(_bot);
 		for (AiQuestPlan.Plan p : AiQuestPlan.all())
 		{
+			// On a supply run, never let the solo selector trade away the party's saved tokens.
+			if (artisan && AiRecipeQuest.managed(p.id()))
+			{
+				continue;
+			}
 			if (p.kinds().contains("prof1") || p.kinds().contains("prof2") || _banned.containsKey(p.id()) || refusedToAll(p.id(), level) || AiLearned.isNpcBanned(p.startNpc()) || (level < p.min()) || (level > (p.max() > 0 ? p.max() : p.min() + 12)) || (!p.classes().isEmpty() && !p.classes().contains(classId)) || done.contains("," + p.id() + ",") || (p.startXyz().length < 3))
 			{
 				continue;
@@ -2680,7 +2860,10 @@ final class AiQuest
 		if (plan.repeatable())
 		{
 			final String done = player.getVariables().getString(VAR_DONE, ",");
-			player.getVariables().set(VAR_DONE, (done.isEmpty() ? "," : done) + plan.id() + ",");
+			if (!done.contains("," + plan.id() + ","))
+			{
+				player.getVariables().set(VAR_DONE, (done.isEmpty() ? "," : done) + plan.id() + ",");
+			}
 		}
 		end();
 		_bot.equipBestNow(); // Rewards are often armor / weapons.
@@ -3178,6 +3361,13 @@ final class AiQuest
 
 	private void end()
 	{
+		if (_recipe != null)
+		{
+			_recipe = null;
+			_requested = null;
+			_recipeRetry = System.currentTimeMillis() + 60_000L;
+			setPartyQuest(false);
+		}
 		_materialCost = 0;
 		_proofFare = 0;
 		if (_artisanUntil != 0)

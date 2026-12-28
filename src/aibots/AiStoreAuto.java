@@ -212,6 +212,10 @@ final class AiStoreAuto
 			if ((n > 0) && allowed(owner, bot, p, pack) && box.put(p, obj, n))
 			{
 				ledger.record(p.getName() + " → склад · авто · " + AiStore.title(item, n));
+				if (artisan && AiRecipeQuest.source(id))
+				{
+					AiRecipeQuest.deposited(p, id);
+				}
 				if (extra)
 				{
 					shortages.merge(id, -n, Integer::sum);

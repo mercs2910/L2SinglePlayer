@@ -66,6 +66,11 @@ final class AiForgeOrder
 		choices().forEach((product, variants) ->
 		{
 			final boolean pinned = (approved != null) && (approved.goal() == product);
+			final Formula guaranteed = products.get(product);
+			if (!pinned && (guaranteed != null) && (stock.getOrDefault(guaranteed.recipe().getRecipeId(), 0) > 0))
+			{
+				return;
+			}
 			final Formula chosen = variants.stream().filter(f -> pinned ? (f.recipe().getId() == approved.type())
 				: (stock.getOrDefault(f.recipe().getRecipeId(), 0) > 0)).findFirst().orElse(variants.getLast());
 			products.put(product, chosen);
@@ -74,7 +79,8 @@ final class AiForgeOrder
 
 	static boolean required(Formula gear)
 	{
-		return gear.gear() && gear.bill().cost().keySet().stream().anyMatch(AiStoreWorkshop::npcPart);
+		return gear.gear() && ((gear.recipe().getSuccessRate() < 100)
+			|| gear.bill().cost().keySet().stream().anyMatch(AiStoreWorkshop::npcPart));
 	}
 
 	/** Expand only deficits. Surplus from one full batch can be reused inside this order, not by a lower priority job. */

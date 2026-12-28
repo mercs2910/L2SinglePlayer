@@ -405,7 +405,7 @@ final class AiArtisans
 			.min(java.util.Comparator.comparingInt(b -> b.getQuest().isPartyQuest() ? 0 : b.getPlayer().getLevel())).orElse(null);
 		for (AiBot b : party)
 		{
-			if ((b != pilgrim) && b.getQuest().isPartyQuest())
+			if ((b != pilgrim) && b.getQuest().isPartyQuest() && (b.getQuest().recipeScroll() == 0))
 			{
 				b.getQuest().setPartyQuest(false);
 			}
@@ -480,6 +480,11 @@ final class AiArtisans
 			AiArtisanRecipes.collect(smith, party);
 		}
 		AiStoreHunt.update(lead, smith == null ? Map.of() : AiArtisanRecipes.goals(smith, party));
+		// One quest holder earns the script's party drops. Followers keep their normal combat jobs.
+		if ((pilgrim == null) && (formed != null) && formed.isLeader(lead) && !extended && !AiArtisanRoute.injured(lead))
+		{
+			party.getFirst().getQuest().orderRecipe(captain, lead, now);
+		}
 		for (AiBot bot : party)
 		{
 			final Player p = bot.getPlayer();
@@ -498,6 +503,9 @@ final class AiArtisans
 	{
 		if (p.isDead()) return "Відродження";
 		if (p.isCrafting()) return "Крафт";
+		if (AiRecipeQuest.cargo(p) > 0) return "Рецепт на склад";
+		final String recipe = bot.getQuest().recipeStatus(p);
+		if (recipe != null) return recipe;
 		if (p.isInCombat()) return "У бою";
 		if (AiSpoilTrip.traveling(bot)) return "У поході";
 		if (bot.getQuest().artisanShotsAway(System.currentTimeMillis())) return "Квест на соски";

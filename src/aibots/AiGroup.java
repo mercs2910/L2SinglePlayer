@@ -1021,6 +1021,22 @@ final class AiGroup
 			}
 			return;
 		}
+		if (_managed && p.isInParty() && (now >= _nextDelivery) && (AiRecipeQuest.cargo(p) > 0)
+			&& !AiStoreHunt.items(AiArtisans.owner(_bot)).isEmpty() && !AiSupplyShare.partyInDanger(_bot, p))
+		{
+			_nextDelivery = now + 300_000L;
+			if (p.isInsideZone(ZoneId.PEACE))
+			{
+				AiStoreAuto.pack(AiArtisans.owner(_bot), _bot, p);
+			}
+			else
+			{
+				_awayUntil = now + 2 * SLOW_GAP_MS;
+				_supplyRun = true;
+				leave("несу рецепт на склад", true);
+			}
+			return;
+		}
 		if (!_managed || !p.isInParty() || (now < _nextSupplies))
 		{
 			return;
@@ -1031,7 +1047,7 @@ final class AiGroup
 		{
 			_nextMarket = now + Rnd.get(900_000, 1_500_000);
 		}
-		if ((need != null) || ((now >= _nextMarket) && !needsEscort(p) && !AiSupplyShare.partyInDanger(_bot, p)))
+		if ((need != null) || ((now >= _nextMarket) && (_bot.getQuest().recipeScroll() == 0) && !needsEscort(p) && !AiSupplyShare.partyInDanger(_bot, p)))
 		{
 			_awayUntil = now + 2 * SLOW_GAP_MS;
 			_nextSupplies = now + 300_000L;
@@ -1453,6 +1469,7 @@ final class AiGroup
 	private static final long ASK_SUPPLY_MS = 10 * 60_000L;
 	private long _supplyAskedAt;
 	/** Core 05.12: this leave is for supplies - the trip is forced when the bot is out of the party. */
+	private long _nextDelivery;
 	private boolean _supplyRun;
 
 	/**
