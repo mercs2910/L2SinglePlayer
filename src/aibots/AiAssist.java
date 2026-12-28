@@ -328,13 +328,18 @@ final class AiAssist
 		{
 			final Player foe = c.asPlayer();
 			final boolean event = (foe != null) && (foe != me) && me.isOnEvent() && foe.isOnEvent() && !(me.isInParty() && me.getParty().containsPlayer(foe));
-			return event ? c : null;
+			return event && !AiSpoilTrip.traveling(AiBotManager.getInstance().getBot(me.getName())) ? c : null;
 		}
 		if (!c.isAttackable())
 		{
 			return null;
 		}
-		return AiBotManager.getInstance().isBot(leader) || on(me, leader) ? c : null;
+		if (AiBotManager.getInstance().isBot(leader) || on(me, leader))
+		{
+			return c;
+		}
+		// Only monsters of this outing's captain, without enabling the general player-attack assist.
+		return c.isMonster() && AiSpoilTrip.follows(AiBotManager.getInstance().getBot(me.getName()), leader) ? c : null;
 	}
 
 	// ---------------------------------------------------------------- the chat (AiBotManager.heard)
@@ -498,7 +503,7 @@ final class AiAssist
 	 */
 	static boolean strike(AiBot bot, Player me, Player leader)
 	{
-		if ((bot == null) || (me == null) || (leader == null) || (me == leader) || me.isDead() || leader.isDead() || AiQuestLab.is(bot.getName()))
+		if ((bot == null) || (me == null) || (leader == null) || (me == leader) || me.isDead() || leader.isDead() || AiQuestLab.is(bot.getName()) || AiSpoilTrip.traveling(bot))
 		{
 			return false;
 		}

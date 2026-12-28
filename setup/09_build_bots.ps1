@@ -180,6 +180,12 @@ try {
   }
   # H25-H27: effect outcomes, target-specific skills and sleeping secondary targets.
   & (Join-Path $Root 'tools\party_combat\hooks.ps1') -GameSources (Join-Path $Chron 'java\org\l2jmobius\gameserver')
+  # H36: only the final recipient of a drop and the successful maker of a recipe.
+  $rewardPlayer = Join-Path $Chron 'java/org/l2jmobius/gameserver/entity/actor/Player.java'
+  Apply-Hook $rewardPlayer 'H36a' '(CursedWeaponsManager\.getInstance\(\)\.activate\(this, newitem\);)(\r?\n\t+)\}' '${0}${2}org.l2jmobius.gameserver.aibots.AiItemNotices.loot(this, process, newitem); // AIBOTS-HOOK H36a'
+  Apply-Hook $rewardPlayer 'H36b' '(CursedWeaponsManager\.getInstance\(\)\.activate\(this, createdItem\);)(\r?\n\t+)\}' '${0}${2}org.l2jmobius.gameserver.aibots.AiItemNotices.loot(this, process, createdItem); // AIBOTS-HOOK H36b'
+  $recipeManager = Join-Path $Chron 'java/org/l2jmobius/gameserver/managers/RecipeManager.java'
+  Apply-Hook $recipeManager 'H36c' '(\r?\n\t+)(_target\.getInventory\(\)\.addItem\(ItemProcessType\.CRAFT, itemId, itemCount, _target, _player\));' '${1}if (${2} != null) // AIBOTS-HOOK H36c${1}{${1}	org.l2jmobius.gameserver.aibots.AiItemNotices.crafted(_player, itemId, itemCount);${1}}'
   # H35: graded shots come from crafting. NPC offers and quest rewards must agree.
   & (Join-Path $Root 'tools/shot_trade/hooks.ps1') -GameSources (Join-Path $Chron 'java/org/l2jmobius/gameserver')
   foreach ($data in (Join-Path $Chron 'dist/game/data'), (Join-Path $Server 'game/data')) {

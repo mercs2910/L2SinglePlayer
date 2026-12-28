@@ -682,6 +682,10 @@ public class AiBot
 				return;
 			}
 			syncLook(p);
+			if (waitingForSpoilTrip(p) || (!isEscaping() && AiSpoilTrip.traveling(this) && AiBattleLoot.busy(p, System.currentTimeMillis())))
+			{
+				return; // Do not restart a walk while parked, or turn a collector back halfway.
+			}
 			if (isEscaping())
 			{
 				escapeTick(p);
@@ -766,6 +770,12 @@ public class AiBot
 		}
 	}
 
+	private boolean waitingForSpoilTrip(Player p)
+	{
+		return AiSpoilTrip.held(this) && !p.isDead() && !p.isTeleporting() && !isEscaping() && !p.isInCombat()
+			&& !_combat.isFighting() && !_combat.isFleeing() && !_hunt.isFleeing() && !isUnderAttack();
+	}
+
 	/** Every {@value #SEEK_PERIOD_MS} ms: debug state line, then the behaviour ({@link AiGoals#tick}). */
 	private void tick()
 	{
@@ -788,6 +798,12 @@ public class AiBot
 			{
 				return; // Being moved by somebody else (a GM): the teleport is finished in a moment.
 			}
+			if ((p != null) && waitingForSpoilTrip(p))
+			{
+				_wdSince = 0;
+				return;
+			}
+			final boolean traveling = AiSpoilTrip.traveling(this);
 			if (p != null)
 			{
 				karmaClock(p); // Core 04.12 (user quiz 04.12): the karma is reset by force 30 min after the bot got it.
@@ -801,7 +817,7 @@ public class AiBot
 				if ((++_slowTick % SLOW_TICKS) == 0)
 				{
 					// Companion (09.12, owner quiz): on service no supply meter, no shout for help, no paid profession (her level and professions follow the owner).
-					final boolean companion = AiCompanion.serving(this);
+					final boolean companion = traveling || AiCompanion.serving(this);
 					if (!companion)
 					{
 						supplyWindow(p);
@@ -814,7 +830,7 @@ public class AiBot
 					}
 				}
 				// Companion (09.12, owner quiz): on service the slow business of the other bots (groups, deals, clan, market, enchant) does not take her.
-				if (!p.isDead() && !isEscaping() && !AiCompanion.serving(this))
+				if (!p.isDead() && !isEscaping() && !traveling && !AiCompanion.serving(this))
 				{
 					if (!AiRaid.busy(this) && !AiSiege.busy(this) && !AiFestival.busy(this))
 					{
@@ -873,6 +889,19 @@ public class AiBot
 				// Owner report 11.12 (quiz 11.12): a spoiled corpse is swept before anything else leads the bot away (the follow of the leader,
 				// a new spot, a quest walk, a clan duty) - a few seconds; the sweep queue lets go by itself (AiReflex).
 				return;
+			}
+			if (traveling && (p != null) && !p.isDead())
+			{
+				_wdSince = 0;
+				if (AiBattleLoot.busy(p, System.currentTimeMillis()))
+				{
+					return;
+				}
+				if (!AiCompanion.serving(this))
+				{
+					_group.spoilTick(p); // The guest fighter keeps the usual companion service below.
+					return;
+				}
 			}
 			if ((p != null) && AiAgent.tick(this, p))
 			{

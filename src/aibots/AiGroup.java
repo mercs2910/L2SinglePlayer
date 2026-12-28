@@ -385,6 +385,9 @@ final class AiGroup
 	private double _soloRateAtJoin = -1;
 	private final Deque<Long> _partyDeaths = new ArrayDeque<>();
 	private AiErrand _chase;
+	private AiCompanionCall _tripCall;
+	private AiCompanionCall.Jumps _tripJumps;
+	private long _tripRetry;
 	private long _chaseSince;
 	private long _waitSince;
 	private String _rejoin;
@@ -713,6 +716,76 @@ final class AiGroup
 
 	// ---------------------------------------------------------------- tick: members follow the leader
 
+	/** A temporary party follows its captain even through town. No companion registration or autonomous errands. */
+	void spoilTick(Player me)
+	{
+		final Party party = me.getParty();
+		final Player captain = party == null ? null : party.getLeader();
+		if ((captain == null) || !AiSpoilTrip.follows(_bot, captain) || me.isTeleporting())
+		{
+			return;
+		}
+		if (captain.isTeleporting() || captain.isDead())
+		{
+			defendHere(me);
+			return;
+		}
+		final AiGoals goals = _bot.getGoals();
+		if ((goals.getMode() != AiGoals.Mode.ASSIST) || !captain.getName().equalsIgnoreCase(goals.getModePlayer()))
+		{
+			goals.setMode(AiGoals.Mode.ASSIST, captain.getName());
+		}
+		final double distance = me.calculateDistance3D(captain);
+		if ((distance > AiCompanionCall.WALK_MAX) || (Math.abs(me.getZ() - captain.getZ()) > AiCompanionCall.DZ_MAX))
+		{
+			if (me.isInCombat() || _bot.isUnderAttack())
+			{
+				defendHere(me);
+				return;
+			}
+			if (me.isCastingNow() || (System.currentTimeMillis() < _tripRetry))
+			{
+				return;
+			}
+			AiCompanionCall call = _tripCall;
+			if (call == null)
+			{
+				_bot.setHunting(false);
+				_bot.stand();
+				_bot.pace(true);
+				if (_tripJumps == null)
+				{
+					_tripJumps = new AiCompanionCall.Jumps();
+				}
+				call = new AiCompanionCall(captain.getName(), 0, 0, 0, false, AiGoals.Mode.ASSIST, _tripJumps);
+				_tripCall = call;
+			}
+			final AiCompanionCall.Phase phase = call.tick(_bot, me);
+			if ((phase == AiCompanionCall.Phase.FAILED) || (phase == AiCompanionCall.Phase.DONE))
+			{
+				_tripCall = null;
+				_tripRetry = phase == AiCompanionCall.Phase.FAILED ? System.currentTimeMillis() + 15_000L : 0;
+			}
+			return;
+		}
+		_tripCall = null;
+		_tripRetry = 0;
+		_bot.pace(AiCompanionCall.runs(captain.isRunning(), me.isInCombat() || captain.isInCombat(), distance));
+		if (!_bot.getHunt().followLeader(me, captain))
+		{
+			goals.spoilAssist(me);
+		}
+	}
+
+	void endSpoilTrip()
+	{
+		_tripCall = null;
+		_tripRetry = 0;
+		_chase = null;
+		_waitSince = 0;
+		_bot.pace(true);
+	}
+
 	/** @return true when the group took the tick (travel to / wait for the leader) */
 	boolean tick(Player p)
 	{
@@ -837,6 +910,12 @@ final class AiGroup
 			leave("лидер долго не возвращается", false);
 			return false;
 		}
+		defendHere(p);
+		return true;
+	}
+
+	private void defendHere(Player p)
+	{
 		final org.l2jmobius.gameserver.entity.actor.Creature threat = _bot.isUnderAttack() ? _bot.findThreat(p) : null;
 		if (threat != null)
 		{
@@ -847,7 +926,6 @@ final class AiGroup
 		{
 			_bot.setHunting(false);
 		}
-		return true;
 	}
 
 	/** Walks to the one who pays and takes the adena / supplies through a trade. */

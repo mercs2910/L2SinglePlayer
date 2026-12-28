@@ -32,7 +32,8 @@ final class AiArtisans
 		SPOILER(53, 55, false, "Спойлер"),
 		SMITH(53, 57, false, "Коваль"),
 		PROPHET(10, 17, true, "Пророчиця"),
-		ELDER(38, 43, true, "Старійшина Шилен");
+		ELDER(38, 43, true, "Старійшина Шилен"),
+		BARD(31, 34, true, "Бард");
 
 		final int base, calling;
 		final boolean female;
@@ -83,11 +84,12 @@ final class AiArtisans
 	{
 		final int id = ownerId(bot);
 		final Player p = id > 0 ? World.getPlayer(id) : null;
-		return (p != null) && p.isOnline() && (mode(p) != REST) ? p : null;
+		return (p != null) && p.isOnline() && ((mode(p) != REST) || AiSpoilTrip.active(p)) ? p : null;
 	}
 
 	static void clear()
 	{
+		AiSpoilTrip.clear();
 		NEXT.clear();
 		OWNERS.clear();
 	}
@@ -102,6 +104,10 @@ final class AiArtisans
 		if ((mode < REST) || (mode > FULL))
 		{
 			throw new IllegalArgumentException("Artisan mode");
+		}
+		if (AiSpoilTrip.active(p))
+		{
+			return "Спершу заверши похід на спойл.";
 		}
 		if (mode != mode(p))
 		{
@@ -132,7 +138,7 @@ final class AiArtisans
 	private static EnumSet<Role> wanted(Player captain)
 	{
 		final int mode = mode(captain);
-		if (mode == FULL)
+		if ((mode == FULL) || AiSpoilTrip.active(captain))
 		{
 			return EnumSet.allOf(Role.class);
 		}
@@ -162,13 +168,13 @@ final class AiArtisans
 			final int calling = AiCrewPack.calling(name);
 			roles.removeIf(r -> (r.base == 53) && (r.calling == calling));
 		}
-		return (roles.size() > 2) ? roles : EnumSet.noneOf(Role.class);
+		return (roles.contains(Role.SMITH) || roles.contains(Role.SPOILER)) ? roles : EnumSet.noneOf(Role.class);
 	}
 
 	static List<AiBot> members(Player captain)
 	{
 		final List<AiBot> bots = new ArrayList<>();
-		if (mode(captain) != REST)
+		if ((mode(captain) != REST) || AiSpoilTrip.active(captain))
 		{
 			for (Role role : Role.values())
 			{
@@ -236,6 +242,7 @@ final class AiArtisans
 
 	static synchronized void departures()
 	{
+		AiSpoilTrip.departures();
 		if (NEXT.isEmpty() && OWNERS.isEmpty())
 		{
 			return;
@@ -266,7 +273,7 @@ final class AiArtisans
 		final int id = captain.getObjectId();
 		if (captain.isSpawned() && (now >= NEXT.getOrDefault(id, 0L)))
 		{
-			NEXT.put(id, now + 12_000L);
+			NEXT.put(id, now + (AiSpoilTrip.active(captain) ? 1500L : 12_000L));
 			try
 			{
 				sync(captain);
@@ -284,8 +291,22 @@ final class AiArtisans
 		{
 			return;
 		}
-		final var wanted = wanted(captain);
-		final long now = System.currentTimeMillis();
+		if (!AiSpoilTrip.maintain(captain))
+		{
+			hunt(summon(captain, wanted(captain)), captain);
+		}
+	}
+
+	static List<AiBot> forTrip(Player captain)
+	{
+		NEXT.remove(captain.getObjectId());
+		final var roles = EnumSet.allOf(Role.class);
+		final var group = summon(captain, roles);
+		return group.size() == roles.size() ? List.copyOf(group) : List.of();
+	}
+
+	private static List<AiBot> summon(Player captain, EnumSet<Role> wanted)
+	{
 		final List<AiBot> party = new ArrayList<>();
 		for (Role role : Role.values())
 		{
@@ -307,6 +328,12 @@ final class AiArtisans
 				party.add(bot);
 			}
 		}
+		return party;
+	}
+
+	private static void hunt(List<AiBot> party, Player captain)
+	{
+		final long now = System.currentTimeMillis();
 		// A returning level-one reserve cannot gain experience alongside a high-level party.
 		// Let the ordinary solo hunt catch up first. Class errands and shopping have priority.
 		final int top = party.stream().mapToInt(b -> b.getPlayer().getLevel()).max().orElse(0);
@@ -384,6 +411,7 @@ final class AiArtisans
 		if (p.isDead()) return "Відродження";
 		if (p.isCrafting()) return "Крафт";
 		if (p.isInCombat()) return "У бою";
+		if (AiSpoilTrip.traveling(bot)) return "У поході";
 		if (lots > 0) return "Торгує";
 		if (bot.getGoals().isOnTrip()) return "За припасами";
 		if (!p.isInParty() && bot.getQuest().profByQuestNow()) return "Квест на професію";
@@ -411,10 +439,12 @@ final class AiArtisans
 				"active", active, "state", state, "adena", active ? player.getAdena() : 0, "shots", shots, "lots", lots));
 			if (active) count++;
 		}
-		final String note = (count != wanted.size()) ? "Склад оновлюється. Онови за кілька секунд."
+		final String note = AiSpoilTrip.active(p) ? "Спойл · обери монстра. Завершити похід можна в мирній зоні."
+			: (count != wanted.size()) ? "Склад оновлюється. Онови за кілька секунд."
 			: mode(p) == REST ? "Рівні, речі й рецепти зберігаються."
 			: wanted.isEmpty() ? "Група чекає, доки загону знадобиться коваль або спойлер."
-			: "Окрема група · " + count + " учасники · власні ресурси й адена";
-		return Map.of("mode", mode(p), "note", note, "rows", rows);
+			: "Окрема група · " + count + (count == 5 ? " учасників" : " учасники") + " · власні ресурси й адена";
+		return Map.of("mode", mode(p), "note", note, "rows", rows, "outing", AiSpoilTrip.describe(p),
+			"books", AiArtisanBooks.show(p, Role.SMITH.id(p)));
 	}
 }

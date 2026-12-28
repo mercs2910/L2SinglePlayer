@@ -477,6 +477,11 @@ final class AiStoreWorkshop
 		try
 		{
 			done = box.craft(smith, breakId, bill.cost(), bill.gain());
+			if (done && (id != 0))
+			{
+				final var result = bill.gain().entrySet().iterator().next();
+				AiItemNotices.crafted(smith, result.getKey(), result.getValue());
+			}
 			return done;
 		}
 		finally

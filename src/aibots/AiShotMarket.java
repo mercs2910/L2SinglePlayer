@@ -534,6 +534,7 @@ final class AiShotMarket
 				if (done)
 				{
 					p.reduceCurrentMp(bill.mp());
+					AiItemNotices.crafted(p, id, made);
 				}
 				return done;
 			}

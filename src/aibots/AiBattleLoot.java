@@ -70,7 +70,9 @@ final class AiBattleLoot
 		final int reach = threats.isEmpty() ? FAR : NEAR;
 		final var drops = World.getVisibleObjectsInRange(p, Item.class, reach);
 		if (drops.isEmpty()) return;
-		final var ranks = AiStoreHunt.items(AiCrew.captain(AiBotManager.getInstance().getBot(p.getName())));
+		final AiBot bot = AiBotManager.getInstance().getBot(p.getName());
+		final Player leader = p.getParty().getLeader();
+		final var ranks = AiStoreHunt.items(AiSpoilTrip.follows(bot, leader) ? leader : AiCrew.captain(bot));
 		int bestRank = Integer.MAX_VALUE;
 		int distance = reach;
 		Item item = null;

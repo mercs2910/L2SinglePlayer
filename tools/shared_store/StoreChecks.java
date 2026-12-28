@@ -990,7 +990,7 @@ final class StoreChecks {
             var p=bot.getPlayer();
             check(active.remove(bot.getName()) && group.put(job,bot)==null && AiArtisans.owner(bot)==captain,"duplicate, hidden or unowned artisan "+bot.getName());
             check(p.getPlayerClass().getId()==AiCareer.baseOf(job),"starting class for "+job);
-            if(job==17 || job==43)check(p.getAppearance().isFemale(),"female support "+job);
+            if(job==17 || job==43 || job==34)check(p.getAppearance().isFemale(),"female support "+job);
             check(!access.targets(-1).contains(p) && !access.pack.containsKey(id(p)),"artisans excluded from whole pack grants");
             if(job==57)check(access.workers().contains(p) && access.belongs(id(p)),"auxiliary smith in owner's workshop");
         }
@@ -1002,7 +1002,7 @@ final class StoreChecks {
         }
         return group;
     }
-    private static final Set<Integer> ALL_TRADES=Set.of(55,57,17,43);
+    private static final Set<Integer> ALL_TRADES=Set.of(55,57,17,43,34);
     private static void startArtisans() throws Exception {
         var crew=AiCrew.crew(captain);
         check(field(artisans(view(captain)),"mode")==1,"default artisan policy");
@@ -1012,6 +1012,7 @@ final class StoreChecks {
         check(field(AiArtisans.describe(captain),"mode")==1,"member and invalid mode denied");
         act(captain,"artisans 2");
         var group=artisanParty(2,ALL_TRADES,"artisans");
+        SpoilTripChecks.verify();
         var startup=java.nio.file.Files.readAllLines(java.nio.file.Path.of("data/aibots/active.txt"));
         for(var entry:group.entrySet()){
             var p=entry.getValue().getPlayer();
@@ -1031,34 +1032,38 @@ final class StoreChecks {
             save("artisan.level."+entry.getKey(),p.getLevel());
         }
         check(captain.getExp()==before,"artisan XP isolated from the captain");
+        DropNoticeChecks.verify(captain,group.get(55));
+        NoticeChecks.start();
         act(captain,"artisans 0");
         check(AiArtisans.members(captain).isEmpty() && group.values().stream().allMatch(b->AiArtisans.owner(b)==null),
             "owner pause revokes workshop and automatic deposit access before the next AI tick");
         artisanParty(0,Set.of(),"artisans-pause");
         var access=new AiStoreAccess(captain,id(captain));
         for(int job:ALL_TRADES)check(!access.belongs(saved("artisan."+job)),"paused artisan removed from workshop");
-        pass("four independent level-one bots, two female supports, real party XP split, owner-only mode, pause and workshop access");
+        pass("five independent level-one bots including a bard, two female supports, real party XP split, owner-only mode, pause and workshop access");
     }
     private static void resumeArtisans() throws Exception {
+        NoticeChecks.resume();
         var crew=AiCrew.crew(captain);
         artisanParty(0,Set.of(),null);
+        SpoilTripChecks.fromRest();
         act(captain,"artisans 1");
-        var noSmith=artisanParty(1,Set.of(55,17,43),"artisans-auto");
+        var noSmith=artisanParty(1,Set.of(55,17,43,34),"artisans-auto");
         var runner=noSmith.get(17);
         AiSocial.leaveParty(runner.getPlayer());
-        artisanParty(1,Set.of(55,17,43),null);
+        artisanParty(1,Set.of(55,17,43,34),null);
         var away=AiGroup.class.getDeclaredField("_awayUntil");
         away.setAccessible(true);
         away.setLong(runner.getGroup(),System.currentTimeMillis()+60000);
         AiArtisans.sync(captain);
         check(!runner.getPlayer().isInParty() && noSmith.get(55).getPlayer().isInParty(),"an artisan on a supply trip is free to travel alone");
         away.setLong(runner.getGroup(),0L);
-        artisanParty(1,Set.of(55,17,43),null);
+        artisanParty(1,Set.of(55,17,43,34),null);
         pass("artisan can run a solo errand and rejoin the same independent party");
         var miner=recruit("VaultMiner",55);
         artisanParty(1,Set.of(),null);
         AiCompanionState.release(smith.getName());
-        artisanParty(1,Set.of(57,17,43),null);
+        artisanParty(1,Set.of(57,17,43,34),null);
         AiCompanionState.release(miner.getName());
         var all=artisanParty(1,ALL_TRADES,null);
         for(var entry:all.entrySet()){
@@ -1083,6 +1088,7 @@ final class StoreChecks {
         give(p,1804,1);
         AiStoreAuto.pack(captain,digger,p);
         check(qty(p,IRON)==0 && stock(IRON)==7 && qty(p,1804)==1,"surplus to the right store, shot scroll retained");
+        AiNotices.tick(captain,System.currentTimeMillis());
         // Advance only the second fixture to exercise AI spell selection after the class change.
         for(var entry:second.entrySet()){
             var worker=entry.getValue().getPlayer();
@@ -1103,8 +1109,27 @@ final class StoreChecks {
             check(cast.target().isAffectedBySkill(cast.skill().getId()) && !captain.isAffectedBySkill(cast.skill().getId()),"support effect in own party "+job);
         }
         pass("both support classes choose a party buff and the effect applies within their own party at level 42");
+        var bard=second.get(34);
+        var dancer=bard.getPlayer();
+        check(AiBuffs.isDancer(dancer) && bard.getGroup().buffsParty(),"artisan bard participates in party buffs");
+        var rhythm=AiBuffs.nextPartyBuff(dancer,false);
+        check(rhythm!=null && rhythm.target()==dancer && rhythm.skill().getId()==AiRhythms.POWER,"bard chooses physical power at level 42");
+        var targets=rhythm.skill().getTargetList(dancer,false,dancer);
+        for(var job:ALL_TRADES){
+            var ally=second.get(job).getPlayer();
+            check(targets.contains(ally),"rhythm includes artisan "+job);
+            rhythm.skill().applyEffects(dancer,ally);
+            check(ally.isAffectedBySkill(AiRhythms.POWER),"artisan received rhythm "+job);
+        }
+        check(!targets.contains(captain) && !captain.isAffectedBySkill(AiRhythms.POWER),"no rhythm outside artisan party");
+        pass("independent level-42 bard picked Power and reached both dwarves and both supports");
+        NoticeChecks.progress(captain,second.get(57));
+        ArtisanBookChecks.verify(captain,second.get(57));
+        int restedSmith=id(second.get(57).getPlayer());
+        TuitionChecks.verify(captain,second.get(55));
         captain.setOnlineStatus(false,false);
         AiArtisans.departures();
+        ArtisanBookChecks.offline(captain,restedSmith);
         check(AiArtisans.members(captain).isEmpty() && second.values().stream().noneMatch(AiBot::isSpawned),"workers leave on owner logout");
         captain.setOnlineStatus(true,false);
         act(captain,"artisans 0");

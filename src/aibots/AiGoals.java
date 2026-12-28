@@ -821,6 +821,13 @@ public final class AiGoals
 		return (_mode == Mode.FOLLOW) && (_leadBy != null);
 	}
 
+	/** The temporary escort keeps healing, assisting and resting without resuming a solo quest or town trip. */
+	synchronized void spoilAssist(Player me)
+	{
+		_trip.pause();
+		leaderTick(me);
+	}
+
 	/** ASSIST / FOLLOW: stay close to the player; ASSIST fights only threats (no random monsters around). */
 	private void leaderTick(Player me)
 	{

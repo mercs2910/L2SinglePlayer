@@ -898,16 +898,15 @@ final class AiReflex
 		{
 			return;
 		}
-		buyProfession(fee);
+		buyProfession(player, current, fee, 0);
 	}
 
-	/** The next profession for {@code fee} of his adena, with its skills. @return {@code true} if the class changed */
-	boolean buyProfession(int fee)
+	/** The captain's share, if any, has already been debited by AiTuition. Keep the full price in the event. */
+	boolean buyProfession(Player player, PlayerClass current, int fee, int prepaid)
 	{
-		final Player player = _bot.getPlayer();
 		try
 		{
-			if (buyProfession(player, player.getPlayerClass(), player.getLevel(), fee))
+			if (payAndChange(player, current, fee, prepaid))
 			{
 				player.giveAvailableSkills(false, true, true);
 				refreshAutoSkills(player);
@@ -919,36 +918,62 @@ final class AiReflex
 		catch (Exception e)
 		{
 			LOGGER.log(Level.WARNING, "AiBot: profession purchase failed for " + _bot.getName(), e);
+			// A reward or skill refresh failure cannot undo a completed promotion.
+			return current.getNextClasses().contains(player.getPlayerClass());
 		}
 		return false;
 	}
 
 	/** Pays the Class Manager fee and changes the class (server rule C3). @return {@code true} if the class changed */
-	private boolean buyProfession(Player player, PlayerClass current, int level, int fee)
+	private boolean payAndChange(Player player, PlayerClass current, int fee, int prepaid)
 	{
 		// Core 01.12c (bug report 01.12 #1, review): no bag slot check for the class change coupons - 8869 / 8870 are is_dropable = false in the
 		// datapack, the core never drops them (Player#addItem drops only a dropable item), and a full bag must not hold the profession back.
-		if (!player.reduceAdena(ItemProcessType.FEE, fee, player, false))
-		{
-			return false;
-		}
 		final List<Integer> options = new ArrayList<>();
 		for (PlayerClass next : current.getNextClasses())
 		{
 			options.add(next.getId());
 		}
 		final int chosen = AiBrain.chooseNextClass(options, _bot.getName());
+		// A level-up, the periodic check and a captain's approval can all try the same transfer.
+		synchronized (player)
+		{
+			if ((player != _bot.getPlayer()) || (current != player.getPlayerClass()) || player.isChangingClass() || player.isSubClassActive()
+				|| player.isDead() || (player.getLevel() < AiBrain.professionLevel(current.level())) || !options.contains(chosen)
+				|| (prepaid < 0) || (prepaid > fee) || ((prepaid > 0) && (player.getAdena() != (fee - prepaid))))
+			{
+				return false;
+			}
+			final int personal = fee - prepaid;
+			if (!player.reduceAdena(ItemProcessType.FEE, personal, player, false))
+			{
+				return false;
+			}
+			try
+			{
+				player.setPlayerClass(chosen);
+			}
+			finally
+			{
+				// setPlayerClass can silently refuse the transfer while a subclass change is in progress.
+				if (player.getPlayerClass().getId() == chosen)
+				{
+					player.setBaseClass(chosen);
+				}
+				else
+				{
+					player.addAdena(ItemProcessType.REFUND, personal, player, false);
+				}
+			}
+			if (player.getPlayerClass().getId() != chosen)
+			{
+				return false;
+			}
+		}
 		if (dbg())
 		{
 			dbg("LEVEL", "paid " + fee + " for the profession, options " + options + ", chosen " + chosen);
 		}
-		if (chosen < 0)
-		{
-			player.addAdena(ItemProcessType.REFUND, fee, player, false); // No next class: the fee goes back.
-			return false;
-		}
-		player.setPlayerClass(chosen);
-		player.setBaseClass(chosen);
 		// Core 07.11d: the village masters give Shadow Item Exchange Coupons with the 1st / 2nd class change (15 D / 15 C, datapack
 		// village_master scripts) - the Class Manager does too, for bots and players alike (LiveServer); the bot trades them for a
 		// Shadow weapon of its role at a weapon merchant (AiTrip COUPON step).
@@ -964,7 +989,7 @@ final class AiReflex
 		player.rewardSkills();
 		player.storeMe();
 		player.broadcastUserInfo();
-		LOGGER.info("AiBot: " + _bot.getName() + " bought profession " + current + " -> " + player.getPlayerClass() + " at Lv " + level + " for " + fee + " adena.");
+		LOGGER.info("AiBot: " + _bot.getName() + " bought profession " + current + " -> " + player.getPlayerClass() + " at Lv " + player.getLevel() + " for " + fee + " adena.");
 		_bot.event("profession", "сменил" + _bot.getPersona().g("", "а") + " профессию на " + player.getPlayerClass() + " за " + fee + " адены");
 		_bot.getQuest().onClassChanged();
 		return true;
@@ -1068,7 +1093,7 @@ final class AiReflex
 			}
 			else if (due)
 			{
-				buyProfession(player, current, level, fee);
+				payAndChange(player, current, fee, 0);
 			}
 			final int learned = player.giveAvailableSkills(false, true, true); // Server rule: no spellbooks (AutoLearnSkillsWithoutItems).
 			if (learned > 0)

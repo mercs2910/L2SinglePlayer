@@ -83,6 +83,11 @@ final class AiCrewDesk
 			send(owner, Map.of("packs", packs()));
 			return;
 		}
+		if (command.startsWith("notices "))
+		{
+			send(owner, Map.of("notices", AiNotices.handle(owner, command.substring(8))));
+			return;
+		}
 		if (command.startsWith("store "))
 		{
 			send(owner, Map.of("store", AiStore.handle(owner, command.substring(6))));
@@ -116,7 +121,7 @@ final class AiCrewDesk
 		send(owner, Map.of("state", state(owner)));
 	}
 
-	private static void send(Player owner, Map<String, Object> what)
+	static void send(Player owner, Map<String, Object> what)
 	{
 		owner.sendPacket(new CreatureSay(null, ChatType.GENERAL, "LVCrew", AiConsole.json(what)));
 	}

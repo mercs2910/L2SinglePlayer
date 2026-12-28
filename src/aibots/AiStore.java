@@ -162,6 +162,10 @@ final class AiStore
 					desk.prune();
 					desk.ledger.save();
 				}
+				if (args[6].startsWith("spoil "))
+				{
+					return new AiStore(actor, box, source, filter, page, craftPage).view(note, focus);
+				}
 				return desk.view(note, focus);
 			}
 		}
@@ -252,6 +256,14 @@ final class AiStore
 		if (n < 1)
 		{
 			return "Вкажи кількість від 1.";
+		}
+		if (a[0].equals("spoil") && (a.length == 2))
+		{
+			if (!access.owns() || (id < -1) || ((id > 0) && !ticket.team.contains(id)))
+			{
+				return DENIED;
+			}
+			return AiSpoilTrip.change(actor, id);
 		}
 		if (a[0].equals("artisans") && (a.length == 2))
 		{
@@ -687,6 +699,13 @@ final class AiStore
 					}
 				}
 			}
+		}
+		if (access.owns() && (AiConsole.json(out).length() > 32000))
+		{
+			final Map<String, Object> small = new LinkedHashMap<>();
+			((Map<?, ?>) out.get("artisans")).forEach((k, v) -> small.put(k.toString(), v));
+			small.put("books", List.of(Map.of("name", "Коваль", "active", false, "unavailable", true, "recipes", List.of())));
+			out.put("artisans", small);
 		}
 		TICKETS.put(actor.getObjectId(), new Ticket(token, new WeakReference<>(actor), access.owner, source, rows, ids(access.targets(-1)),
 			ids(access.targets(-2)), Set.copyOf(access.members.keySet()), jobs.stream().map(Job::id).toList(),

@@ -573,7 +573,7 @@ final class AiCrewPack
 	/** @param pack the name of a {@link Pack} or {@link #CUSTOM} */
 	static void choose(Player owner, String pack, String title, List<String> people)
 	{
-		if (owner.isInCombat() || (AiCrew.team(owner).trip != null) || AiCrewRivals.fight(owner))
+		if (owner.isInCombat() || AiSpoilTrip.active(owner) || (AiCrew.team(owner).trip != null) || AiCrewRivals.fight(owner))
 		{
 			AiCrew.note(owner, "Склад міняємо не в бою і не в поході. Спершу закінчимо.");
 			return;
@@ -583,7 +583,13 @@ final class AiCrewPack
 		{
 			try
 			{
-				change(owner, pack, people);
+				synchronized (AiCrewPack.class)
+				{
+					if (!AiSpoilTrip.active(owner))
+					{
+						change(owner, pack, people);
+					}
+				}
 			}
 			catch (Exception e)
 			{

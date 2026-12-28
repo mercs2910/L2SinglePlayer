@@ -129,6 +129,17 @@ final class AiCrewSmith
 	/** Shots require a learned recipe, crystals and mana. Only missing ore may be paid for at a merchant. */
 	static int make(Player owner, Player smith, Player payer, Player to, int id, int upTo, long money)
 	{
+		// A delivery may stop early. Report its actual total once, after leaving the market lock.
+		final int made = supply(owner, smith, payer, to, id, upTo, money);
+		if (made > 0)
+		{
+			AiItemNotices.crafted(smith, id, made);
+		}
+		return made;
+	}
+
+	private static int supply(Player owner, Player smith, Player payer, Player to, int id, int upTo, long money)
+	{
 		if ((smith == null) || !ready(smith) || !ready(to) || (to.getInventory().getInventoryItemCount(id, -1) >= upTo))
 		{
 			return 0;

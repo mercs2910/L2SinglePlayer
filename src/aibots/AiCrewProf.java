@@ -109,6 +109,7 @@ final class AiCrewProf
 		for (AiBot bot : want)
 		{
 			final Player p = bot.getPlayer();
+			final PlayerClass current = p.getPlayerClass();
 			final int fee = fee(p);
 			final long lack = fee - p.getAdena();
 			String helped = "";
@@ -139,7 +140,7 @@ final class AiCrewProf
 				}
 				helped = ", скинулись: " + String.join(", ", names);
 			}
-			if (new AiReflex(bot).buyProfession(fee))
+			if (new AiReflex(bot).buyProfession(p, current, fee, 0))
 			{
 				AiCrew.note(owner, "Профа! " + AiCompanion.title(p.getName()) + " тепер " + title(p.getPlayerClass()) + " за " + fee + " адени" + helped + ".");
 				AiCrew.say(owner, p.getName(), "ты только что получил" + bot.getPersona().g("", "а") + " профессию " + title(p.getPlayerClass()) + " у менеджера классов за " + fee + " адены" + (helped.isEmpty() ? " из своего кошелька" : ", и друзья из пачки скинулись тебе на неё") + ". Порадуйся в своём стиле", "Нарешті профа!");
@@ -348,7 +349,11 @@ final class AiCrewProf
 	static void tick(Player owner, long now)
 	{
 		tell(owner, now);
-		pay(owner, now);
+		// Do not collect contributions while the captain is paying the shortfall from a notice.
+		synchronized (AiCrew.team(owner))
+		{
+			pay(owner, now);
+		}
 	}
 
 	// ---------------------------------------------------------------- the window
@@ -419,7 +424,7 @@ final class AiCrewProf
 	}
 
 	/** "PALUS_KNIGHT" -> "Palus Knight". */
-	private static String title(PlayerClass c)
+	static String title(PlayerClass c)
 	{
 		final StringBuilder sb = new StringBuilder();
 		for (String w : c.name().split("_"))

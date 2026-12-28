@@ -1103,7 +1103,12 @@ public final class AiSocial
 		}
 		if (ok)
 		{
-			player.addItem(ItemProcessType.CRAFT, recipe.product(), recipe.count(), npc, true);
+			final Item made = player.addItem(ItemProcessType.CRAFT, recipe.product(), recipe.count(), npc, true);
+			if ((made == null) || (made.getOwnerId() != player.getObjectId()))
+			{
+				return new CraftResult(true, false, "The crafted item could not be delivered.");
+			}
+			AiItemNotices.crafted(player, recipe.product(), recipe.count());
 			return new CraftResult(true, true, "Success: " + recipe.name() + (recipe.count() > 1 ? " x" + recipe.count() : "") + ".");
 		}
 		return new CraftResult(true, false, "The craft of " + recipe.name() + " failed (" + recipe.rate() + "% chance). The materials are lost.");

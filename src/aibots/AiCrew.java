@@ -201,6 +201,7 @@ final class AiCrew
 	{
 		TEAMS.clear();
 		AiArtisans.clear();
+		AiNotices.clear();
 		AiCrewLife.forgetAll();
 	}
 
@@ -313,6 +314,11 @@ final class AiCrew
 	/** @return {@code false} - it means nothing now (the usual way takes the line) */
 	static boolean run(Player owner, AiCrewWords.Order order)
 	{
+		if (AiSpoilTrip.active(owner) && (order.cmd() != AiCrewWords.Cmd.MENU))
+		{
+			note(owner, "Загін чекає, поки ти в поході з гномами.");
+			return true;
+		}
 		final Team team = team(owner);
 		final String who = order.who();
 		AiDebugLog.log("-", "CREW", owner.getName() + ": " + order);
@@ -457,6 +463,10 @@ final class AiCrew
 
 	static void gather(Player owner, AiBot bot)
 	{
+		if (AiSpoilTrip.active(owner))
+		{
+			return;
+		}
 		final Player p = bot.getPlayer();
 		if (p.isDead())
 		{
@@ -532,6 +542,12 @@ final class AiCrew
 					continue;
 				}
 				AiArtisans.tick(p, now);
+				if (p.isSpawned()) AiNotices.tick(p, now);
+				if (AiSpoilTrip.active(p))
+				{
+					AiStore.tick(p, now);
+					continue;
+				}
 				if (AiCompanion.companionsOf(p.getName()).isEmpty())
 				{
 					final Team alone = team(p);
@@ -570,6 +586,7 @@ final class AiCrew
 				AiCrewRivals.schedule(p, team, now);
 			}
 			AiArtisans.departures();
+			AiNotices.departures();
 			AiCrewRivals.tick(now);
 			AiCrewLife.saveIfDue(now);
 		}
@@ -628,6 +645,11 @@ final class AiCrew
 		if (a[0].equals("drop"))
 		{
 			AiBattleSet.drop(owner, Integer.parseInt(a[1])); // Alt and a click on a buff in the client.
+			return;
+		}
+		if (AiSpoilTrip.active(owner) && !a[0].equals("menu") && !a[0].isEmpty())
+		{
+			note(owner, "Загін чекає, поки ти в поході з гномами.");
 			return;
 		}
 		if (crew(owner).isEmpty() && !a[0].startsWith("squad") && !a[0].equals("recruit"))
