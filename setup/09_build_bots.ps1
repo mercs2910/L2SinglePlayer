@@ -271,6 +271,11 @@ try {
   # H15 (Core 03.12, user 03.12: "an augmented weapon must not drop from a PK, bot or human"): Player#onDieDropItem skips an augmented item
   # (Item#isDropable lets it drop when AltAllowAugmentTrade = True - the Market's setting; the death drop does not depend on it any more).
   Apply-Hook $pl 'H15' '(\t+)(itemDrop\.isTimeLimitedItem\(\) \|\| // do not drop Time Limited Items)' "`${1}`$2`r`n`${1}itemDrop.isAugmented() || // AIBOTS-HOOK H15 (no augmented item at a death)"
+  # H33: flush queued item snapshots and material costs before the final augmented weapon update.
+  $refine = Join-Path $Chron 'java\org\l2jmobius\gameserver\network\clientpackets\RequestRefine.java'
+  if ([IO.File]::ReadAllText($refine) -notmatch 'player\.flushInventoryUpdate\(\);\s+player\.sendPacket\(iu\);') {
+    Apply-Hook $refine 'H33' '(iu\.addModifiedItem\(targetItem\);)(\r?\n\t+)player\.sendPacket\(iu\); // Sent inventory update for destruction instantly\.' '${1}${2}// AIBOTS-HOOK H33: send the augmented weapon last.${2}player.flushInventoryUpdate();${2}player.sendPacket(iu);'
+  }
   # H16 (Core 04.12b; 04.12 a player's client fell with "General protection fault" in APawn::SpawnNTransientEffect when a bot picked up
   # Akamanah near him): CursedWeapon#activate sends SocialAction 17, the client loads the sword's own pickup effect for it
   # (LineageEffect.e_u540_levelup - Akamanah, LineageEffect.it_zariche_levelup - Zariche; engine.dll OnSocialAction 17 -> effect 20005) and a

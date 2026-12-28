@@ -15,6 +15,7 @@ import org.l2jmobius.gameserver.entity.item.enums.BodyPart;
 import org.l2jmobius.gameserver.entity.item.enums.ItemLocation;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
 import org.l2jmobius.gameserver.entity.itemcontainer.Inventory;
+import org.l2jmobius.gameserver.mechanics.options.Augmentation;
 import org.l2jmobius.gameserver.util.StatSet;
 
 /** Real Mobius paperdoll and bag, fixed test IDs, no Player creation, database, world or server. */
@@ -39,6 +40,7 @@ public class GearDeskTest
 	private static final class Piece extends Item
 	{
 		private final int owner;
+		private Augmentation augmentation;
 
 		Piece(int id, String part, int owner)
 		{
@@ -57,6 +59,7 @@ public class GearDeskTest
 		}
 
 		@Override public int getOwnerId() { return owner; }
+		@Override public Augmentation getAugmentation() { return augmentation; }
 		@Override public void updateDatabase() {}
 		@Override public void updateDatabase(boolean force) {}
 		@Override public void setItemLocation(ItemLocation location, int slot, boolean checkSkills)
@@ -197,6 +200,7 @@ public class GearDeskTest
 		final Item spare = bag.piece(5, "feet");
 		bag.foreignItem();
 		final Map<String, Object> first = AiCrewGearDesk.snapshot("Claire", OWNER, bag, 0, "", false);
+		check(first.get("augmentations").equals(Map.of()));
 		check(first.get("name").equals("Claire") && first.get("pages").equals(2) && first.get("total").equals(25));
 		final List<?> gear = (List<?>) first.get("gear");
 		check(gear.size() == 16 && gear.get(0).equals(List.of(0,0,0,0,0)));
@@ -220,6 +224,26 @@ public class GearDeskTest
 		check(json.length() < 16000 && AiData.get(AiData.parseJson(json), "bag") instanceof Map);
 	}
 
+	/** Run with --augmentation from a datapack with options 1 and 2, using no database writes. */
+	private static void augmentations()
+	{
+		final Bag bag = new Bag();
+		final Piece sword = (Piece) bag.piece(129, "rhand");
+		bag.equip(sword, 0);
+		final Piece spare = (Piece) bag.piece(129, "rhand");
+		for (int i = 0; i < 23; i++) bag.piece(129, "rhand");
+		final Piece next = (Piece) bag.piece(129, "rhand");
+		sword.augmentation = new Augmentation(0x00020001);
+		spare.augmentation = new Augmentation(0x00010002);
+		next.augmentation = new Augmentation(0x00020002);
+		final Map<String, Object> first = AiCrewGearDesk.snapshot("Claire", OWNER, bag, 0, "", false);
+		check(first.get("augmentations").equals(Map.of(sword.getObjectId(), 0x00020001, spare.getObjectId(), 0x00010002)));
+		check(AiConsole.json(first).contains("\"" + spare.getObjectId() + "\":65538"));
+		sword.augmentation = null;
+		final Map<String, Object> last = AiCrewGearDesk.snapshot("Claire", OWNER, bag, 1, "", false);
+		check(last.get("augmentations").equals(Map.of(next.getObjectId(), 0x00020002)));
+	}
+
 	public static void main(String[] args)
 	{
 		commands();
@@ -227,6 +251,7 @@ public class GearDeskTest
 		jewelry("rear;lear", 8);
 		gear();
 		pages();
+		if (Arrays.asList(args).contains("--augmentation")) augmentations();
 		System.out.println("GEAR DESK TEST ALL OK");
 	}
 }

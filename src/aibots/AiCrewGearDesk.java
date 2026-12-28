@@ -175,9 +175,19 @@ final class AiCrewGearDesk
 			? 0 : mask(item.getTemplate().getBodyPart());
 	}
 
-	private static List<Integer> describe(Item item)
+	private static List<Integer> describe(Item item, Map<Integer, Integer> augmentations)
 	{
-		return item == null ? EMPTY : List.of(item.getObjectId(), item.getId(), item.getEnchantLevel(), item.getCount(), mask(item));
+		if (item == null)
+		{
+			return EMPTY;
+		}
+		// Keep the five-field row for older clients. Options belong to this exact weapon.
+		final var augmentation = item.getAugmentation();
+		if (augmentation != null)
+		{
+			augmentations.put(item.getObjectId(), augmentation.getAugmentationId());
+		}
+		return List.of(item.getObjectId(), item.getId(), item.getEnchantLevel(), item.getCount(), mask(item));
 	}
 
 	private static List<Item> worn(Inventory bag)
@@ -192,7 +202,7 @@ final class AiCrewGearDesk
 
 	static Map<String, Object> snapshot(String name, int owner, Inventory bag, int requested, String message, boolean error)
 	{
-		final List<List<Integer>> gear = worn(bag).stream().map(i -> (i != null) && (i.getOwnerId() != owner) ? EMPTY : describe(i)).toList();
+		final List<Item> gear = worn(bag).stream().map(i -> (i != null) && (i.getOwnerId() != owner) ? null : i).toList();
 		final List<Item> items = bag.getItems().stream().filter(i -> (i.getOwnerId() == owner) && (i.getItemLocation() == ItemLocation.INVENTORY) && (i.getCount() > 0))
 			.sorted(Comparator.comparingInt((Item i) -> mask(i) == 0 ? 1 : 0).thenComparingInt(Item::getId).thenComparingInt(Item::getObjectId)).toList();
 		return page(name, requested, gear, items, message, error);
@@ -218,12 +228,14 @@ final class AiCrewGearDesk
 		return result;
 	}
 
-	private static Map<String, Object> page(String name, int requested, List<List<Integer>> gear, List<Item> items, String message, boolean error)
+	private static Map<String, Object> page(String name, int requested, List<Item> gear, List<Item> items, String message, boolean error)
 	{
 		final int pages = Math.max(1, (items.size() + PAGE - 1) / PAGE);
 		final int page = Math.min(requested, pages - 1);
-		final List<List<Integer>> shown = items.stream().skip((long) page * PAGE).limit(PAGE).map(AiCrewGearDesk::describe).toList();
-		return Map.of("name", name, "page", page, "pages", pages, "total", items.size(), "gear", gear, "items", shown, "message", message, "error", error);
+		final Map<Integer, Integer> augmentations = new HashMap<>();
+		final List<List<Integer>> equipped = gear.stream().map(i -> describe(i, augmentations)).toList();
+		final List<List<Integer>> shown = items.stream().skip((long) page * PAGE).limit(PAGE).map(i -> describe(i, augmentations)).toList();
+		return Map.of("name", name, "page", page, "pages", pages, "total", items.size(), "gear", equipped, "items", shown, "augmentations", augmentations, "message", message, "error", error);
 	}
 
 	private static boolean excessiveEnchant(Item item)
