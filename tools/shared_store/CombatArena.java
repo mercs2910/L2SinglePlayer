@@ -90,13 +90,17 @@ public final class CombatArena extends GameClient {
         return p;
     }
     @SuppressWarnings("unchecked")
-    static void companion(Player p) throws Exception {
+    static AiBot registerBot(Player p) throws Exception {
         // Test identity only. No spawn(), AI tasks, world actions or live roster.
         var bot=new AiBot(p.getName());
         var field=AiBot.class.getDeclaredField("_player"); field.setAccessible(true); field.set(bot,p);
         var rosterField=AiBotManager.class.getDeclaredField("_bots"); rosterField.setAccessible(true);
         var roster=(Map<String,AiBot>)rosterField.get(AiBotManager.getInstance());
         roster.put(p.getName().toLowerCase(Locale.ROOT),bot);
+        return bot;
+    }
+    static void companion(Player p) throws Exception {
+        var bot=registerBot(p);
         AiCompanionState.take(p.getName(),captain.getName(),any -> true);
         check(AiCompanion.serving(bot),"crew registration "+p.getName());
     }

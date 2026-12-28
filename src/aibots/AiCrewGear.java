@@ -310,6 +310,33 @@ final class AiCrewGear
 
 	// ---------------------------------------------------------------- the town
 
+	/** The smith makes ammunition from any nearby companion's bag. Leave the ingredients
+	 * for the next refill in the crew before offering the rest to the shared store. */
+	static Map<Integer, Integer> ammoReserve(Player owner)
+	{
+		final Player smith = AiCrewSmith.near(owner);
+		if (smith == null)
+		{
+			return Map.of();
+		}
+		final Map<Integer, Integer> needs = new java.util.HashMap<>();
+		for (AiBot bot : AiCrew.near(owner, NEAR))
+		{
+			final Player to = bot.getPlayer();
+			if ((to.getActiveWeaponItem() == null) || !to.isInsideZone(ZoneId.PEACE))
+			{
+				continue;
+			}
+			final int grade = AiSocial.weaponGrade(to);
+			AiCrewSmith.reserve(needs, smith, to, AiBrain.shotOf(AiSocial.profile(to).mage(), grade), SHOTS);
+			if (to.getActiveWeaponItem().isBow())
+			{
+				AiCrewSmith.reserve(needs, smith, to, AiBrain.arrowFor(grade), ARROWS);
+			}
+		}
+		return needs;
+	}
+
 	/** shortcut: any peace zone counts as a town with every shop (no walk to the merchant), a walk when the captain wants to see them shopping. */
 	private static void town(Player owner, AiBot bot, Player p)
 	{
@@ -321,11 +348,17 @@ final class AiCrewGear
 			}
 		});
 		AiBrain.Profile profile = AiSocial.profile(p);
-		final List<Item> junk = new ArrayList<>(AiSocial.junk(p, profile, Set.of()));
-		junk.addAll(AiSocial.marketGear(p, profile, Set.of()));
+		final Set<Integer> reserved = AiStoreAuto.pack(owner, bot, p);
+		final Set<Integer> wish = bot.getGoals().getWish().items();
+		final List<Item> junk = new ArrayList<>(AiSocial.junk(p, profile, wish));
+		junk.addAll(AiSocial.marketGear(p, profile, wish));
 		final Player smith = AiCrewSmith.near(owner);
 		for (Item i : junk)
 		{
+			if (reserved.contains(i.getObjectId()))
+			{
+				continue; // Includes refused deposits and partial stacks reserved for crafting.
+			}
 			if (i.isEquipped() || AiCrewGearDesk.kept(i))
 			{
 				continue;

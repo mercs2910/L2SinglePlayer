@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.l2jmobius.commons.database.DatabaseFactory;
+import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.item.instance.Item;
 
 /**
  * Only orders, permissions and the recent log live here. The single source of
@@ -26,6 +28,13 @@ final class AiStoreLedger
 	final Map<Integer, Job> jobs = new LinkedHashMap<>();
 	final Map<String, Long> snoozed = new HashMap<>();
 	final List<String> log = new ArrayList<>();
+	// Missing on older ledgers. Only the captain can change this setting.
+	static final int OFF = 0;
+	static final int MATERIALS = 1;
+	static final int ALL = 2;
+	int auto = ALL;
+	private record Grant(int who, int type, int count) {}
+	private final Map<Integer, Grant> grants = new HashMap<>();
 	private int serial;
 	private boolean dirty;
 
@@ -85,6 +94,22 @@ final class AiStoreLedger
 				}
 				final var data = (Map<?, ?>) AiData.parseJson(rs.getString(1));
 				serial = ((Number) data.get("serial")).intValue();
+				if (data.get("auto") instanceof Number mode)
+				{
+					auto = mode.intValue();
+					if ((auto < OFF) || (auto > ALL))
+					{
+						auto = OFF;
+					}
+				}
+				if (data.get("grants") instanceof List<?> rows)
+				{
+					for (Object entry : rows)
+					{
+						final var row = (List<?>) entry;
+						grants.put(num(row, 0), new Grant(num(row, 1), num(row, 2), num(row, 3)));
+					}
+				}
 				for (Object row : (List<?>) data.get("jobs"))
 				{
 					final Job job = Job.read((List<?>) row);
@@ -104,7 +129,8 @@ final class AiStoreLedger
 			return;
 		}
 		final String state = AiConsole.json(Map.of("serial", serial, "jobs", jobs.values().stream().map(Job::fields).toList(),
-			"scrap", scrap, "wait", snoozed, "log", log));
+			"scrap", scrap, "wait", snoozed, "log", log, "auto", auto, "grants", grants.entrySet().stream()
+				.map(e -> List.of(e.getKey(), e.getValue().who, e.getValue().type, e.getValue().count)).toList()));
 		try (var con = DatabaseFactory.getConnection(); var st = con.prepareStatement(
 			"INSERT INTO ai_shared_store(owner_id,state) VALUES(?,?) ON DUPLICATE KEY UPDATE state=VALUES(state)"))
 		{
@@ -112,6 +138,48 @@ final class AiStoreLedger
 			st.setString(2, state);
 			st.executeUpdate();
 			dirty = false;
+		}
+	}
+
+	/** An explicit issue stays with its recipient. Only new surplus above this
+	 * amount may come back automatically, including after a restart. */
+	void issued(Player p, Item item, int count)
+	{
+		if ((item != null) && AiBotManager.getInstance().isBot(p) && (item.isEquipable() || AiClanStock.pooled(item.getId())))
+		{
+			final int total = (int) Math.min(item.getCount(), (long) reserved(item) + count);
+			grants.put(item.getObjectId(), new Grant(p.getObjectId(), item.getId(), total));
+			dirty = true;
+		}
+	}
+
+	int reserved(Item item)
+	{
+		final Grant grant = grants.get(item.getObjectId());
+		return ((grant != null) && (grant.type == item.getId()) && (grant.who == item.getOwnerId())) ? grant.count : 0;
+	}
+
+	void reconcile(Player p)
+	{
+		for (var it = grants.entrySet().iterator(); it.hasNext();)
+		{
+			final var row = it.next();
+			final var grant = row.getValue();
+			if (grant.who != p.getObjectId())
+			{
+				continue;
+			}
+			final Item item = p.getInventory().getItemByObjectId(row.getKey());
+			if ((item == null) || (grant.type != item.getId()) || (item.getOwnerId() != grant.who))
+			{
+				it.remove();
+				dirty = true;
+			}
+			else if (item.getCount() < grant.count)
+			{
+				row.setValue(new Grant(grant.who, grant.type, item.getCount()));
+				dirty = true;
+			}
 		}
 	}
 

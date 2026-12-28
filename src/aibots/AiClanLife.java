@@ -185,6 +185,7 @@ final class AiClanLife
 		{
 			return;
 		}
+		AiStoreAuto.clanTick(bot, p);
 		AiClanWar.scan(bot, p);
 		AiClanRecruit.slowTick(bot, p);
 	}

@@ -6,6 +6,8 @@ import java.util.regex.*;
 import java.util.concurrent.*;
 import org.l2jmobius.commons.database.DatabaseFactory;
 import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.clan.Clan;
+import org.l2jmobius.gameserver.entity.zone.ZoneId;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
 import org.l2jmobius.gameserver.entity.itemcontainer.Inventory;
 import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
@@ -306,6 +308,168 @@ final class StoreChecks {
         stored(HEAL,10);stored(6908,0);stored(6911,0);
         pass("stale ingredients denied until replenished, 30 oil + 30 scales -> 10 Greater Healing Potions, 1500 MP");
     }
+    private static final int IRON=1869, COAL=1870, OLD_RING=880, SHARP_RING=881, LIFE_STONE=8743;
+    private static void autoMode(int mode){
+        var reply=act(captain,"auto "+mode);
+        check(field(reply,"auto")==mode,"owner mode "+mode+" "+reply.get("note"));
+    }
+
+    // Give the real trip planner a craft target without starting an AI loop in the test world.
+    private static void plan(AiBot bot,AiBrain.Wish wish) throws Exception {
+        var trip=AiGoals.class.getDeclaredField("_trip");
+        var desired=AiTrip.class.getDeclaredField("_wish");
+        trip.setAccessible(true);
+        desired.setAccessible(true);
+        desired.set(trip.get(bot.getGoals()),wish);
+    }
+
+    private static void automaticPack() throws Exception {
+        var bot=AiBotManager.getInstance().getBot(archer.getName());
+        check(bot.getGoals()!=null && bot.getPlayer()==archer,"bound companion with inventory and goals");
+        check(field(view(captain),"auto")==2,"default includes surplus gear");
+        check(!act(member,"auto 0").containsKey("auto") && field(view(captain),"auto")==2,"member cannot view or edit the owner policy");
+        var stale=command(view(captain),"auto 0");
+        act(captain,"auto 3");
+        call(captain,stale);
+        check(field(view(captain),"auto")==2,"invalid and stale modes ignored");
+
+        var spare=give(archer,OLD_RING,1);
+        save("spare",spare.getObjectId());
+        var sharp=give(archer,SHARP_RING,1);
+        sharp.setEnchantLevel(8);sharp.updateDatabase(true);
+        save("sharp",sharp.getObjectId());
+        var worn=archer.getInventory().getPaperdollItem(Inventory.PAPERDOLL_LFINGER);
+        var iron=give(archer,IRON,17);give(archer,COAL,6);give(archer,SHOT,40);
+        give(archer,1061,5);give(archer,57,150);give(archer,LIFE_STONE,1);
+        var wish=bot.getGoals().getWish();
+        plan(bot,new AiBrain.Wish(Map.of(),List.of(),0,0,Set.of(COAL),Map.of(),Map.of(),Map.of(IRON,5)));
+        check(!archer.isInsideZone(ZoneId.PEACE),"start outside town");
+        AiStoreAuto.pack(captain,bot,archer);
+        check(qty(archer,IRON)==17 && stock(IRON)==0 && stock(OLD_RING)==0,"no collection in the field");
+
+        archer.setInsideZone(ZoneId.PEACE,true);
+        autoMode(0);
+        AiStoreAuto.pack(captain,bot,archer);
+        check(qty(archer,IRON)==17 && qty(archer,OLD_RING)==1,"disabled policy");
+        autoMode(1);
+        AiStoreAuto.pack(member,bot,archer);
+        check(qty(archer,IRON)==17,"another captain cannot collect a companion's bag");
+        archer.startTrade(member);
+        try{
+            check(archer.isProcessingTransaction() && member.isProcessingTransaction(),"trade active");
+            AiStoreAuto.pack(captain,bot,archer);
+            check(qty(archer,IRON)==17 && stock(IRON)==0,"no deposit during trade");
+        }finally{archer.cancelActiveTrade();}
+        var beforeFailure=list(view(captain),"log");
+        ddl("CREATE TRIGGER probe_auto BEFORE INSERT ON items FOR EACH ROW IF NEW.loc='SHAREDWH' AND NEW.item_id="+IRON+" THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='PROBE EXPECTED TEST FAILURE: automatic deposit'; END IF");
+        try{
+            System.out.println("PROBE begin intentional automatic deposit failure, expect one SQL exception");
+            var blocked=AiStoreAuto.pack(captain,bot,archer);
+            check(blocked.contains(iron.getObjectId()),"failed deposit cannot be sold in this visit");
+        }finally{ddl("DROP TRIGGER probe_auto");}
+        check(list(view(captain),"log").equals(beforeFailure),"no success entry on rollback");
+        stored(IRON,0);
+        check(qty(archer,IRON)==17 && sql("SELECT count FROM items WHERE loc='INVENTORY' AND object_id="+iron.getObjectId())==17,"failure keeps the full original stack");
+
+        AiStoreAuto.pack(captain,bot,archer);
+        stored(IRON,12);stored(COAL,0);stored(OLD_RING,0);
+        check(qty(archer,IRON)==5 && qty(archer,COAL)==6 && qty(archer,OLD_RING)==1,"craft reserves and gear kept in resources mode");
+        var log=list(view(captain),"log");
+        var line=log.getFirst().toString();
+        check(line.contains(archer.getName()) && line.contains("авто"),"journal identifies automatic contribution and companion");
+        AiStoreAuto.pack(captain,bot,archer);
+        check(list(view(captain),"log").equals(log),"no duplicate contributions on repeated check");
+        autoMode(2);
+        AiStoreAuto.pack(captain,bot,archer);
+        stored(OLD_RING,1);stored(IRON,12);
+        check(object(view(captain),saved("spare"))!=null && qty(archer,OLD_RING)==0,"surplus gear keeps object ID");
+        check(worn.isEquipped() && sharp.getEnchantLevel()==8 && qty(archer,SHARP_RING)==1,"equipped and enchanted items stay with bot");
+        check(qty(archer,SHOT)==40 && qty(archer,1061)==5 && qty(archer,LIFE_STONE)==1 && archer.getAdena()==150,"supplies, life stone and money stay with bot");
+
+        act(captain,"take "+oid(IRON)+" 3 "+id(archer));
+        act(captain,"take "+saved("spare")+" 1 "+id(archer));
+        AiStoreAuto.pack(captain,bot,archer);
+        stored(IRON,9);stored(OLD_RING,0);
+        check(qty(archer,IRON)==8 && qty(archer,OLD_RING)==1,"owner-issued resources and gear stay in addition to the craft reserve");
+        archer.setInsideZone(ZoneId.PEACE,false);
+        plan(bot,wish);
+        autoMode(1);
+        pass("town only, authorized policy changes, active trade blocked, failed deposit reserved for retry, craft reserves, optional gear and no immediate returns");
+    }
+
+    private static void automaticClan() throws Exception {
+        var clan=captain.getClan();
+        var bot=registerBot(outsider);
+        int material=1871;
+        give(outsider,material,9);
+        outsider.setInsideZone(ZoneId.PEACE,true);
+        AiStoreAuto.clan(bot,outsider);
+        check(qty(outsider,material)==9,"unrelated bot is outside the store");
+        clan.addClanMember(outsider);
+        outsider.setPledgeType(Clan.SUBUNIT_ACADEMY);
+        AiStoreAuto.clan(bot,outsider);
+        check(qty(outsider,material)==9,"academy member exempt");
+        outsider.setPledgeType(0);
+        AiCompanionState.take(outsider.getName(),member.getName(),any -> true);
+        check(AiCompanion.serving(bot),"guest serves another captain");
+        AiStoreAuto.clan(bot,outsider);
+        check(qty(outsider,material)==9,"other captain's companion protected");
+        AiCompanionState.release(outsider.getName());
+        AiClanLife.slowTick(bot,outsider);
+        stored(material,9);
+        check(qty(outsider,material)==0,"clan maintenance contributed to human leader");
+        give(outsider,material,2);
+        AiClanLife.slowTick(bot,outsider);
+        check(qty(outsider,material)==2,"clan maintenance respects the interval between checks");
+        clan.setNewLeader(clan.getClanMember(id(member)));
+        AiStoreAuto.clan(bot,outsider);
+        stored(material,9);
+        check(held(call(member,"0 0 0 0 0 0 view"),material)==2,"future contributions follow current leader only");
+        clan.setNewLeader(clan.getClanMember(id(captain)));
+        pass("clan affiliation, academy exemption, outside captain protection, human leadership and redirected deposits");
+    }
+
+    private static void townTick() throws Exception {
+        autoMode(2);
+        var ammo=new HashMap<Integer,Integer>();
+        int have=qty(archer,SHOT);
+        AiCrewSmith.reserve(ammo,smith,archer,SHOT,have);
+        check(ammo.isEmpty(),"nothing reserved for a full quiver");
+        AiCrewSmith.reserve(ammo,smith,archer,SHOT,have+600);
+        check(ammo.equals(Map.of(CRYSTAL,2,ORE,30)),"reserve two batches of 476 C shots "+ammo);
+        pass("smith reserves exactly the ingredients needed for the next ammunition refill");
+        // The old trip is over. Only the three issued to the archer are reserved now.
+        archer.setInsideZone(ZoneId.PEACE,true);
+        give(archer,IRON,2);
+        AiStoreAuto.pack(captain,AiBotManager.getInstance().getBot(archer.getName()),archer);
+        stored(IRON,16);stored(OLD_RING,0);
+        check(qty(archer,IRON)==3 && archer.getInventory().getItemByObjectId(saved("spare"))!=null,"issued quantity and ring survive restart, new loot returns");
+        archer.setInsideZone(ZoneId.PEACE,false);
+        int material=1873, oldRing=879;
+        var spare=give(smith,oldRing,1);
+        give(smith,material,4);
+        smith.setInsideZone(ZoneId.PEACE,true);
+        give(smith,IRON,4);
+        var box=AiStoreBox.of(id(captain));
+        // Temporary occupancy only: no database writes, world registrations or game IDs for filler slots.
+        var filler=new ArrayList<Item>();
+        for(int i=box.getSize();i<AiStoreBox.CAPACITY;i++)filler.add(new Item(-i-1,RING));
+        long now=System.currentTimeMillis();
+        try{
+            box.getItems().addAll(filler);
+            check(!box.validateCapacity(1),"all shared slots occupied");
+            AiCrewGear.tick(captain,now);
+            check(qty(smith,material)==4 && smith.getInventory().getItemByObjectId(spare.getObjectId())==spare,"no sale or crystallization when the store is full");
+        }finally{box.getItems().removeAll(filler);}
+        stored(material,0);stored(oldRing,0);stored(IRON,20);
+        check(qty(smith,IRON)==0,"merging into an existing stack still works at full capacity");
+        pass("full store refused new slots without selling the items, but accepted a merge");
+        AiCrewGear.tick(captain,now+31_000L);
+        stored(material,4);stored(oldRing,1);
+        check(qty(smith,material)==0 && object(view(captain),spare.getObjectId())!=null,"town tick precedes selling and crystallizing");
+        pass("crew maintenance collected a material and an intact surplus ring before the local smith could break it");
+    }
+
     static void saveForRestart() throws Exception {
         int pending=ask(member,ORE,5,"Перевірка після перезапуску");save("pending",pending);
         int ring=add(RING,1).getObjectId();
@@ -324,11 +488,13 @@ final class StoreChecks {
     }
     static void seed() throws Exception {
         System.out.println("PROBE server source "+AiCrewDesk.class.getProtectionDomain().getCodeSource().getLocation());
-        transfers();crafting();saveForRestart();
+        transfers();crafting();automaticPack();saveForRestart();
     }
     static void restore() throws Exception {
         String replay=props.getProperty("replay");
         var m=call(captain,replay);
+        check(field(m,"auto")==1 && held(m,IRON)==9 && qty(archer,IRON)==8,"policy and contributed stock survived restart");
+        check(archer.getInventory().getItemByObjectId(saved("sharp")).getEnchantLevel()==8,"untouched +8 ring survived restart");
         check(pending(m,saved("pending")) && qty(member,ORE)==15,"pre-restart token invalid");
         check(list(m,"log").contains(props.getProperty("log")),"journal after restart "+m.get("log"));
         check(num(object(m,saved("weapon")).get(3))==8 && num(object(m,saved("ring")).get(5))==2,"equipment and scrap permission survived restart");
@@ -386,5 +552,7 @@ final class StoreChecks {
         check(qty(member,ORE)==22 && !pending(raced),"two concurrent approvals must commit once");
         stored(ORE,648);
         pass("two simultaneous confirmations delivered exactly one grant");
+        automaticClan();
+        townTick();
     }
 }

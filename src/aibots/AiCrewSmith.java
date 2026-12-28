@@ -7,6 +7,7 @@ package org.l2jmobius.gameserver.aibots;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.l2jmobius.gameserver.data.holders.RecipeHolder;
 import org.l2jmobius.gameserver.data.xml.NpcData;
@@ -48,6 +49,27 @@ final class AiCrewSmith
 		return AiBag.roomFor(p, id) && p.destroyItem(ItemProcessType.DESTROY, item, null, false) && (p.addItem(ItemProcessType.CRAFT, id, count, null, false) != null);
 	}
 
+	private static RecipeList recipe(Player smith, int id)
+	{
+		final RecipeList recipe = java.util.Arrays.stream(RecipeData.getInstance().getAllItemIds()).mapToObj(RecipeData.getInstance()::getRecipeByItemId)
+			.filter(r -> (r != null) && (r.getItemId() == id)).findFirst().orElse(null);
+		return ((recipe != null) && (smith.getSkillLevel(CommonSkill.CREATE_DWARVEN.getId()) >= recipe.getLevel())) ? recipe : null;
+	}
+
+	static void reserve(Map<Integer, Integer> needs, Player smith, Player to, int id, int upTo)
+	{
+		final int missing = upTo - to.getInventory().getInventoryItemCount(id, -1);
+		final RecipeList recipe = missing > 0 ? recipe(smith, id) : null;
+		if (recipe != null)
+		{
+			final int crafts = AiShotKit.crafts(missing, recipe.getCount());
+			for (RecipeHolder part : recipe.getRecipes())
+			{
+				needs.merge(part.getItemId(), crafts * part.getQuantity(), Integer::sum);
+			}
+		}
+	}
+
 	/**
 	 * Fills the bag of {@code to} up to {@code upTo} pieces of a shot or an arrow. Materials: whatever the crew carries, the rest bought at a
 	 * merchant for the money of {@code payer}; never dearer than the ready thing in the shop.
@@ -55,8 +77,8 @@ final class AiCrewSmith
 	 */
 	static int make(Player owner, Player smith, Player payer, Player to, int id, int upTo, long money)
 	{
-		final RecipeList recipe = java.util.Arrays.stream(RecipeData.getInstance().getAllItemIds()).mapToObj(RecipeData.getInstance()::getRecipeByItemId).filter(r -> (r != null) && (r.getItemId() == id)).findFirst().orElse(null);
-		if ((recipe == null) || (smith.getSkillLevel(CommonSkill.CREATE_DWARVEN.getId()) < recipe.getLevel()))
+		final RecipeList recipe = recipe(smith, id);
+		if (recipe == null)
 		{
 			return 0;
 		}

@@ -1,0 +1,198 @@
+package org.l2jmobius.gameserver.aibots;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.l2jmobius.gameserver.entity.World;
+import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.item.instance.Item;
+import org.l2jmobius.gameserver.entity.zone.ZoneId;
+
+/** Deposit only the surplus of a bot's own bag. No withdrawals or workshop permissions here. */
+final class AiStoreAuto
+{
+	private static final Logger LOG = Logger.getLogger(AiStoreAuto.class.getName());
+	private static final Map<Integer, Long> NEXT = new ConcurrentHashMap<>();
+
+	private AiStoreAuto()
+	{
+	}
+
+	/** Crew town visits already run on a timer. Keep failed deposits out of the same visit's sale. */
+	static Set<Integer> pack(Player owner, AiBot bot, Player p)
+	{
+		return collect(owner, bot, p, true);
+	}
+
+	static void clanTick(AiBot bot, Player p)
+	{
+		if ((p.getClan() == null) || !p.isInsideZone(ZoneId.PEACE))
+		{
+			NEXT.remove(p.getObjectId());
+			return;
+		}
+		final long now = System.currentTimeMillis();
+		if (now >= NEXT.getOrDefault(p.getObjectId(), 0L))
+		{
+			NEXT.put(p.getObjectId(), now + 30_000L);
+			clan(bot, p);
+		}
+	}
+
+	static void clan(AiBot bot, Player p)
+	{
+		final var clan = p == null ? null : p.getClan();
+		if (clan != null)
+		{
+			collect(World.getPlayer(clan.getLeaderId()), bot, p, false);
+		}
+	}
+
+	private static boolean allowed(Player owner, AiBot bot, Player p, boolean pack)
+	{
+		if ((owner == null) || (owner == p) || !owner.isOnline() || (World.getPlayer(owner.getObjectId()) != owner)
+			|| AiBotManager.getInstance().isBot(owner) || (p == null) || (bot == null) || (bot.getPlayer() != p)
+			|| !bot.isSpawned() || (AiBotManager.getInstance().getBot(p.getName()) != bot) || (World.getPlayer(p.getObjectId()) != p)
+			|| !p.isInsideZone(ZoneId.PEACE) || !AiCrewGear.free(p) || p.isInCombat() || p.isAttackingNow() || p.isCastingNow()
+			|| p.isCrafting() || p.isInCrystallize() || p.isTeleporting() || (AiMeet.of(bot) != null)
+			|| AiRaid.busy(bot) || AiSiege.busy(bot) || AiFestival.busy(bot))
+		{
+			return false;
+		}
+		if (pack)
+		{
+			return AiCompanion.serving(bot) && owner.getName().equalsIgnoreCase(AiCompanion.owner(bot));
+		}
+		final var clan = p.getClan();
+		return !AiCompanion.serving(bot) && (AiCompanion.owner(bot) == null) && (owner.getClan() == clan)
+			&& AiStoreAccess.leads(clan, owner.getObjectId()) && (clan.getClanMember(p.getObjectId()) != null)
+			&& AiClanCore.may(p, AiClanCore.ClanPart.SHARE);
+	}
+
+	private static Set<Integer> collect(Player owner, AiBot bot, Player p, boolean pack)
+	{
+		final Set<Integer> reserved = new HashSet<>();
+		if (!allowed(owner, bot, p, pack))
+		{
+			return reserved;
+		}
+		try
+		{
+			final AiStoreBox box = AiStoreBox.of(owner.getObjectId());
+			synchronized (box)
+			{
+				final AiStoreLedger ledger = new AiStoreLedger(owner.getObjectId());
+				if (ledger.auto != AiStoreLedger.OFF)
+				{
+					ledger.reconcile(p);
+					deposit(owner, bot, p, pack, box, ledger, reserved);
+					ledger.save();
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			LOG.log(Level.WARNING, "Shared store visit failed for " + p.getName(), ex);
+			// Do not send potential deposits to the merchant while the ledger is unavailable.
+			p.getInventory().getItems().forEach(i -> reserved.add(i.getObjectId()));
+		}
+		return reserved;
+	}
+
+	private static void deposit(Player owner, AiBot bot, Player p, boolean pack, AiStoreBox box, AiStoreLedger ledger, Set<Integer> reserved)
+	{
+		final var profile = AiSocial.profile(p);
+		final Set<Integer> wish = bot.getGoals().getWish().items();
+		final var sorted = AiSocial.sortBag(p, profile, wish);
+		final var candidates = new ArrayList<>(sorted.get(AiBrain.Use.STORE));
+		candidates.addAll(sorted.get(AiBrain.Use.TRADE));
+		candidates.addAll(sorted.get(AiBrain.Use.SELL));
+		if (ledger.auto == AiStoreLedger.ALL)
+		{
+			candidates.addAll(AiSocial.marketGear(p, profile, wish));
+		}
+		final Map<Integer, Integer> surplus = AiMarket.surplusOf(bot);
+		final Set<Integer> promised = promised(bot, p);
+		final List<Player> crew = pack ? AiCrew.crew(owner).stream().map(AiBot::getPlayer).toList() : List.of();
+		final Map<Integer, Integer> ammo = (pack && !surplus.isEmpty()) ? AiCrewGear.ammoReserve(owner) : Map.of();
+		if (pack)
+		{
+			// Even in resources-only mode, keep issued equipment out of the merchant's list.
+			p.getInventory().getItems().stream().filter(i -> ledger.reserved(i) > 0).forEach(i -> reserved.add(i.getObjectId()));
+		}
+		for (Item item : candidates)
+		{
+			final int id = item.getId();
+			final int obj = item.getObjectId();
+			final boolean material = item.isStackable() && AiClanStock.pooled(id);
+			final var gear = AiData.getGear(id);
+			if (!material && ((ledger.auto != AiStoreLedger.ALL) || (gear == null)))
+			{
+				continue;
+			}
+			reserved.add(obj);
+			if (wish.contains(id) || promised.contains(id) || AiRaid.reservedLoot(bot, item) || AiBag.expensive(id)
+				|| AiBag.isLifeStone(id) || AiBazaarBot.isEnchantScroll(item.getTemplate()) || AiCrewGearDesk.kept(item)
+				|| item.isEquipped() || item.isQuestItem() || item.isHeroItem() || item.isShadowItem() || !item.isTradeable()
+				|| item.isAugmented() || (item.getEnchantLevel() != 0) || item.isTimeLimitedItem())
+			{
+				continue;
+			}
+			final int n;
+			if (material)
+			{
+				if ((ledger.auto == AiStoreLedger.MATERIALS) && "recipe".equals(AiData.getGood(id).cls()))
+				{
+					continue;
+				}
+				// The market deducts the craft plan, the Luxury Shop reserve and crystal debts.
+				// It also counts the private warehouse. Only ever move what is in this bag.
+				n = Math.min(item.getCount(), surplus.getOrDefault(id, 0)) - ledger.reserved(item) - ammo.getOrDefault(id, 0);
+			}
+			else
+			{
+				if (!item.isEquipable() || gear.sealed() || (gear.temp() != 0) || (gear.coupon() != 0)
+					|| (AiOutfit.epicRank(id) >= 0) || (AiData.bestowOf(id) != null) || AiData.isTopGear(id)
+					|| (ledger.reserved(item) > 0) || AiStoreNeeds.upgrade(p, item)
+					|| (pack && (AiStoreNeeds.upgrade(owner, item) || crew.stream().anyMatch(other -> (other != p) && AiStoreNeeds.upgrade(other, item)))))
+				{
+					continue;
+				}
+				n = 1;
+			}
+			if ((n > 0) && allowed(owner, bot, p, pack) && box.put(p, obj, n))
+			{
+				ledger.record(p.getName() + " → склад · авто · " + AiStore.title(item, n));
+				if (material)
+				{
+					surplus.remove(id);
+				}
+			}
+		}
+	}
+
+	/** Market listings, barter payments and outstanding farm deliveries are already spoken for. */
+	private static Set<Integer> promised(AiBot bot, Player p)
+	{
+		final Set<Integer> types = new HashSet<>(AiFarmAsk.ordersOf(bot.getName()).keySet());
+		for (var lot : AiBazaar.lotsOf(p.getObjectId()))
+		{
+			for (var line : lot.lines.toArray(AiBazaar.Line[]::new))
+			{
+				if (line != null)
+				{
+					types.add(line.itemId);
+					line.unitItems.forEach(w -> types.add(w.itemId()));
+				}
+			}
+			lot.items.forEach(w -> types.add(w.itemId()));
+		}
+		return types;
+	}
+}

@@ -2896,6 +2896,13 @@ final class AiRaid
 		}
 	}
 
+	/** These exact objects are already promised to the regular clan warehouse. */
+	static boolean reservedLoot(AiBot bot, Item item)
+	{
+		final List<Integer> loot = LOOT.get(bot.getName().toLowerCase());
+		return (loot != null) && loot.contains(item.getObjectId());
+	}
+
 	/** Raid loot into the clan warehouse at the next warehouse visit (AiClanLife.doWh). */
 	static void depositLoot(AiBot bot, Player me, Npc keeper, List<String> done)
 	{

@@ -163,7 +163,7 @@ final class AiStore
 		}
 	}
 
-	private static String title(Item item, int n)
+	static String title(Item item, int n)
 	{
 		return item.getTemplate().getName() + (item.getEnchantLevel() > 0 ? " +" + item.getEnchantLevel() : "") + " ×" + n;
 	}
@@ -197,6 +197,22 @@ final class AiStore
 		if (n < 1)
 		{
 			return "Вкажи кількість від 1.";
+		}
+		if (a[0].equals("auto") && (a.length == 2))
+		{
+			if (!access.owns() || (id < AiStoreLedger.OFF) || (id > AiStoreLedger.ALL))
+			{
+				return DENIED;
+			}
+			final String mode = switch (id)
+			{
+				case AiStoreLedger.ALL -> "ресурси й зайві речі";
+				case AiStoreLedger.MATERIALS -> "лише ресурси";
+				default -> "вимкнено";
+			};
+			ledger.auto = id;
+			ledger.record("Автовнески · " + mode);
+			return "Автовнески · " + mode;
 		}
 		if (a[0].equals("order") && (a.length == 4))
 		{
@@ -235,6 +251,7 @@ final class AiStore
 			{
 				return FAILED;
 			}
+			ledger.reconcile(bag);
 			ledger.record(bag.getName() + " → склад · " + detail);
 			return "Внесено · " + detail;
 		}
@@ -276,7 +293,7 @@ final class AiStore
 			{
 				return STALE;
 			}
-			if (!box.give(actor, targets, id, n))
+			if (!give(targets, item, n))
 			{
 				return FAILED;
 			}
@@ -285,6 +302,21 @@ final class AiStore
 			return targets.size() > 1 ? "Видано кожному по " + n + " · " + targets.size() + " осіб" : "Видано · " + detail;
 		}
 		return DENIED;
+	}
+
+	private boolean give(List<Player> targets, Item item, int count)
+	{
+		final int type = item.getId();
+		final boolean stack = item.isStackable();
+		if (!box.give(actor, targets, item.getObjectId(), count))
+		{
+			return false;
+		}
+		for (Player p : targets)
+		{
+			ledger.issued(p, stack ? p.getInventory().getItemByItemId(type) : item, count);
+		}
+		return true;
 	}
 
 	private boolean wanted(int object)
@@ -375,7 +407,7 @@ final class AiStore
 			}
 			detail = "Видано · " + p.getName() + " · " + title(item, n);
 			ledger.begin(job);
-			done = box.give(actor, List.of(p), job.object(), n);
+			done = give(List.of(p), item, n);
 		}
 		else
 		{
@@ -479,6 +511,10 @@ final class AiStore
 		ledger.save();
 		final Map<String, Object> out = new LinkedHashMap<>();
 		access.describe(out);
+		if (access.owns())
+		{
+			out.put("auto", ledger.auto);
+		}
 		final var inventory = bag == null ? box.getItems() : bag.getInventory().getItems();
 		final var items = inventory.stream().filter(i -> ((filter == 0) || (category(i) == filter)) && ((bag == null) || AiStoreBox.canPut(bag, i)))
 			.sorted(Comparator.comparingInt(AiStore::category).thenComparingInt(Item::getId).thenComparingInt(Item::getObjectId)).toList();
