@@ -147,6 +147,17 @@ final class AiErrand
 	/** Called every bot tick while this errand is the current plan step. */
 	Status tick()
 	{
+		return tick(null);
+	}
+
+	boolean targets(Player leader)
+	{
+		return _target.equalsIgnoreCase(leader.getName());
+	}
+
+	/** The party already has its leader, even while a teleport temporarily removes the world name lookup. */
+	Status tick(Player leader)
+	{
 		final Player me = _bot.getPlayer();
 		if ((me == null) || me.isDead())
 		{
@@ -173,7 +184,7 @@ final class AiErrand
 		{
 			case BUY -> buyTick(me);
 			case DEPOSIT, WITHDRAW -> warehouseTick(me);
-			case GO_TO -> goToTick(me);
+			case GO_TO -> goToTick(me, leader);
 			case GO_TOWN -> goTownTick(me);
 			case TELEPORT -> teleportTick(me);
 			case TALK -> talkTick(me);
@@ -499,10 +510,10 @@ final class AiErrand
 	 * R5-W: a player online, an NPC by name, a town or a named place (AiJourney.findPlace: a teleport destination, a hunting zone) -
 	 * near ones on foot, far ones by the journey planner (walking, teleports, SoE) at any distance.
 	 */
-	private Status goToTick(Player me)
+	private Status goToTick(Player me, Player leader)
 	{
 		// 1. A player online.
-		final Player player = _bot.findPlayer(_target);
+		final Player player = leader == null ? _bot.findPlayer(_target) : leader;
 		if (player != null)
 		{
 			final Status s = journeyTo(me, player.getX(), player.getY(), player.getZ(), "игрока " + player.getName(), 200, 0);

@@ -21,9 +21,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.l2jmobius.gameserver.data.SpawnTable;
+import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Npc;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
+import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.spawns.Spawn;
 import org.l2jmobius.gameserver.managers.ScriptManager;
 import org.l2jmobius.gameserver.mechanics.script.Quest;
@@ -50,6 +52,8 @@ final class AiQuest
 	private static final Logger LOGGER = Logger.getLogger(AiQuest.class.getName());
 	/** Talk distance to an NPC. */
 	private static final int NPC_INTERACT = 150;
+	private static final int SCAVENGER = 417, TOMA = 30556, HONEY_BEAR = 27058;
+	private Npc _toma;
 	/** Beyond this the bot travels like to a hunting zone (road / gatekeeper); nearer it walks to the NPC itself. */
 	private static final int NEAR_NPC = 1800;
 	private static final int NEAR_NPC_MARGIN = 900;
@@ -131,7 +135,7 @@ final class AiQuest
 	private final AiBot _bot;
 	private volatile AiQuestPlan.Plan _active; // ADR-0059: volatile - the GM's force / status read it from another thread.
 	private long _activeSince;
-	private int _cond = -1;
+	private volatile int _cond = -1;
 	private long _condSince;
 	private boolean _started;
 	private boolean _openHandIn; // Core 06.11: on the way to hand in an open hunt step.
@@ -159,6 +163,7 @@ final class AiQuest
 	private volatile long _artisanUntil;
 	private long _artisanRetry;
 	private int _artisanFare;
+	private volatile int _proofFare;
 	private int[][] _artisanSpots;
 	private static final int GALLINT_WAND = 748;
 	private volatile long _nextChoose; // ADR-0059: the GM's thread writes it too (force, unforce, resetBans).
@@ -525,9 +530,12 @@ final class AiQuest
 			{
 				return false; // Fight first (AiHunt).
 			}
-			if (profession(player))
+			// A distant master sets a travel target and hands movement to AiHunt.
+			// A side quest in the same tick would overwrite that destination.
+			final AiQuestPlan.Change promotion = targetChange(player);
+			if ((promotion != null) && (player.getLevel() >= promotion.level()) && hasAll(player, promotion.items()))
 			{
-				return true;
+				return profession(player, promotion);
 			}
 			if ((_active != null) && _bot.getRescue().holds())
 			{
@@ -673,7 +681,7 @@ final class AiQuest
 			_reasks = 0;
 			scriptOver();
 		}
-		progress(player, plan, now);
+		progress(player, plan, now, qs);
 		if (AiQuestWork.timedOut(now - _condSince, now - _activeSince, STEP_TIMEOUT_MS, QUEST_TIMEOUT_MS))
 		{
 			journal(plan, AiQuestLog.Ev.TIMEOUT, cond, AiQuestLog.CODE_TIMEOUT, (now - _condSince) >= STEP_TIMEOUT_MS ? "step " + ((now - _condSince) / 60_000) + " min" : "quest " + ((now - _activeSince) / 60_000) + " min");
@@ -701,6 +709,10 @@ final class AiQuest
 		{
 			step = new AiQuestPlan.Step(cond, "ask", 0, null, List.of(), Set.of(), new int[0][], "", 0);
 		}
+		if ((plan.id() == AiClericQuest.QUEST) && (cond == 1) && (fix == null))
+		{
+			step = AiClericQuest.step(player, plan, step, _asked);
+		}
 		if (_probe.mob() != 0)
 		{
 			return probeHunt(player, plan);
@@ -710,6 +722,16 @@ final class AiQuest
 			case "talk":
 			{
 				_activity = "по квесту «" + plan.name() + "» идёшь к NPC (" + step.title() + ")";
+				if ((plan.id() == SCAVENGER) && ((cond == 2) || (cond == 3)))
+				{
+					// Mion rolls a new parcel after every payment. The journal can stay on one
+					// step through several deliveries, even to the same shopkeeper.
+					final int customer = deliveryNpc(id -> player.getInventory().getInventoryItemCount(id, -1) > 0);
+					if (customer != 0)
+					{
+						return talkTo(player, plan, customer, npcXyz(plan, customer), step.title());
+					}
+				}
 				if (!_asked.contains(step.npc()))
 				{
 					return talkTo(player, plan, step.npc(), step.xyz(), step.title());
@@ -803,6 +825,7 @@ final class AiQuest
 	private void scriptOver()
 	{
 		_artisanSpots = null;
+		_toma = null;
 		_script = null;
 		_scriptTries = 0;
 		_scriptEnded = 0;
@@ -874,9 +897,15 @@ final class AiQuest
 	 * progress - the step timer starts again; the kill before it is remembered as the item's source ({@link AiQuestWork#learn}); an
 	 * item an NPC gave or took with the cond unchanged sends the bot to the quest's other NPCs again.
 	 */
-	private void progress(Player player, AiQuestPlan.Plan plan, long now)
+	private void progress(Player player, AiQuestPlan.Plan plan, long now, QuestState qs)
 	{
-		final long sig = itemSig(player, plan);
+		long sig = itemSig(player, plan);
+		if ((plan.id() == SCAVENGER) && (_cond == 5))
+		{
+			// Q417 counts 22–31 Hunter Bears per Honey Bear. The player can be making
+			// progress for longer than the idle timeout without a single quest drop.
+			sig = (31 * sig) + qs.getInt("step");
+		}
 		if (_itemSigSet && (sig == _itemSig))
 		{
 			return;
@@ -1039,7 +1068,22 @@ final class AiQuest
 		return 0;
 	}
 
-	private static int[] npcXyz(AiQuestPlan.Plan plan, int npcId)
+	static int deliveryNpc(java.util.function.IntPredicate has)
+	{
+		if (has.test(1647)) return 30525; // Ingot for Bronk.
+		if (has.test(1648)) return 30517; // Axe for Shari.
+		if (has.test(1649)) return 30538; // Potion for Zimenf.
+		return has.test(1650) || has.test(1651) || has.test(1652) ? 30519 : 0;
+	}
+
+	/** The bear that spawns at the kill site must die with the player's own Spoil. */
+	boolean saveSpoil(int mob)
+	{
+		final var plan = _active;
+		return (plan != null) && (plan.id() == SCAVENGER) && (_cond == 5) && (mob != HONEY_BEAR);
+	}
+
+	static int[] npcXyz(AiQuestPlan.Plan plan, int npcId)
 	{
 		for (int[] n : plan.npcs())
 		{
@@ -1157,6 +1201,14 @@ final class AiQuest
 		int[][] spots = (pick != null) && (pick.spots().length > 0) ? pick.spots() : step.spots();
 		Set<Integer> mobs = pick != null ? pick.mobs() : step.mobs();
 		int zoneId = -1000 - plan.id();
+		if ((plan.id() == SCAVENGER) && (step.cond() == 5)
+			&& (World.getNearestVisibleObjectInRange(player, Monster.class, 1200, m -> (m.getId() == HONEY_BEAR)
+				&& !m.isAlikeDead() && AiBot.freeFor(m, player) && (!m.isSpoiled() || (m.getSpoilerObjectId() == player.getObjectId()))) != null))
+		{
+			// Leave reaching and fighting the temporary spawn to AiHunt. Ordinary bears
+			// become targets again as soon as the Honey Bear is gone.
+			mobs = Set.of(HONEY_BEAR);
+		}
 		if ((_artisanUntil != 0) && (plan.id() == 104))
 		{
 			// Gallint takes one wand for each spirit. Equip another after every successful kill.
@@ -1184,6 +1236,18 @@ final class AiQuest
 					spots = own;
 					zoneId = -300_000 - plan.id();
 				}
+			}
+		}
+		// The mine entrance and the upper floor overlap on the map. Stay on the entrance
+		// floor after the teleport instead of walking through the entire mine to get upstairs.
+		if (((plan.id() == 418) && (step.cond() == 1) && (player.getZ() < -1000))
+			|| ((_artisanUntil != 0) && (plan.id() == 106) && mobs.contains(27070)))
+		{
+			final int[][] local = apprenticeSpots(plan.id(), mobs);
+			if (local.length > 0)
+			{
+				spots = local;
+				zoneId -= 400_000;
 			}
 		}
 		// The journal lists distant camps for Q257 / Q108. Prefer local spawns of the
@@ -1319,6 +1383,21 @@ final class AiQuest
 	 */
 	private boolean talkTo(Player player, AiQuestPlan.Plan plan, int npcId, int[] xyz, String why)
 	{
+		if (npcId == TOMA)
+		{
+			// The script replaces Toma at one of three sites every 30 minutes. Clear
+			// the old travel destination and allow for a gap between the two spawns.
+			if ((_toma == null) || !_toma.isSpawned())
+			{
+				_bot.getHunt().setQuestTarget(null, null, false);
+				_toma = World.getNpc(TOMA);
+				if (_toma == null)
+				{
+					return true;
+				}
+			}
+			xyz = new int[] {_toma.getX(), _toma.getY(), _toma.getZ()};
+		}
 		if ((xyz == null) || (xyz.length < 3))
 		{
 			_asked.add(npcId);
@@ -1379,7 +1458,7 @@ final class AiQuest
 				}
 				final boolean personal = _artisanUntil != 0;
 				rescueOrDrop(fee > 0 ? AiRescue.Kind.NO_MONEY : AiRescue.Kind.NO_WAY, reason.isEmpty() ? "не смог дойти до " + who : reason, "NPC " + npcId + " at " + xyz[0] + "," + xyz[1] + " unreachable / too far: " + reason, fee > 0 ? AiQuestLog.CODE_NO_MONEY : AiQuestLog.CODE_NO_PATH);
-				if (!personal && !_bot.getRescue().holds() && !reason.startsWith("далеко") && !AiGoalRoads.has(xyz[0], xyz[1], xyz[2])) // E10: no ban for every bot of an NPC with a goal road.
+				if (!personal && (npcId != TOMA) && !_bot.getRescue().holds() && !reason.startsWith("далеко") && !AiGoalRoads.has(xyz[0], xyz[1], xyz[2])) // E10: no ban for every bot of an NPC with a goal road.
 				{
 					AiLearned.ban("npc:" + npcId, "NPC " + npcId + " (quest " + plan.name() + ")", _bot.getName(), xyz[0], xyz[1]); // P2: for every bot - only once the rescue gave up.
 				}
@@ -1391,6 +1470,11 @@ final class AiQuest
 		final Npc npc = AiSocial.findNpc(player, NEAR_NPC + 1500, n -> n.getId() == npcId);
 		if (npc == null)
 		{
+			if (npcId == TOMA)
+			{
+				_toma = null;
+				return true; // He moved between the lookup and our arrival.
+			}
 			final int misses = _notSpawned.merge(npcId, 1, Integer::sum);
 			if (dbg())
 			{
@@ -1692,7 +1776,7 @@ final class AiQuest
 	}
 
 	/** Link of this quest to click: a quest-changing event first, then an unseen page; decline / quit links never. */
-	private static String pickLink(String html, AiQuestPlan.Plan plan, Set<String> seen)
+	static String pickLink(String html, AiQuestPlan.Plan plan, Set<String> seen)
 	{
 		final Set<String> candidates = new LinkedHashSet<>();
 		final Matcher m = LINK.matcher(html);
@@ -1705,6 +1789,10 @@ final class AiQuest
 			{
 				candidates.add(event);
 			}
+		}
+		if ((plan.id() == SCAVENGER) && candidates.contains("30556-06b.htm"))
+		{
+			return "30556-06b.htm"; // Toma's nearby friend Yasheni.
 		}
 		for (String e : candidates)
 		{
@@ -1739,6 +1827,29 @@ final class AiQuest
 			}
 		}
 		return null;
+	}
+
+	/** Supplies must not consume the fare between earning it and reaching the gatekeeper. */
+	int travelReserve(int normal)
+	{
+		final var plan = _active;
+		if ((plan == null) || !plan.kinds().contains("prof1") || !AiArtisans.worker(_bot))
+		{
+			return normal;
+		}
+		final Player player = _bot.getPlayer();
+		final int fare = Math.max(1000, _proofFare) + AiJourney.RESERVE;
+		// Do not block emergency supplies while a penniless worker is still earning the fare.
+		return ((player == null) || (player.getAdena() < fare)) ? normal : Math.max(normal, fare);
+	}
+
+	/** Read by the captain's party maintenance. Never plan a quest on another bot's thread. */
+	boolean professionActive()
+	{
+		final var active = _active;
+		final Player player = _bot.getPlayer();
+		return ((active != null) && (active.kinds().contains("prof1") || active.kinds().contains("prof2")))
+			|| ((player != null) && profByQuestNow() && professionLate(player));
 	}
 
 	/** Core 03.12: the bot is busy with its profession quest now (AiGroup: no party for it). */
@@ -1805,7 +1916,7 @@ final class AiQuest
 			return null; // No other quest on the way: he hunts up to the level.
 		}
 		// Leaving the group for an errand must not start a chain of unrelated solo quests.
-		if (AiArtisans.worker(_bot) && (level < 18))
+		if (AiArtisans.worker(_bot) && (player.getPlayerClass().level() == 0))
 		{
 			return null;
 		}
@@ -2131,6 +2242,24 @@ final class AiQuest
 		return others.isEmpty() ? null : others.get(0);
 	}
 
+	/** Use real spawns on the mine entrance floor or the eastern edge of Spider Nest, away from the high-level spiders. */
+	static int[][] apprenticeSpots(int quest, Set<Integer> mobs)
+	{
+		final List<int[][]> groups = new ArrayList<>();
+		for (int id : mobs)
+		{
+			final int[][] points = java.util.Arrays.stream(AiKb.spawnsOf(id))
+				.filter(p -> (quest == 418) ? ((p[2] < -1000) && (p[2] > -2100)) : (p[0] >= -47060))
+				.toArray(int[][]::new);
+			if (points.length == 0)
+			{
+				return new int[0][]; // Keep the journal route when the local group cannot drop all missing items.
+			}
+			groups.add(points);
+		}
+		return AiQuestWork.spots(groups, null);
+	}
+
 	/** The two newbie grants share a character counter. Never spend the first slot on the second quest. */
 	static AiQuestPlan.Plan artisanShotPlan(Player player)
 	{
@@ -2147,13 +2276,19 @@ final class AiQuest
 			default -> 0;
 		};
 		final AiQuestPlan.Plan plan = AiQuestPlan.get(id);
-		if ((plan == null) || (player.getLevel() < plan.min()) || (player.getLevel() > plan.max())
+		if ((plan == null) || (player.getLevel() < plan.min()) || (player.getLevel() >= 18)
 			|| (!plan.classes().isEmpty() && !plan.classes().contains(player.getPlayerClass().getId()))
 			|| player.getVariables().getString(VAR_DONE, "").contains("," + id + ","))
 		{
 			return null;
 		}
 		final QuestState qs = player.getQuestState(plan.script());
+		// The recommended level range limits new starts. An unfinished errand can
+		// still pay the second grant before the party starts its class changes.
+		if ((player.getLevel() > plan.max()) && ((qs == null) || !qs.isStarted() || (count != 1)))
+		{
+			return null;
+		}
 		return ((qs != null) && (qs.isCompleted() || (qs.getInt("Reward") != 0))) ? null : plan;
 	}
 
@@ -2393,6 +2528,7 @@ final class AiQuest
 
 	void pause(long until, int level)
 	{
+		_proofFare = 0;
 		// ADR-0056 (owner quiz 12.12; run 12.12: 20 pauses of 3 h and 20 of 6 h - the bots forgot their quests): any pause is at most
 		// PAUSE_MAX_MS or PAUSE_MAX_LEVELS levels, counted from its first death - one more death while it lasts does not make it longer.
 		final long now = System.currentTimeMillis();
@@ -2418,8 +2554,14 @@ final class AiQuest
 		{
 			return false;
 		}
-		if ((System.currentTimeMillis() >= _pausedUntil) || (player.getLevel() >= _pausedLevel))
+		if ((System.currentTimeMillis() >= _pausedUntil) || (player.getLevel() >= _pausedLevel)
+			|| ((_proofFare > 0) && (AiJourney.budget(player.getAdena()) >= _proofFare)))
 		{
+			if ((_proofFare > 0) && (AiJourney.budget(player.getAdena()) >= _proofFare))
+			{
+				_condSince = System.currentTimeMillis(); // Back at work on the interrupted leg.
+			}
+			_proofFare = 0;
 			_pausedUntil = 0;
 			if (dbg())
 			{
@@ -2548,6 +2690,18 @@ final class AiQuest
 			return;
 		}
 		final AiQuestPlan.Plan plan = _active;
+		if ((kind == AiRescue.Kind.NO_MONEY) && (plan != null) && plan.kinds().contains("prof1")
+			&& AiArtisans.worker(_bot) && !strictOn(plan) && (_helpFee > 0))
+		{
+			// A fare shortfall is temporary. Do not ban a partly completed proof or
+			// switch the worker to buying its class while it earns the road money.
+			final Player worker = _bot.getPlayer();
+			pause(System.currentTimeMillis() + 30 * 60_000L, worker.getLevel() + 2);
+			_proofFare = _helpFee;
+			_bot.getHunt().setQuestTarget(null, null, false);
+			journal(plan, AiQuestLog.Ev.PROBLEM, _cond, code, why);
+			return;
+		}
 		if (plan != null)
 		{
 			AiAgentGuides.failed(_bot.getName(), plan.id(), Math.max(0, _cond), why);
@@ -2853,6 +3007,7 @@ final class AiQuest
 
 	private void end()
 	{
+		_proofFare = 0;
 		if (_artisanUntil != 0)
 		{
 			_artisanUntil = 0;
@@ -2892,13 +3047,8 @@ final class AiQuest
 	 * click on "I want to become ..." does.
 	 * @return {@code true} while busy with it
 	 */
-	private boolean profession(Player player)
+	private boolean profession(Player player, AiQuestPlan.Change change)
 	{
-		final AiQuestPlan.Change change = targetChange(player);
-		if ((change == null) || (player.getLevel() < change.level()) || !hasAll(player, change.items()))
-		{
-			return false;
-		}
 		int[] master = null;
 		for (int[] m : change.masters())
 		{

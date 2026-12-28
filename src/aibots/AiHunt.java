@@ -168,6 +168,12 @@ final class AiHunt
 	private int _frozenX;
 	private int _frozenY;
 	private boolean _resting;
+
+	boolean standingUp(Player player)
+	{
+		_bot.stand();
+		return player.isSitting() && !player.isInStoreMode();
+	}
 	private boolean _roadRest; // The current rest is the one before the road (up to 80% HP/MP).
 	private final Map<Integer, Long> _badZones = new ConcurrentHashMap<>();
 	private int _blockedZones;
@@ -2367,6 +2373,12 @@ final class AiHunt
 		{
 			penalty += 1; // R4-fix2b: AiCoach - the monsters were too strong.
 		}
+		if ((player.getPlayerClass().level() == 0) && AiArtisans.worker(_bot) && !AiSpoilTrip.traveling(_bot))
+		{
+			final int work = base + career - lag - penalty;
+			final int safer = AiArtisanRoute.recoveryLevel(base, work, player.getAdena(), player.getDeathPenaltyBuffLevel(), recentDeaths());
+			penalty += work - safer;
+		}
 		return boundedWork(base, career, lag, penalty);
 	}
 
@@ -2615,6 +2627,22 @@ final class AiHunt
 				_noHealerZoneTried.add(zone.id()); // Asked once per zone: when no other zone fits, the party stays.
 			}
 			final Set<Integer> excluded = excludedZones(); // Failed lately, banned for every bot (R4-fix P2).
+			if ((level >= 12) && (player.getPlayerClass().level() == 0) && AiArtisans.worker(_bot)
+				&& !player.isInParty() && !AiSpoilTrip.traveling(_bot) && (biased <= level - 4))
+			{
+				// The nearest camp can contain mobs eight levels above the weakest ones.
+				// During recovery avoid that mix, even if it is right beside the gatekeeper.
+				final boolean critical = (player.getDeathPenaltyBuffLevel() >= 3) && (player.getAdena() < 1100)
+					&& AiData.getZones().stream().anyMatch(c -> (c.lvlMedian() >= floor) && !excluded.contains(c.id())
+						&& (AiData.dungeonOf(c.id()) == null) && AiArtisanRoute.recoveryCamp(c, level, true));
+				for (AiData.Zone camp : AiData.getZones())
+				{
+					if (!AiArtisanRoute.recoveryCamp(camp, level, critical))
+					{
+						excluded.add(camp.id());
+					}
+				}
+			}
 			final AiData.Zone chosen = AiRoutes.chooseZone(biased, player.getX(), player.getY(), player.getZ(), _bot.getGoals().getWishZones(), excluded, (System.currentTimeMillis() < _noGkUntil) || (player.getKarma() > 0) ? 0 : player.getAdena(), crowd(player), aggroLevels, floor); // Core 16.11: a red name walks (AltKarmaPlayerCanUseGK = False).
 			if ((chosen != null) && (chosen != zone))
 			{
@@ -3705,8 +3733,13 @@ final class AiHunt
 			// fight (AiMana.mustFight: on it, its pet, an unheld mystic, a fighter low and alone); a fighter with its own monster is no reason.
 			if (rested || _bot.isUnderAttack() || (_roadRest ? pressed(player) : mustFight(player)))
 			{
+				// The core ignores standUp during the sitting animation and completes
+				// standing asynchronously. Keep the rest active until movement is possible.
+				if (standingUp(player))
+				{
+					return true;
+				}
 				_resting = false;
-				_bot.stand();
 				if (dbg())
 				{
 					dbg("HUNT", "rest over" + (rested ? "" : " (ATTACKED)") + " (HP " + (int) player.getCurrentHp() + "/" + player.getMaxHp() + ", MP " + (int) player.getCurrentMp() + "/" + player.getMaxMp() + ")");
@@ -3716,9 +3749,12 @@ final class AiHunt
 			final long now = System.currentTimeMillis();
 			if (((now - _restStartedAt) > REST_CHECK_MS) && (player.getCurrentHp() <= (_restStartHp + (player.getMaxHp() * 0.02))) && (hp < until))
 			{
+				if (standingUp(player))
+				{
+					return true;
+				}
 				_resting = false;
 				_noRestUntil = now + NO_REST_MS;
-				_bot.stand();
 				_bot.event("rest", "сижу, а здоровье не прибавляется (" + (int) player.getCurrentHp() + "/" + player.getMaxHp() + ") - что-то не так с этим местом, иду дальше");
 				if (dbg())
 				{

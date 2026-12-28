@@ -336,6 +336,12 @@ final class AiArtisans
 		return party;
 	}
 
+	/** Apprentices were sent back to the same lethal camp every sync, before their solo hunt could catch up. */
+	static boolean catchUp(int level, int top, boolean apprentice)
+	{
+		return top - level > (apprentice ? 3 : AiGroup.BAND_MYSTIC);
+	}
+
 	private static void hunt(List<AiBot> party, Player captain)
 	{
 		final long now = System.currentTimeMillis();
@@ -344,7 +350,8 @@ final class AiArtisans
 		final int top = party.stream().mapToInt(b -> b.getPlayer().getLevel()).max().orElse(0);
 		party.removeIf(b ->
 		{
-			if ((top - b.getPlayer().getLevel() > AiGroup.BAND_MYSTIC) || b.getGroup().artisanAway(now))
+			final Player worker = b.getPlayer();
+			if (catchUp(worker.getLevel(), top, worker.getPlayerClass().level() == 0) || b.getGroup().artisanAway(now))
 			{
 				if (b.getPlayer().isInParty())
 				{

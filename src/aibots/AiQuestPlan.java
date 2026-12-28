@@ -21,8 +21,12 @@ final class AiQuestPlan
 {
 	private static final Logger LOGGER = Logger.getLogger(AiQuestPlan.class.getName());
 
-	record Need(int id, int count, String name)
+	record Need(int id, int count, String name, Set<Integer> sources)
 	{
+		Need(int id, int count, String name)
+		{
+			this(id, count, name, Set.of());
+		}
 	}
 
 	/**
@@ -141,8 +145,9 @@ final class AiQuestPlan
 				final Set<Integer> mobs = new HashSet<>();
 				for (Object it : AiData.getList(s, "items"))
 				{
-					items.add(new Need(AiData.getInt(it, "id"), AiData.getInt(it, "count"), AiData.getString(it, "name", "?")));
-					mobs.addAll(ints(AiData.getList(it, "mobs")));
+					final Set<Integer> sources = Set.copyOf(ints(AiData.getList(it, "mobs")));
+					items.add(new Need(AiData.getInt(it, "id"), AiData.getInt(it, "count"), AiData.getString(it, "name", "?"), sources));
+					mobs.addAll(sources);
 				}
 				mobs.addAll(ints(AiData.getList(s, "mobs")));
 				final List<?> spotList = AiData.getList(s, "spots");

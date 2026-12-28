@@ -101,6 +101,12 @@ public class BagRoomTest
 	public static void main(String[] args)
 	{
 		// ---- does the item need a new slot (AiBag.newSlots).
+		for (int id : new int[] { AiBrain.BEGINNER_SOULSHOT, AiBrain.BEGINNER_SPIRITSHOT })
+		{
+			check(AiBrain.isBagSupply(id), "newbie shots must survive warehouse sorting " + id);
+			check(AiBrain.use(id, false, java.util.Set.of()) == AiBrain.Use.KEEP, "keep usable quest shots " + id);
+		}
+
 		check(AiBag.newSlots(true, true, 500) == 0, "a stackable item already in the bag takes no new slot");
 		check(AiBag.newSlots(true, false, 500) == 1, "a stackable item not in the bag takes one new slot");
 		check(AiBag.newSlots(false, false, 1) == 1, "a not stackable item takes one slot");

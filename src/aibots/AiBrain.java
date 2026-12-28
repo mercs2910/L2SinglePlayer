@@ -851,7 +851,10 @@ public final class AiBrain
 	/** Core 28.11b: an item of the bag supplies (potions, shots, arrows, scrolls of escape, ore...) - AiBag keeps the ones of the bot's grade. */
 	static boolean isBagSupply(int itemId)
 	{
-		return BAG_SUPPLIES.contains(itemId) || (itemId == GEMSTONE_C) || (itemId == AiRaid.STRATEGY_GUIDE);
+		// The quest grants are depositable. Keep both while usable, just like bought shots.
+		// AiBag.obsolete still retires them when the weapon becomes graded.
+		return (itemId == BEGINNER_SOULSHOT) || (itemId == BEGINNER_SPIRITSHOT)
+			|| BAG_SUPPLIES.contains(itemId) || (itemId == GEMSTONE_C) || (itemId == AiRaid.STRATEGY_GUIDE);
 	}
 	
 	/** @return the shot item id for the weapon grade (spiritshots for mages) */
@@ -950,7 +953,7 @@ public final class AiBrain
 	 */
 	public static Use use(int itemId, boolean betterThanWorn, java.util.Set<Integer> wish)
 	{
-		if (BAG_SUPPLIES.contains(itemId) || (itemId == GEMSTONE_C) || (itemId == AiRaid.STRATEGY_GUIDE))
+		if (isBagSupply(itemId))
 		{
 			return Use.KEEP; // Core 18.11d: the gemstones of the headquarters and the Strategy Guide are never sold.
 		}

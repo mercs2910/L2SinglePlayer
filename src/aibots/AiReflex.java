@@ -322,6 +322,10 @@ final class AiReflex
 			{
 				return;
 			}
+			if (_bot.getQuest().saveSpoil(mob.getId()))
+			{
+				return;
+			}
 			if (mob.getObjectId() != _spoilTarget)
 			{
 				_spoilTarget = mob.getObjectId();

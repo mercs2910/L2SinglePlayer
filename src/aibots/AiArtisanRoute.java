@@ -21,8 +21,37 @@ final class AiArtisanRoute
 	private AiFarm.Target _target;
 	private int _level, _cap;
 	private boolean _spoil;
+	private boolean _earning;
 	private long _checkAt, _started, _retryAt;
 	private int _pausedZone;
+
+	/** A second teleport can spend the whole remaining purse. Earn a reserve locally first.
+	 * Keep the low-level resource window open and do not oscillate on every small drop. */
+	static boolean earnFirst(boolean earning, int level, long adena)
+	{
+		return (level >= 12) && (level < 20) && (adena < (earning ? 2500 : 1100));
+	}
+
+	static int recoveryLevel(int level, int work, long adena, int penalty, int failures)
+	{
+		if ((level < 10) || ((penalty < 2) && (failures < 2) && (adena >= 1100)))
+		{
+			return work;
+		}
+		final int easier = ((penalty >= 3) || (failures >= 2)) ? 6 : 4;
+		return Math.min(work, Math.max(1, level - easier));
+	}
+
+	static boolean recoveryCamp(AiData.Zone camp, int level, boolean critical)
+	{
+		// A penniless apprentice with several death penalties cannot fight groups.
+		// Avoid aggressive camps and the high-level outliers, even near a gatekeeper.
+		if (critical)
+		{
+			return (camp.lvlMax() <= level - 4) && (camp.aggroShare() <= 0.2);
+		}
+		return (camp.lvlMedian() <= level - 2) && (camp.lvlMax() <= level + 1);
+	}
 
 	AiFarm.Target choose(Player lead, int level, int cap, IntSupplier work, Supplier<Set<Integer>> excluded, long adena, long now)
 	{
@@ -32,7 +61,8 @@ final class AiArtisanRoute
 			return null;
 		}
 		final var wanted = AiStoreHunt.items(lead);
-		if (wanted.isEmpty())
+		_earning = earnFirst(_earning, level, lead.getAdena());
+		if (wanted.isEmpty() || _earning)
 		{
 			_target = null;
 			_wanted = Map.of();
@@ -41,7 +71,10 @@ final class AiArtisanRoute
 		final boolean spoil = party.getMembers().stream().anyMatch(p -> p.isOnline() && !p.isAlikeDead()
 			&& (p.getInstanceId() == lead.getInstanceId()) && AiSpoiler.is(p)
 			&& (p.getKnownSkill(AiFarm.SPOIL_SKILL) != null) && (p.getKnownSkill(42) != null));
-		if ((now < _checkAt) && (level == _level) && (cap == _cap) && (spoil == _spoil) && wanted.equals(_wanted)
+		// Travelling changes the route score at every gatekeeper. A party was repeatedly
+		// turning around mid-journey. A new scroll, a lower cap or a blocked camp still wins.
+		if (keepPlan(_target != null, now - _started, now < _checkAt, level == _level, _cap, cap)
+			&& (spoil == _spoil) && wanted.equals(_wanted)
 			&& ((_target == null) || !excluded.get().contains(_target.zone().id())))
 		{
 			return _target;
@@ -75,6 +108,11 @@ final class AiArtisanRoute
 		}
 		_target = next;
 		return next;
+	}
+
+	static boolean keepPlan(boolean travelling, long elapsed, boolean recent, boolean sameLevel, int previousCap, int cap)
+	{
+		return sameLevel && ((recent && (previousCap == cap)) || (travelling && (elapsed < 240_000L) && (cap >= previousCap)));
 	}
 
 	/** A scroll whose last source will soon be outgrown goes first. Prefer dense spawns at equal urgency.

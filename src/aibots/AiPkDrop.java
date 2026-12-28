@@ -89,8 +89,23 @@ final class AiPkDrop
 	}
 
 	/** A bot's way to dropped things: whose, where, until when. */
-	private record Pick(String owner, boolean own, int x, int y, int z, long until)
+	record Pick(String owner, boolean own, int x, int y, int z, long until, long retryAwayAt)
 	{
+		// Reaching the drop is not a reason to keep paying the gatekeeper after a death
+		// or panic escape. Loot is still available locally and to friends throughout.
+		Pick approach(double distance, long now)
+		{
+			if (!own || (now < retryAwayAt))
+			{
+				return this;
+			}
+			return (distance <= OWN_JOURNEY_RANGE) ? new Pick(owner, true, x, y, z, until, now + 10 * 60_000L) : this;
+		}
+
+		boolean waiting(double distance, long now)
+		{
+			return own && (distance > OWN_JOURNEY_RANGE) && (now < retryAwayAt);
+		}
 	}
 
 	/** Things a finder owes their owner. */
@@ -248,7 +263,11 @@ final class AiPkDrop
 		final AiBot owner = AiBotManager.getInstance().getBot(victim.getName());
 		if ((owner != null) && (owner.getPlayer() == victim))
 		{
-			PICKS.put(key(victim.getName()), new Pick(victim.getName(), true, x, y, z, at + KEEP_MS));
+			PICKS.compute(key(victim.getName()), (name, old) ->
+			{
+				final boolean same = (old != null) && old.own() && (Math.hypot(x - old.x(), y - old.y()) <= OWN_JOURNEY_RANGE);
+				return new Pick(victim.getName(), true, x, y, z, at + KEEP_MS, same ? old.retryAwayAt() : 0);
+			});
 			owner.event("loot", "при смерти выпало: " + list + " - вернусь подобрать, если там будет тихо");
 			dbg(owner.getName(), "PK DROP: fell out of me: " + list + " at " + x + "," + y + "," + z + " - will go back for it");
 		}
@@ -259,7 +278,7 @@ final class AiPkDrop
 			{
 				continue; // Companion (09.12, owner quiz): on service she picks up no one's drop for them.
 			}
-			PICKS.putIfAbsent(key(p.getName()), new Pick(victim.getName(), false, x, y, z, at + FRIEND_MS));
+			PICKS.putIfAbsent(key(p.getName()), new Pick(victim.getName(), false, x, y, z, at + FRIEND_MS, 0));
 			dbg(b.getName(), "PK DROP: " + victim.getName() + " (a friend) lost " + list + " here - picks it up when the fight is over");
 		}
 	}
@@ -666,6 +685,16 @@ final class AiPkDrop
 				dbg(bot.getName(), "PK DROP: did not get to my death place in " + (KEEP_MS / 60_000) + " min - whatever lay there is gone");
 			}
 			return false;
+		}
+		final double distance = Math.hypot(pick.x() - me.getX(), pick.y() - me.getY());
+		if (pick.waiting(distance, now))
+		{
+			return false;
+		}
+		final Pick next = pick.approach(distance, now);
+		if (next != pick)
+		{
+			PICKS.replace(key(me.getName()), pick, next);
 		}
 		Drop target = null;
 		double best = Double.MAX_VALUE;

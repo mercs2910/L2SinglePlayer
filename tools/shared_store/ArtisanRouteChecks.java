@@ -8,6 +8,19 @@ import java.util.Set;
 /** Installed Interlude data, real level penalties and both careers before the class change. */
 final class ArtisanRouteChecks {
     static void verify(Map<Integer,AiBot> workers) {
+        check(AiArtisans.catchUp(11,16,true) && !AiArtisans.catchUp(13,16,true),"apprentice catches up before retrying a high-level camp");
+        check(!AiArtisans.catchUp(21,26,false) && AiArtisans.catchUp(21,31,false),"ordinary band after promotion");
+        check(AiArtisanRoute.keepPlan(true,65000,false,true,18,19),"another member joining must not reverse the trip");
+        check(!AiArtisanRoute.keepPlan(true,65000,false,true,18,17),"reconsider a camp when the party gets weaker");
+        check(!AiArtisanRoute.keepPlan(true,240000,false,true,18,18),"eventually recheck the route");
+        check(!AiArtisanRoute.keepPlan(false,65000,false,true,18,18),"retry an empty route after 30 seconds");
+        check(!AiArtisanRoute.earnFirst(false,10,100) && AiArtisanRoute.earnFirst(false,15,100),
+            "early recipe hunt first, then earn the next fare");
+        check(AiArtisanRoute.earnFirst(true,15,1400) && !AiArtisanRoute.earnFirst(true,15,2500),"fund return trip before leaving camp");
+        check(AiArtisanRoute.recoveryLevel(15,17,100,7,3)==9 && AiArtisanRoute.recoveryLevel(15,16,4000,0,0)==16,
+            "death spiral lowers hunting level only while necessary");
+        check(AiArtisanRoute.recoveryCamp(AiData.getZone(71),19,true)
+            && !AiArtisanRoute.recoveryCamp(AiData.getZone(115),19,true),"safe solo recovery on real starter camps");
         var missing=Set.of(2135,2136,2137,2138,1814,1804,3032);
         var hemp=AiArtisanRoute.select(missing,10,13,true,z->true);
         check(hemp!=null && hemp.zone().id()==33 && hemp.mobs().contains(20326),"Goblin Scout for the first expiring scroll");

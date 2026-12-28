@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -45,6 +46,7 @@ public final class QuestWorkTest
 		try
 		{
 			progress();
+			cleric();
 			passes();
 			trouble();
 			wiring();
@@ -71,6 +73,29 @@ public final class QuestWorkTest
 		System.exit(code);
 	}
 	
+	private static void cleric()
+	{
+		final var first = new AiQuestPlan.Step(1, "talk", 30253, new int[] {1, 1, 1}, List.of(), Set.of(), new int[0][], "Proof of Faith", 0);
+		final var npcs = List.of(new int[] {30030, 2, 2, 2}, new int[] {30333, 3, 3, 3});
+		final var plan = new AiQuestPlan.Plan(405, "Cleric", "Q00405_PathOfTheCleric", 19, 0, Set.of(10), true, 30022, "Zigaunt",
+			new int[3], List.of(first), Set.of(), npcs, Set.of("prof1"), Set.of(1201), 18, 0, true);
+		final Set<Integer> asked = new HashSet<>();
+		final Set<Integer> bag = new HashSet<>();
+		check(AiClericQuest.step(plan, first, asked, bag::contains) == first, "Q405 starts at Simplon");
+		bag.add(1195);
+		check(AiClericQuest.step(plan, first, asked, bag::contains).npc() == 30030, "Q405 takes Vivyan's book before leaving Gludio");
+		bag.add(1194);
+		check(AiClericQuest.step(plan, first, asked, bag::contains).npc() == 30333, "Q405 first obtains the necklace from Praga");
+		asked.addAll(Set.of(30030, 30333));
+		bag.add(1199);
+		final var hunt = AiClericQuest.step(plan, first, asked, bag::contains);
+		check(hunt.kind().equals("hunt") && hunt.mobs().equals(Set.of(20026, 20029)) && (hunt.items().getFirst().id() == 1198), "Q405 both zombie kinds give the pendant");
+		bag.add(1198);
+		final var back = AiClericQuest.step(plan, first, asked, bag::contains);
+		check(asked.equals(Set.of(30030)), "Q405 allows another conversation with Praga only");
+		check(back.kind().equals("talk") && (back.npc() == 30333) && (back.xyz()[0] == 3), "Q405 returns directly to Praga, still at condition one");
+	}
+
 	private static void progress()
 	{
 		final Map<Integer, Integer> bag = new HashMap<>();
@@ -182,11 +207,11 @@ public final class QuestWorkTest
 		check(choose.contains("AiQuestWork.noteHunting(best.id(), _bot.getName(), now);"), "the bot counts at the quest's monsters from the choice on");
 		final String far = flat(body(quest, "private static boolean shotsFarFromHome(Player player, AiQuestPlan.Plan p, int level, int classId)"));
 		check(far.contains("!FIRST_SHOT_QUESTS.contains(p.id()) || (p.id() == raceShotQuest(player)) || !firstShotsPending(player, level, classId)"), "the shot quest of another race is no reason to leave the village while the bot's own one fits");
-		final String raceQuest = flat(body(quest, "private static int raceShotQuest(Player player)"));
+		final String raceQuest = flat(body(quest, "static int raceShotQuest(Player player)"));
 		check(raceQuest.contains("case HUMAN -> 257;") && raceQuest.contains("case ELF -> 260;") && raceQuest.contains("case DARK_ELF -> 265;") && raceQuest.contains("case ORC -> 273;") && raceQuest.contains("case DWARF -> 293;"), "every race has its own shot quest: 257 / 260 / 265 / 273 / 293");
 		final String proof = flat(body(quest, "AiQuestPlan.Plan proofPick(Player player)"));
 		check(!proof.isEmpty() && !proof.toLowerCase(Locale.ROOT).contains("stalled") && proof.contains("if (!_banned.containsKey(p.id()) && (level >= p.min())"), "proofPick: only the bot's own give-ups leave a proof quest out");
-		check(flat(quest).contains("progress(player, plan, now); if (AiQuestWork.timedOut("), "the step: nothing drops the quest between the progress and the bot's own timeout");
+		check(flat(quest).contains("progress(player, plan, now, qs); if (AiQuestWork.timedOut("), "the step: nothing drops the quest between the progress and the bot's own timeout");
 		// ADR-0059: rescueOrDrop carries the reason code of the drop (AiQuestLog.CODES).
 		final String rescue = body(quest, "private void rescueOrDrop(AiRescue.Kind kind, String say, String why, String code)");
 		check(!rescue.isEmpty(), "AiQuest.rescueOrDrop (with the reason code) is found");

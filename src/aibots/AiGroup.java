@@ -848,7 +848,7 @@ final class AiGroup
 			return waitLeader(p, "лидер в городе - жду на споте");
 		}
 		final long now = System.currentTimeMillis();
-		if (_chase == null)
+		if ((_chase == null) || !_chase.targets(leader))
 		{
 			_chase = new AiErrand(_bot, AiErrand.Kind.GO_TO, 0, 0, leader.getName());
 			_chaseSince = now;
@@ -856,7 +856,12 @@ final class AiGroup
 			_bot.stand();
 		}
 		_status = "иду к лидеру " + leader.getName() + " (" + (int) d + ")";
-		final AiErrand.Status s = _chase.tick();
+		final AiErrand.Status s = _chase.tick(leader);
+		if (AiArtisans.worker(_bot) && ((s == AiErrand.Status.FAILED) || ((now - _chaseSince) > CHASE_MAX_MS)))
+		{
+			// A missed gatekeeper fare cannot improve if every sync interrupts the solo hunt.
+			_awayUntil = now + 120_000L;
+		}
 		if (s == AiErrand.Status.FAILED)
 		{
 			leave("не смог добраться до группы: " + _chase.result(), false);
@@ -959,7 +964,8 @@ final class AiGroup
 
 	boolean artisanAway(long now)
 	{
-		return (now < _awayUntil) || _bot.getGoals().isOnTrip() || _bot.getQuest().artisanShotsAway(now);
+		return (now < _awayUntil) || _bot.getGoals().isOnTrip() || _bot.getQuest().artisanShotsAway(now)
+			|| _bot.getQuest().professionActive();
 	}
 
 	private void artisanTick(Player p, long now)

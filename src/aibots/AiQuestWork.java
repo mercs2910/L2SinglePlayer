@@ -285,6 +285,19 @@ final class AiQuestWork
 					wanted |= have.applyAsInt(n.id()) < n.count();
 				}
 			}
+			// After a restart the bag survives but the observed drops do not. Fall back
+			// to the plan for this monster only if no kill taught us a more precise rule.
+			if (!known)
+			{
+				for (AiQuestPlan.Need n : needs)
+				{
+					if (n.sources().contains(mob))
+					{
+						known = true;
+						wanted |= have.applyAsInt(n.id()) < n.count();
+					}
+				}
+			}
 			if (!known || wanted)
 			{
 				out.add(mob);

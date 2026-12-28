@@ -403,6 +403,16 @@ class Builder:
 		jsteps = sorted(j["steps"], key=lambda s: s["cond"])
 		for s in jsteps:
 			step = {"cond": s["cond"]}
+			if qid == 417 and s["cond"] in (4, 6, 8):
+				# The journal repeats the collected jars / beads on return. Toma moves every 30 minutes,
+				# so the quest engine resolves his position at each visit instead of using a static spawn.
+				step.update({"do": "talk", "npc": 30556, "npc_name": self.npcs[30556]["name"], "title": s["title"]})
+				steps.append(step)
+				continue
+			if (qid, s["cond"]) in {(413, 3), (413, 6), (418, 2)}:
+				# The script advanced after the last kill. Resolve the return NPC by name or position
+				# (the journal calls Silvera "Silvery") instead of planning the same hunt a second time.
+				s = dict(s, items=[])
 			xyz = s.get("xyz")
 			text = s.get("text") or ""
 			hunted = self.hunted_names(text, xyz)
@@ -410,6 +420,9 @@ class Builder:
 			for it in s.get("items") or []:
 				c = collect.get(it["id"])
 				mobs = (c or {}).get("from_npcs") or hunted
+				if qid == 413 and it["id"] in (1264, 1268):
+					# Q413.onKill has separate branches for the Dark Succubus (runes) and all other ids (bones).
+					mobs = [20776] if it["id"] == 1264 else [m for m in kill_ids if m != 20776]
 				info = self.items.get(it["id"], {})
 				if mobs:
 					items.append({"id": it["id"], "count": max(1, it.get("count", 1)), "mobs": mobs, "name": it["name"]})
@@ -429,6 +442,9 @@ class Builder:
 					# Kasha Bear Totem Spirit 27044) - their spots, not only the journal point (30.10: Jorka walked to an empty point).
 					spawned = sorted({m for i in items for m in i["mobs"]})
 					spawners = self.spawners_of(q, spawned, xyz)
+					if qid == 417 and s["cond"] == 5:
+						# Only Hunter Bears spawn Honey Bears. The nearby tarantulas belong to step 7.
+						spawners = [m for m in spawners if m in hunted]
 					if spawners:
 						for i in items:
 							i["mobs"] = sorted(set(i["mobs"]) | set(spawners))
