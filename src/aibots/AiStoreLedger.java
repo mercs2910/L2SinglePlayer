@@ -39,7 +39,7 @@ final class AiStoreLedger
 	private boolean dirty;
 
 	record Job(int id, int who, String name, String reason, int n, int object, int type, int enchant,
-		long augmentation, int recipe, int scrap, int smith, String terms)
+		long augmentation, int recipe, int scrap, int smith, String terms, int recipient, int goal)
 	{
 		String key()
 		{
@@ -48,13 +48,14 @@ final class AiStoreLedger
 
 		List<Object> fields()
 		{
-			return List.of(id, who, name, reason, n, object, type, enchant, augmentation, recipe, scrap, smith, terms);
+			return List.of(id, who, name, reason, n, object, type, enchant, augmentation, recipe, scrap, smith, terms, recipient, goal);
 		}
 
 		static Job read(List<?> a)
 		{
 			return new Job(num(a, 0), num(a, 1), (String) a.get(2), (String) a.get(3), num(a, 4), num(a, 5),
-				num(a, 6), num(a, 7), ((Number) a.get(8)).longValue(), num(a, 9), num(a, 10), num(a, 11), (String) a.get(12));
+				num(a, 6), num(a, 7), ((Number) a.get(8)).longValue(), num(a, 9), num(a, 10), num(a, 11), (String) a.get(12),
+				a.size() > 13 ? num(a, 13) : 0, a.size() > 14 ? num(a, 14) : 0);
 		}
 	}
 
@@ -210,6 +211,13 @@ final class AiStoreLedger
 		jobs.put(job.id, job);
 		dirty = true;
 		return true;
+	}
+
+	/** Replanning is not a refusal. A previous goal may become relevant again. */
+	void retire(Job job)
+	{
+		jobs.remove(job.id);
+		dirty = true;
 	}
 
 	void close(Job job)

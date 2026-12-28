@@ -1,6 +1,7 @@
 package org.l2jmobius.gameserver.aibots;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -116,6 +117,12 @@ final class AiStoreAuto
 		if (ledger.auto == AiStoreLedger.ALL)
 		{
 			candidates.addAll(AiSocial.marketGear(p, profile, wish));
+		}
+		final var priority = AiStoreHunt.items(owner);
+		if (!priority.isEmpty())
+		{
+			// When space runs out, keep the next bow ahead of lower-priority stock.
+			candidates.sort(Comparator.comparingInt(i -> priority.getOrDefault(i.getId(), Integer.MAX_VALUE)));
 		}
 		final Map<Integer, Integer> surplus = AiMarket.surplusOf(bot);
 		final Set<Integer> promised = promised(bot, p);

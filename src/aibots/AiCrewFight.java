@@ -113,8 +113,9 @@ final class AiCrewFight
 
 	private static Monster free(Player me, Player owner, AiCrew.Team team, int range, int min, int max, java.util.function.Predicate<Monster> also)
 	{
-		return World.getVisibleObjectsInRange(me, Monster.class, range, m -> !m.isAlikeDead() && !m.isRaid() && !m.isRaidMinion() && m.isTargetable() && (m.getLevel() >= min) && (m.getLevel() <= max) && (Math.abs(m.getZ() - me.getZ()) < 400) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(me) && (m.calculateDistance3D(owner) <= range) && ((team.anchor == null) || (!team.auto && (team.puller == null)) || (Math.hypot(m.getX() - team.anchor[0], m.getY() - team.anchor[1]) <= ROAM)) && AiBot.freeFor(m, me) && !ignored(team, m) && !slept(m) && also.test(m)) //
-			.stream().sorted(Comparator.comparingDouble(m -> m.calculateDistance3D(me))).limit(6).filter(m -> AiMove.reach(me.getX(), me.getY(), me.getZ(), m.getX(), m.getY(), m.getZ(), me.getInstanceId()) != null).findFirst().orElse(null);
+		final var nearest = World.getVisibleObjectsInRange(me, Monster.class, range, m -> !m.isAlikeDead() && !m.isRaid() && !m.isRaidMinion() && m.isTargetable() && (m.getLevel() >= min) && (m.getLevel() <= max) && (Math.abs(m.getZ() - me.getZ()) < 400) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(me) && (m.calculateDistance3D(owner) <= range) && ((team.anchor == null) || (!team.auto && (team.puller == null)) || (Math.hypot(m.getX() - team.anchor[0], m.getY() - team.anchor[1]) <= ROAM)) && AiBot.freeFor(m, me) && !ignored(team, m) && !slept(m) && also.test(m)) //
+			.stream().sorted(Comparator.comparingDouble(m -> m.calculateDistance3D(me))).limit(6);
+		return AiStoreHunt.prefer(owner, nearest).filter(m -> AiMove.reach(me.getX(), me.getY(), me.getZ(), m.getX(), m.getY(), m.getZ(), me.getInstanceId()) != null).findFirst().orElse(null);
 	}
 
 	/**

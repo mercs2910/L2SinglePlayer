@@ -31,6 +31,9 @@ final class AiStore
 	private static final int RECIPES = 6;
 	private static final Map<Integer, Ticket> TICKETS = new ConcurrentHashMap<>();
 	private static final Map<Integer, Long> SCAN = new ConcurrentHashMap<>();
+	private static final Map<Integer, Long> PLAN_AT = new ConcurrentHashMap<>();
+	private static final Map<Integer, Notice> NOTIFIED = new ConcurrentHashMap<>();
+	private record Notice(int job, long at) {}
 
 	// A one-use receipt binds a click to what this player actually saw. A stale
 	// quantity, recycled object id, different pack or log-in cannot reuse it.
@@ -60,6 +63,51 @@ final class AiStore
 		filter = category;
 		page = index;
 		craftPage = recipePage;
+	}
+
+	/** Also plan while the desk is closed. Do not consume a captain's open ticket or move a single item. */
+	static void tick(Player owner, long now)
+	{
+		final int id = owner.getObjectId();
+		if (!owner.isOnline() || AiBotManager.getInstance().isBot(owner) || (now < PLAN_AT.getOrDefault(id, 0L)))
+		{
+			return;
+		}
+		PLAN_AT.put(id, now + 30_000L);
+		try
+		{
+			final AiStoreBox box = AiStoreBox.of(id);
+			final Job offer;
+			final Player smith;
+			synchronized (box)
+			{
+				final AiStore desk = new AiStore(owner, box, 0, 0, 0, 0);
+				desk.prune();
+				final AiStorePlan plan = desk.plan();
+				desk.ledger.save();
+				offer = plan.pending();
+				smith = plan.smith();
+			}
+			final Notice last = NOTIFIED.get(id);
+			if ((offer != null) && !smith.isInCombat() && !owner.isInCombat() && owner.isOnline()
+				&& ((last == null) || ((last.job != offer.id()) && (now - last.at >= 120_000L))))
+			{
+				NOTIFIED.put(id, new Notice(offer.id(), now));
+				AiSocial.whisperModel(smith, owner, offer.reason() + " Заявка №" + offer.id() + " у штабі.");
+			}
+		}
+		catch (RuntimeException | SQLException e)
+		{
+			LOG.log(Level.WARNING, "Cannot plan shared store crafts for " + id, e);
+		}
+	}
+
+	private AiStorePlan plan()
+	{
+		final AiStorePlan plan = new AiStorePlan(access, box, ledger);
+		plan.propose(access, box);
+		plan.requestGear(access.owner);
+		return plan;
 	}
 
 	static Map<String, Object> handle(Player actor, String command)
@@ -121,7 +169,7 @@ final class AiStore
 		}
 	}
 
-	private static long augmentation(Item item)
+	static long augmentation(Item item)
 	{
 		return item.getAugmentation() == null ? 0 : Integer.toUnsignedLong(item.getAugmentation().getAugmentationId());
 	}
@@ -327,7 +375,7 @@ final class AiStore
 	private String ask(Player p, Item item, int n, String reason, boolean automatic)
 	{
 		final Job job = new Job(ledger.next(), p.getObjectId(), p.getName(), reason, n, item.getObjectId(),
-			item.getId(), item.getEnchantLevel(), augmentation(item), 0, 0, 0, "");
+			item.getId(), item.getEnchantLevel(), augmentation(item), 0, 0, 0, "", 0, 0);
 		return ledger.add(job, automatic) ? "Заявку надіслано" : FULL;
 	}
 
@@ -338,7 +386,7 @@ final class AiStore
 
 	/** The available balance and current MP may change. The recipe, exact object,
 	 * worker, cost, MP charge and ALL products approved by the owner may not. */
-	private static String terms(Map<String, Object> recipe)
+	static String terms(Map<String, Object> recipe)
 	{
 		final var costs = new ArrayList<>();
 		for (Object row : (List<?>) recipe.get("cost"))
@@ -361,7 +409,7 @@ final class AiStore
 		{
 			return issue;
 		}
-		final Job job = new Job(ledger.next(), p.getObjectId(), p.getName(), reason, n, 0, 0, 0, 0, recipe, scrap, smith, terms(quote));
+		final Job job = new Job(ledger.next(), p.getObjectId(), p.getName(), reason, n, 0, 0, 0, 0, recipe, scrap, smith, terms(quote), 0, 0);
 		return ledger.add(job, automatic) ? "Замовлення у заявках. Матеріали ще на складі." : FULL;
 	}
 
@@ -394,6 +442,11 @@ final class AiStore
 		if (!access.owns() || (n > job.n()) || ((job.scrap() > 0) != action.equals("break")) || !access.belongs(job.who()))
 		{
 			return DENIED;
+		}
+		if ((job.goal() > 0) && !new AiStorePlan(access, box, ledger).current(job))
+		{
+			ledger.retire(job);
+			return "Потреби загону змінилися. Переглянь оновлений план.";
 		}
 		final String detail;
 		final boolean done;
@@ -430,6 +483,10 @@ final class AiStore
 			ledger.restore(job);
 			return job.object() > 0 ? FAILED : "Замовлення не виконано. Перевір майстра, ресурси й місце на складі.";
 		}
+		if (job.goal() > 0)
+		{
+			ledger.snoozed.remove(job.key()); // A successful step may be needed again for another member.
+		}
 		ledger.scrap.remove(job.scrap());
 		ledger.record("№" + job.id() + " · " + detail);
 		return job.object() > 0 ? detail : "Готово. Результат на складі.";
@@ -456,7 +513,7 @@ final class AiStore
 		return out;
 	}
 
-	private void suggest(List<Map<String, Object>> recipes)
+	private void suggest(List<Map<String, Object>> recipes, AiStorePlan plan)
 	{
 		final long now = System.currentTimeMillis();
 		if (!access.owns() || (box.getSize() == 0) || (ledger.jobs.size() >= AiStoreLedger.LIMIT - 4)
@@ -465,7 +522,7 @@ final class AiStore
 			return;
 		}
 		SCAN.put(access.owner, now);
-		for (var need : AiStoreNeeds.suggest(workers, box.getItems(), recipes, ledger.scrap.keySet()))
+		for (var need : AiStoreNeeds.suggest(workers, box.getItems().stream().filter(item -> !plan.assigned(item)).toList(), recipes, ledger.scrap.keySet()))
 		{
 			final Player p = access.members.get(need.who());
 			if ((p == null) || (need.n() < 1) || !AiBotManager.getInstance().isBot(p))
@@ -480,7 +537,7 @@ final class AiStore
 					ask(p, item, need.n(), need.reason(), true);
 				}
 			}
-			else
+			else if (plan.spare(quote(need.recipe(), need.n(), need.breakId(), need.smith())))
 			{
 				order(p, need.recipe(), need.n(), need.breakId(), need.smith(), need.reason(), true);
 			}
@@ -507,13 +564,18 @@ final class AiStore
 	private Map<String, Object> view(String note) throws SQLException
 	{
 		final var recipes = AiStoreWorkshop.recipes(box, workers, ledger.scrap.keySet());
-		suggest(recipes);
+		final AiStorePlan plan = access.owns() ? plan() : null;
+		if (plan != null)
+		{
+			suggest(recipes, plan);
+		}
 		ledger.save();
 		final Map<String, Object> out = new LinkedHashMap<>();
 		access.describe(out);
 		if (access.owns())
 		{
 			out.put("auto", ledger.auto);
+			out.put("plan", plan.show());
 		}
 		final var inventory = bag == null ? box.getItems() : bag.getInventory().getItems();
 		final var items = inventory.stream().filter(i -> ((filter == 0) || (category(i) == filter)) && ((bag == null) || AiStoreBox.canPut(bag, i)))
@@ -553,6 +615,11 @@ final class AiStore
 			{
 				out.remove("craftIndex");
 				out.remove("index");
+				if ((plan != null) && (AiConsole.json(out).length() > 32000))
+				{
+					// Keep the approval data complete even for a full warehouse and a large party.
+					out.put("plan", Map.of("by", "", "rows", List.of(), "note", "Забагато заявок. Спершу переглянь чергу."));
+				}
 			}
 		}
 		TICKETS.put(actor.getObjectId(), new Ticket(token, new WeakReference<>(actor), access.owner, source, rows, ids(access.targets(-1)),

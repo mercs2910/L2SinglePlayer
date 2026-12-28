@@ -18,6 +18,7 @@ import org.l2jmobius.gameserver.entity.actor.appearance.PlayerAppearance;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
 import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
 import org.l2jmobius.gameserver.network.GameClient;
+import org.l2jmobius.gameserver.network.enums.ChatType;
 import org.l2jmobius.gameserver.network.serverpackets.ServerPacket;
 
 public final class CombatArena extends GameClient {
@@ -29,6 +30,7 @@ public final class CombatArena extends GameClient {
     }
     final ResourcePool pool = new ResourcePool();
     String response;
+    final List<String> whispers = new java.util.concurrent.CopyOnWriteArrayList<>();
     static int maxPacket;
     @Override public void sendPacket(ServerPacket packet) {
         if(!(packet instanceof CreatureSay say))return;
@@ -38,6 +40,7 @@ public final class CombatArena extends GameClient {
             byte[] raw=wr.toByteArray();
             if(raw.length<=9)return;
             String wire=new String(raw,9,raw.length-9,StandardCharsets.UTF_16LE);
+            if(raw[5]==ChatType.WHISPER.getClientId())whispers.add(wire);
             if(!wire.startsWith("LVCrew\0"))return;
             check(wire.endsWith("\0"),"unterminated LVCrew");
             maxPacket=Math.max(maxPacket,raw.length);

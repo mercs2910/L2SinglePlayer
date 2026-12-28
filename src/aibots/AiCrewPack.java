@@ -756,6 +756,7 @@ final class AiCrewPack
 		AiCrewQuest.tick(owner, now);
 		AiCrewProf.tick(owner, now);
 		AiCrewTactics.tick(owner, crew, now);
+		AiStore.tick(owner, now);
 		AiCrewGear.tick(owner, now);
 	}
 

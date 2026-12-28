@@ -67,12 +67,18 @@ final class AiBattleLoot
 		List<Monster> quiet = new ArrayList<>();
 		for (Monster m : World.getVisibleObjectsInRange(p, Monster.class, FAR + 600))
 			if (!m.isAlikeDead() && m.isAggressive() && !threats.contains(m)) quiet.add(m);
-		int reach = threats.isEmpty() ? FAR : NEAR;
+		final int reach = threats.isEmpty() ? FAR : NEAR;
+		final var drops = World.getVisibleObjectsInRange(p, Item.class, reach);
+		if (drops.isEmpty()) return;
+		final var ranks = AiStoreHunt.items(AiCrew.captain(AiBotManager.getInstance().getBot(p.getName())));
+		int bestRank = Integer.MAX_VALUE;
+		int distance = reach;
 		Item item = null;
-		for (Item i : World.getVisibleObjectsInRange(p, Item.class, reach))
+		for (Item i : drops)
 		{
 			double d = p.calculateDistance2D(i);
-			if (d >= reach || !i.isSpawned() || CLAIMS.containsKey(i) || AiPkDrop.of(i) != null || !AiPkDrop.free(i, p)
+			int rank = ranks.getOrDefault(i.getId(), Integer.MAX_VALUE);
+			if (rank > bestRank || (rank == bestRank && d >= distance) || d >= reach || !i.isSpawned() || CLAIMS.containsKey(i) || AiPkDrop.of(i) != null || !AiPkDrop.free(i, p)
 				|| !AiCursed.mayLoot(p, i) || front.calculateDistance2D(i) > FAR || near(i, p, quiet)
 				|| !GeoEngine.getInstance().canMoveToTarget(p.getX(), p.getY(), p.getZ(), i.getX(), i.getY(), i.getZ(), p.getInstanceId())) continue;
 			// Two bards share the drop: this one is left to the other when he is nearer and has nothing to fetch yet.
@@ -82,11 +88,12 @@ final class AiBattleLoot
 					&& m.calculateDistance2D(i) < d && !busy(m, now);
 			if (his) continue;
 			item = i;
-			reach = (int)d;
+			bestRank = rank;
+			distance = (int)d;
 		}
 		if (item == null) return;
 		CLAIMS.put(item, new Claim(p, now + TRIP_MS));
-		if (reach > 20) p.getAI().setIntentionMoveTo(item);
+		if (distance > 20) p.getAI().setIntentionMoveTo(item);
 		else p.doPickupItem(item);
 	}
 

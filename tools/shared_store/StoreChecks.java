@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.regex.*;
 import java.util.concurrent.*;
 import org.l2jmobius.commons.database.DatabaseFactory;
+import org.l2jmobius.gameserver.data.xml.RecipeData;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.clan.Clan;
 import org.l2jmobius.gameserver.entity.zone.ZoneId;
@@ -470,6 +471,223 @@ final class StoreChecks {
         pass("crew maintenance collected a material and an intact surplus ring before the local smith could break it");
     }
 
+    private static Map<String,Object> smithPlan(Map<String,Object> desk){
+        check(desk.get("plan") instanceof Map<?,?>,"the owner can inspect the smith's plan "+desk.keySet());
+        return (Map<String,Object>)desk.get("plan");
+    }
+    private static Map<String,Object> bow(Map<String,Object> desk){
+        var goals=rows(smithPlan(desk),"rows");
+        check(!goals.isEmpty() && field(goals.getFirst(),"tier")==1 && archer.getName().equals(goals.getFirst().get("who")),"archer first "+goals);
+        var row=goals.getFirst();
+        check("BOW".equals(AiData.getGear(field(row,"item")).kind()),"bow target "+row);
+        return row;
+    }
+    private static AiStoreWorkshop.Bill billFor(int product){
+        var data=RecipeData.getInstance();
+        for(int scroll:data.getAllItemIds()){
+            var recipe=data.getRecipeByItemId(scroll);
+            if(recipe!=null && recipe.getItemId()==product && recipe.getSuccessRate()==100 && recipe.getLevel()<=smith.getDwarvenCraft()){
+                var bill=AiStoreWorkshop.bill(recipe);
+                if(bill!=null)return bill;
+            }
+        }
+        throw new AssertionError("no guaranteed recipe for "+product);
+    }
+    // Exercise the normal stock transaction without opening the desk: the next proposal must be the smith's.
+    private static void supply(int type,int target){
+        var box=AiStoreBox.of(id(captain));
+        int n=target-box.getInventoryItemCount(type,-1);
+        if(n>0)check(box.put(captain,give(captain,type,n).getObjectId(),n),"stock ingredient "+type+" x"+n);
+    }
+    private static int proposal(Map<String,Object> desk,int step){
+        var row=bow(desk);
+        int key=field(row,"job");
+        check(key>0 && field(row,"step")==step,"linked smith proposal for "+step+" "+row);
+        var matches=rows(desk,"jobs").stream().filter(j->field(j,"id")==key && j.containsKey("craft")).toList();
+        check(matches.size()==1 && smith.getName().equals(matches.getFirst().get("who")),"one matching job from the smith "+matches);
+        var craft=recipe(matches.getFirst());
+        check(field(craft,"smith")==id(smith) && field(craft,"breakId")==0 && field(craft,"id")>0
+            && row(craft,"gain",0,step)!=null && "".equals(craft.get("issue")),"wrong bill "+craft);
+        return key;
+    }
+    private static void smithPlanning() throws Exception {
+        dismissCrafts();
+        captain.getStat().setLevel((byte)46);
+        archer.getStat().setLevel((byte)46);
+        smith.fullRestore();
+        var desk=view(captain);
+        sample(captain,"plan-short");
+        var plan=smithPlan(desk);
+        check(smith.getName().equals(plan.get("by")) && !view(member).containsKey("plan"),"captain-only smith proposals");
+        var goals=rows(plan,"rows");
+        var tiers=goals.stream().map(g->field(g,"tier")).toList();
+        check(tiers.equals(tiers.stream().sorted().toList()) && tiers.stream().distinct().toList().equals(List.of(1,2,3,4)),"bow, DD set, support set, support weapon "+tiers);
+        check(goals.stream().anyMatch(g->field(g,"tier")==2 && archer.getName().equals(g.get("who")))
+            && goals.stream().anyMatch(g->field(g,"tier")==3 && captain.getName().equals(g.get("who")))
+            && goals.stream().anyMatch(g->field(g,"tier")==4 && captain.getName().equals(g.get("who"))),"Hawkeye and Paladin "+goals);
+        var target=bow(desk);
+        int product=field(target,"item"),braid=1889;
+        var bill=billFor(product);
+        check(AiData.getGear(product).grade()==2 && bill.cost().containsKey(braid) && !Boolean.TRUE.equals(target.get("ready")),"C-grade bow and missing materials "+target);
+        for(var e:bill.cost().entrySet()){
+            var line=row(target,"cost",0,e.getKey());
+            check(line!=null && num(line.get(1))==e.getValue(),"exact recipe amounts "+e+" "+target);
+        }
+        pass("captain sees the smith's four equipment priorities and exact bill for "+AiData.getGear(product).name());
+
+        int chest=goals.stream().filter(g->field(g,"tier")==2 && archer.getName().equals(g.get("who")))
+            .mapToInt(g->field(g,"item")).filter(i->"chest".equals(AiData.getGear(i).slot())).findFirst().orElseThrow();
+        var lower=billFor(chest);
+        int shaft=bill.cost().keySet().iterator().next(),fragment=lower.cost().keySet().iterator().next();
+        var privateRanks=AiStoreHunt.items(member); // A former leader may have a personal plan.
+        autoMode(0);
+        check(AiStoreHunt.items(captain).isEmpty(),"manual gathering clears automatic priorities");
+        autoMode(2);
+        var ranks=AiStoreHunt.items(captain);
+        check(ranks.containsKey(shaft) && ranks.containsKey(fragment) && ranks.get(shaft)<ranks.get(fragment)
+            && !privateRanks.containsKey(shaft) && AiStoreHunt.items(member).equals(privateRanks),"party-only hunt priorities "+shaft+" before "+fragment+" "+ranks);
+        // With one free slot, offer both unique parts in reverse order. Only the bow shaft may enter.
+        give(smith,fragment,1);give(smith,shaft,1);
+        var box=AiStoreBox.of(id(captain));
+        var filler=new ArrayList<Item>();
+        for(int i=box.getSize();i<AiStoreBox.CAPACITY-1;i++)filler.add(new Item(-i-1,RING));
+        try{
+            box.getItems().addAll(filler);
+            AiStoreAuto.pack(captain,AiBotManager.getInstance().getBot(smith.getName()),smith);
+        }finally{box.getItems().removeAll(filler);}
+        stored(shaft,1);stored(fragment,0);
+        check(qty(smith,fragment)==1 && qty(smith,shaft)==0,"last available slot belongs to the bow");
+        pass("party gathering ranks the bow over the DD set and fills the last slot with the bow shaft");
+
+        // Make every direct part available except a single braid. Raw ingredients allow exactly one batch.
+        bill.cost().forEach((id,n)->supply(id,id==braid?n-1:n));
+        // The DD chest is also physically craftable, but its shared crystals must stay with the bow.
+        lower.cost().forEach((id,n)->{if(!bill.cost().containsKey(id))supply(id,n);});
+        check(lower.cost().containsKey(CRYSTAL) && lower.cost().entrySet().stream().allMatch(e->box.getInventoryItemCount(e.getKey(),-1)>=e.getValue()),"competing project is physically affordable");
+        var sub=billFor(braid);
+        sub.cost().forEach(StoreChecks::supply);
+        long now=System.currentTimeMillis()+31_000L;
+        var before=smith.getCurrentMp();
+        var client=(CombatArena)captain.getClient();
+        client.whispers.clear();
+        AiStore.tick(captain,now);
+        check(!client.whispers.isEmpty() && client.whispers.getFirst().startsWith(smith.getName()+"\0"),"captain received the smith's private proposal");
+        var notice=client.whispers.getFirst();
+        AiStore.tick(captain,now+=121_000L);
+        check(Collections.frequency(client.whispers,notice)==1,"do not repeat the same message, even after two minutes");
+        pass("smith whispered once to the captain while the desk was closed");
+        check(!AiStoreHunt.items(captain).containsKey(shaft),"no hunt priority for a fully supplied unique bow part");
+        var ledger=new AiStoreLedger(id(captain));
+        check(ledger.jobs.values().stream().anyMatch(j->j.who()==id(smith) && j.recipe()>0 && j.smith()==id(smith)
+            && RecipeData.getInstance().getRecipeList(j.recipe()).getItemId()==braid),"background proposal recorded before any desk view");
+        desk=view(captain);sample(captain,"plan-step");
+        int first=proposal(desk,braid);
+        check(rows(desk,"jobs").stream().noneMatch(j->row(recipe(j),"gain",0,chest)!=null),"do not spend the bow reserve on the DD set");
+        for(var e:sub.cost().entrySet())stored(e.getKey(),e.getValue());
+        stored(braid,bill.cost().get(braid)-1);stored(product,0);
+        check(smith.getCurrentMp()==before,"proposal is free");
+        act(captain,"yes "+first+" 1");
+        stored(braid,bill.cost().get(braid));stored(product,0);
+        check(!pending(first),"intermediate step closes independently");
+        pass("smith proposed a missing ingredient in the background, approval produced only that ingredient");
+
+        AiStore.tick(captain,now+=31_000L);
+        desk=view(captain);sample(captain,"plan-ready");
+        int main=proposal(desk,product);
+        check(client.whispers.stream().anyMatch(msg->msg.startsWith(smith.getName()+"\0") && !msg.equals(notice) && msg.contains(AiData.getGear(product).name())),"notify a new proposal after cooldown");
+        check(Boolean.TRUE.equals(bow(desk).get("ready")),"goal marked ready "+bow(desk));
+        var assigned=new HashMap<Integer,Integer>();
+        for(var goal:rows(smithPlan(desk),"rows"))for(var cost:list(goal,"cost")){
+            var triple=(List<?>)cost;
+            assigned.merge(num(triple.get(0)),num(triple.get(2)),Integer::sum);
+        }
+        for(var e:bill.cost().entrySet()){
+            stored(e.getKey(),e.getValue());
+            check(e.getValue().equals(assigned.get(e.getKey())) && num(row(bow(desk),"cost",0,e.getKey()).get(2))==e.getValue(),"no double assignment to lower tiers "+e);
+        }
+        act(member,"yes "+main+" 1");
+        check(pending(main) && stock(product)==0,"member cannot approve the captain's bow");
+        var accepted=command(view(captain),"yes "+main+" 1");
+        call(captain,accepted);call(captain,accepted);
+        stored(product,1);
+        for(int type:bill.cost().keySet())stored(type,0);
+        AiStore.tick(captain,now+=31_000L);
+        desk=view(captain);sample(captain,"plan-crafted");
+        check(Boolean.TRUE.equals(bow(desk).get("owned")),"ready equipment identified before issuance");
+        check(!pending(desk,main) && rows(desk,"jobs").stream().noneMatch(j->row(recipe(j),"gain",0,product)!=null),"no duplicate craft after approval");
+        int made=oid(product),delivery=field(bow(desk),"job");
+        check(delivery>0 && qty(archer,product)==0 && rows(desk,"jobs").stream().anyMatch(j->field(j,"id")==delivery
+            && archer.getName().equals(j.get("who")) && num(list(j,"item").getFirst())==made),"separate delivery request for the intended archer and exact crafted item");
+        act(captain,"yes "+delivery+" 1");
+        check(archer.getInventory().getItemByObjectId(made)!=null && qty(archer,product)==1 && stock(product)==0
+            && rows(smithPlan(view(captain)),"rows").stream().noneMatch(g->field(g,"tier")==1),"bow in the archer's bag satisfies her need");
+        pass("one consent crafted one bow, lower tiers could not claim the same ingredients, delivery closed the need");
+
+        archer.getStat().setLevel((byte)52);
+        int upgrade=field(bow(view(captain)),"item");
+        check(AiData.getGear(upgrade).grade()==3,"new level unlocks a B-grade bow");
+        var next=billFor(upgrade);
+        next.cost().forEach(StoreChecks::supply);
+        AiStore.tick(captain,now+=31_000L);
+        int rejected=proposal(view(captain),upgrade);
+        act(captain,"no "+rejected);
+        AiStore.tick(captain,now+31_000L);
+        desk=view(captain);sample(captain,"plan-refused");
+        check(!pending(desk,rejected) && rows(desk,"jobs").stream().noneMatch(j->row(recipe(j),"gain",0,upgrade)!=null),"rejection cools down the same suggestion");
+        stored(upgrade,0);
+        for(var e:next.cost().entrySet())stored(e.getKey(),e.getValue());
+        pass("level change replanned the weapon and rejecting it preserved stock without another immediate proposal");
+
+        archer.getStat().setLevel((byte)61);
+        int high=field(bow(view(captain)),"item");
+        check(AiData.getGear(high).grade()==4,"A-grade target after another level change");
+        var last=billFor(high);
+        last.cost().forEach(StoreChecks::supply);
+        smith.fullRestore();
+        AiStore.tick(captain,now+62_000L);
+        desk=view(captain);
+        int stale=proposal(desk,high);
+        String click=command(desk,"yes "+stale+" 1");
+        // The archer loots the same bow after the owner opens the request, but before approval.
+        give(archer,high,1);
+        before=smith.getCurrentMp();
+        desk=call(captain,click);
+        check(!pending(desk,stale) && held(desk,high)==0 && smith.getCurrentMp()==before,"ignore outdated approval after an independent upgrade");
+        for(var entry:last.cost().entrySet())stored(entry.getKey(),Math.max(entry.getValue(),next.cost().getOrDefault(entry.getKey(),0)));
+        pass("a bow acquired while the quote was open cancelled the stale proposal without spending materials or MP");
+
+        // Keep gathering useful even when the only smith is away. Neither bow remains in the party.
+        for(int bow:new int[]{product,high}){
+            var item=archer.getInventory().getItemByItemId(bow);
+            check(archer.transferItem(ItemProcessType.TRANSFER,item.getObjectId(),1,member.getInventory(),member)!=null,"transfer test bow "+bow);
+        }
+        archer.getStat().setLevel((byte)46);
+        AiCompanionState.release(smith.getName());
+        check(AiCrew.crew(captain).size()==1 && !AiCompanion.serving(smith.getName()),"smith left the party");
+        AiStore.tick(captain,now+93_000L);
+        desk=view(captain);sample(captain,"plan-away");
+        var without=bow(desk);
+        check(field(without,"item")==product && !list(without,"cost").isEmpty() && field(without,"job")==0
+            && AiStoreHunt.items(captain).containsKey(shaft),"continue collecting the missing bow part without a smith "+without);
+        bill.cost().forEach(StoreChecks::supply);
+        AiStore.tick(captain,now+124_000L);
+        desk=view(captain);sample(captain,"plan-away-ready");
+        check(field(bow(desk),"job")==0 && rows(desk,"jobs").stream().noneMatch(j->j.containsKey("craft")) && held(desk,product)==0,
+            "full materials alone cannot craft without a smith");
+        pass("smith departure kept the gathering plan but prevented a workshop proposal even with a full bill");
+
+        // The preferred Eminence Bow is one shaft short. Its affordable C-grade alternative is still an upgrade.
+        act(captain,"take "+oid(shaft)+" 1 "+id(captain));
+        billFor(BOW).cost().forEach(StoreChecks::supply);
+        AiCompanionState.take(smith.getName(),captain.getName(),any->true);
+        check(AiCompanion.serving(smith.getName()),"smith has returned");
+        AiStore.tick(captain,now+155_000L);
+        desk=view(captain);sample(captain,"plan-alternative");
+        check(field(bow(desk),"item")==BOW && proposal(desk,BOW)>0,"ready same-grade alternative");
+        check(stock(BOW)==0 && stock(product)==0,"alternative awaits approval");
+        pass("smith selected the feasible Akat Long Bow instead of waiting for an unavailable Eminence Bow");
+    }
+
     static void saveForRestart() throws Exception {
         int pending=ask(member,ORE,5,"Перевірка після перезапуску");save("pending",pending);
         int ring=add(RING,1).getObjectId();
@@ -554,5 +772,6 @@ final class StoreChecks {
         pass("two simultaneous confirmations delivered exactly one grant");
         automaticClan();
         townTick();
+        smithPlanning();
     }
 }

@@ -173,7 +173,7 @@ final class AiStoreWorkshop
 		return new Bill(cost, gain, total.mp());
 	}
 
-	private record Formula(RecipeList recipe, Bill bill, boolean gear, boolean shots)
+	record Formula(RecipeList recipe, Bill bill, boolean gear, boolean shots)
 	{
 	}
 
@@ -221,6 +221,17 @@ final class AiStoreWorkshop
 		}
 		_book = result;
 		return result;
+	}
+
+	/** The planner and the approval path use the very same guaranteed recipes. */
+	static Map<Integer, Formula> products()
+	{
+		final Map<Integer, Formula> out = new HashMap<>();
+		for (Formula f : book().values())
+		{
+			out.merge(f.recipe().getItemId(), f, (a, b) -> a.recipe().getId() <= b.recipe().getId() ? a : b);
+		}
+		return out;
 	}
 
 	/** No equipment can go down the ordinary materials path, even if a custom recipe names it. */
