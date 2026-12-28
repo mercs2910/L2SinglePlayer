@@ -174,6 +174,9 @@ function New-RulesProject {
   for ($c = 0; $c -lt 9; $c++) { Write-DataFile $proj "stats\players\skillTrees\StartingClass\Class$c.xml" "<list>`r`n`t<skillTree classId=`"$c`">`r`n`t`t<skill skillName=`"Test`" skillId=`"1`" skillLevel=`"1`" getLevel=`"1`" />`r`n`t</skillTree>`r`n</list>`r`n" }
   Write-DataFile $proj 'scripts\custom\events\TeamVsTeam\TvT.java' $StockTvT
   Write-DataFile $proj 'stats\skills\02000-02099.xml' "<list>`r`n`t<skill id=`"2013`" levels=`"1`" name=`"Scroll of Escape`">`r`n`t`t<hitTime>20000</hitTime>`r`n`t</skill>`r`n</list>`r`n"
+  $scroll = '<item id="951"><set name="is_stackable" val="false" /><set name="handler" val="EnchantScrolls" /></item>'
+  $other = '<item id="946"><set name="is_stackable" val="false" /></item>'
+  Write-DataFile $proj 'stats\items\00900-00999.xml' "<list>$other$scroll</list>"
   Write-DataFile $proj 'stats\npcs\29000-29099.xml' $StockNpcs
   Write-DataFile $proj 'scripts\custom\events\TeamVsTeam\config.xml' '<event original="1" />'
   Write-DataFile $proj 'multisell\100.xml' '<list original="1" />'
@@ -508,6 +511,8 @@ try {
   Check 'S1: no "kept", no user_edits, the summary 0 / 0 without a path' ((-not ($log -match 'is kept')) -and ((Get-EditDirs $p1).Count -eq 0) -and ($log -match 'Your values kept: 0\. Your edited files saved: 0\.\r?\n'))
   Check 'S1: the original config.xml in data_backup_l2bot, the project one on the server' (((Read-TestFile (Join-Path $p1 'server\game\data_backup_l2bot\scripts\custom\events\TeamVsTeam\config.xml')) -ceq $origConfig) -and ((Read-TestFile (Join-Path $p1 'server\game\data\scripts\custom\events\TeamVsTeam\config.xml')) -ceq '<event project="1" />'))
   Check 'S1: in-place edits done (TvT 40, SoE 10000, epics 80, C1)' (((Read-TestFile (Join-Path $p1 'server\game\data\scripts\custom\events\TeamVsTeam\TvT.java')) -match 'LEVEL = 40;') -and ((Read-TestFile (Join-Path $p1 'server\game\data\stats\skills\02000-02099.xml')) -match '<hitTime>10000<') -and ((Read-TestFile (Join-Path $p1 'server\game\data\stats\npcs\29000-29099.xml')) -match 'level="80"') -and ((Read-TestFile (Join-Path $p1 'server\game\data\stats\players\skillTrees\StartingClass\Class0.xml')) -match 'AIBOTS C1'))
+  $items = [xml](Read-TestFile (Join-Path $p1 'server\game\data\stats\items\00900-00999.xml'))
+  Check 'S1: stack enchant scrolls only' (($items.list.item[0].set.val -eq 'false') -and ($items.list.item[1].set[0].val -eq 'true'))
   $ratesText = Read-TestFile (Join-Path $p1 'server\game\config\Rates.ini')
   $ratesStock = Get-IniSample 'game\config\Rates.ini'
   Check 'S1: Rates.ini keeps its mixed CRLF / LF line ends' ((([regex]::Matches($ratesText, "`r`n")).Count -eq ([regex]::Matches($ratesStock, "`r`n")).Count) -and (([regex]::Matches($ratesText, "(?<!`r)`n")).Count -eq ([regex]::Matches($ratesStock, "(?<!`r)`n")).Count))
@@ -744,7 +749,7 @@ try {
   Check '10: the log is written anew inside try (one Set-Content), then exit 1 when it cannot be' (($setLog10.Count -eq 1) -and ($insideTry.Count -eq 1) -and ($setLog10[0].Extent.Text -match '-LiteralPath \$LogFile .*-ErrorAction Stop'))
   $text10 = [IO.File]::ReadAllText($Step10)
   # 04.12: Core 03.12b added section 13 (DispelRandom registered in EffectMasterHandler, the cancel skills) - two more protected edits.
-  Check '10: steps 4 / 5 / 6 / 11 / 13 call Protect-L2Edit with an edit block (6 calls), no edit without it' (([regex]::Matches($text10, 'Protect-L2Edit \$\S+ [^\r\n]* \$edit(C1|Event|Soe|Epics|Emh|Cancel)').Count -eq 6) -and (@((Get-Ast $Step10).FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Protect-L2Edit') }, $true)).Count -eq 6))
+  Check '10: steps 5 / 6 / 6b / 11 / 13 call Protect-L2Edit with an edit block (6 calls), no edit without it' (([regex]::Matches($text10, 'Protect-L2Edit \$\S+ [^\r\n]* \$edit(Event|Soe|Scrolls|Epics|Emh|Cancel)').Count -eq 6) -and (@((Get-Ast $Step10).FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Protect-L2Edit') }, $true)).Count -eq 6))
   Check '03.12: 09 - the old build record removed before the sources are copied, the new one saved right before SETUP 09 FINISHED' (Test-BuildRecordOrder $text09)
   $removeLine = "try { Remove-Item -LiteralPath `$buildRecord -Force -ErrorAction Stop }"
   $syncLine = "  Sync-L2BotSources (Join-Path `$Root 'src\aibots')"

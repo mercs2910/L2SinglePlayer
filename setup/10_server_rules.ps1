@@ -223,6 +223,26 @@ try {
     elseif ($plan.State -eq 'edit') { [IO.File]::WriteAllText($soe, $plan.Text, $Utf8NoBom); Set-L2Mark $soe; Log "  skill 2013 hitTime = 10000" }
   }
 
+  # 6b. Stack identical weapon and armor enchant scrolls. Inventory.restore merges existing copies by item ID.
+  $editScrolls = {
+    param($Text)
+    return [regex]::Replace($Text, '(?s)<item\b.*?</item>', {
+      param($Item)
+      if ($Item.Value -cnotmatch '<set name="handler" val="EnchantScrolls"') { return $Item.Value }
+      return $Item.Value.Replace('<set name="is_stackable" val="false"', '<set name="is_stackable" val="true"')
+    })
+  }
+  foreach ($name in '00700-00799.xml', '00900-00999.xml', '06500-06599.xml') {
+    $file = Join-Path $Data "stats\items\$name"
+    if (-not (Test-Path -LiteralPath $file)) { Log "  not found: $file"; continue }
+    $plan = Protect-L2Edit $file 'stack enchant scrolls' $editScrolls
+    if ($plan.State -eq 'edit') {
+      Write-L2Text $file $plan.Text $plan.Bom
+      Set-L2Mark $file
+      Log "  $name : stack enchant scrolls"
+    }
+  }
+
   # 7. Buffs 20 minutes, songs and dances 10, own buffs 2 hours (user 26.12; all of them 2 hours before): the core's own option - no skill XML is touched.
   Log "`n== 7. Buffs 20 minutes =="
   $durations = '72,7200;77,7200;86,7200;91,7200;99,7200;112,7200;123,7200;230,7200;264,600;265,600;266,600;267,600;268,600;269,600;270,600;271,600;272,600;273,600;274,600;275,600;276,600;277,600;303,7200;304,600;305,600;306,600;307,600;308,600;309,600;310,600;311,600;349,600;363,600;364,600;365,600;366,600;415,7200;416,7200;1002,1200;1003,1200;1004,1200;1005,1200;1006,1200;1007,1200;1008,1200;1009,1200;1010,1200;1032,1200;1033,1200;1035,1200;1036,1200;1040,1200;1043,1200;1044,1200;1045,1200;1047,7200;1048,1200;1059,1200;1062,1200;1068,1200;1073,1200;1077,1200;1078,1200;1085,1200;1086,1200;1087,1200;1139,1200;1140,1200;1141,1200;1144,1200;1145,1200;1146,1200;1182,1200;1189,1200;1191,1200;1204,1200;1232,1200;1238,1200;1240,1200;1242,1200;1243,1200;1249,1200;1250,1200;1251,1200;1252,1200;1253,1200;1257,1200;1259,1200;1260,1200;1261,1200;1268,1200;1282,1200;1303,1200;1304,1200;1307,1200;1308,1200;1309,1200;1310,1200;1311,1200;1346,1200;1347,1200;1348,1200;1349,1200;1352,1200;1353,1200;1354,1200;1355,1200;1356,1200;1357,1200;1362,1200;1363,1200;1364,1200;1365,1200;1388,1200;1389,1200;1390,1200;1391,1200;1392,1200;1393,1200;1397,1200;1413,1200;1414,1200;1415,1200;1416,1200;4699,1200;4700,1200;4702,1200;4703,1200'
