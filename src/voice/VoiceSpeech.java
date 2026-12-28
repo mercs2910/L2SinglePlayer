@@ -376,28 +376,24 @@ final class VoiceSpeech
 			if (out == null)
 			{
 				final short[] heard = resample(samples(synth(line.text(), name, lengthScale)), rate * params[1], rate);
-				play(bytes(heard), new AudioFormat(rate, 16, 1, true, false));
+				play(bytes(heard), new AudioFormat(rate, 16, 1, true, false), line);
 				return;
 			}
 			final SourceDataLine sound = out;
 			final long asked = System.currentTimeMillis();
 			final long[] first = new long[1];
-			sound.start();
-			try
+			try (PartySubtitles subtitles = new PartySubtitles(line); sound)
 			{
+				sound.start();
 				_engine.line(model(name), lengthScale, line.text(), (data, length) ->
 				{
 					if (first[0] == 0)
 					{
 						first[0] = System.currentTimeMillis();
 					}
-					sound.write(data, 0, length);
+					subtitles.write(sound, data, length, () -> true);
 				});
 				sound.drain();
-			}
-			finally
-			{
-				sound.close();
 			}
 			VoiceDiag.log("реплика прочитана: первый звук через " + ((first[0] == 0) ? "-" : String.valueOf(first[0] - asked)) + " мс");
 		}
@@ -407,13 +403,14 @@ final class VoiceSpeech
 		}
 	}
 
-	private static void play(byte[] pcm, AudioFormat format) throws LineUnavailableException
+	private static void play(byte[] pcm, AudioFormat format, VoiceNet.Line line) throws LineUnavailableException
 	{
-		final SourceDataLine out = AudioSystem.getSourceDataLine(format);
-		out.open(format);
-		out.start();
-		out.write(pcm, 0, pcm.length);
-		out.drain();
-		out.close();
+		try (PartySubtitles subtitles = new PartySubtitles(line); SourceDataLine out = AudioSystem.getSourceDataLine(format))
+		{
+			out.open(format);
+			out.start();
+			subtitles.write(out, pcm, pcm.length, () -> true);
+			out.drain();
+		}
 	}
 }
