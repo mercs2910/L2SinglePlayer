@@ -2238,6 +2238,7 @@ public final class AiSocial
 		final int pkSpare = pkSpare(player, profile); // ADR-0086 (owner quiz 19.12): the weapon for the day the core takes the coupon one off.
 		final java.util.Set<Integer> clanHeld = AiClanStock.heldForClan(player); // ADR-0088: a piece borrowed from the clan, one carried to a live player.
 		final java.util.Set<Integer> kit = AiCompanion.kitObjects(player); // ADR-0089: the pieces of the companion's kit (empty for anybody else).
+		final AiBot worker = AiBotManager.getInstance().getBot(player.getName());
 		final java.util.Set<Integer> owedCrystals = AiCrystal.owedBy(player.getName()).keySet(); // Review 23.12: a crystallizer's crystals owed to a live player.
 		final boolean roomy = AiBag.freeSlots(player) >= AiBag.ROOM_HOLD;
 		// Core 01.12c (bug report 01.12 #1): a bag at 80 %+ of its slots holds no gear for the Market; the warehouse's free slots are used up
@@ -2250,9 +2251,9 @@ public final class AiSocial
 			{
 				continue;
 			}
-			if (kit.contains(item.getObjectId()))
+			if (kit.contains(item.getObjectId()) || AiArtisanRecipes.keep(worker, item.getId()))
 			{
-				result.get(AiBrain.Use.KEEP).add(item); // ADR-0089: not hers to sell, list or store.
+				result.get(AiBrain.Use.KEEP).add(item); // A companion's kit or a scroll pending delivery to the smith.
 				continue;
 			}
 			if (AiCrystal.held(item.getObjectId()) || owedCrystals.contains(item.getId()))

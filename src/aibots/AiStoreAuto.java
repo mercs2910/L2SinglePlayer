@@ -140,6 +140,7 @@ final class AiStoreAuto
 		}
 		final Map<Integer, Integer> surplus = AiMarket.surplusOf(bot);
 		final Set<Integer> promised = promised(bot, p);
+		final List<AiBot> workers = pack && AiArtisans.worker(bot) ? AiArtisans.members(owner) : List.of();
 		final List<Player> crew = pack ? AiCrew.crew(owner).stream().map(AiBot::getPlayer).toList() : List.of();
 		final Map<Integer, Integer> ammo = (pack && !surplus.isEmpty()) ? AiCrewGear.ammoReserve(owner) : Map.of();
 		if (pack)
@@ -165,7 +166,7 @@ final class AiStoreAuto
 				continue;
 			}
 			reserved.add(obj);
-			if (AiShotMarket.scroll(id) || wish.contains(id) || promised.contains(id) || AiRaid.reservedLoot(bot, item) || AiBag.expensive(id)
+			if (AiShotMarket.scroll(id) || AiArtisanRecipes.keep(bot, id) || wish.contains(id) || promised.contains(id) || AiRaid.reservedLoot(bot, item) || AiBag.expensive(id)
 				|| AiCrewGearDesk.kept(item)
 				|| item.isEquipped() || item.isQuestItem() || item.isHeroItem() || item.isShadowItem() || !item.isTradeable()
 				|| item.isAugmented() || (item.getEnchantLevel() != 0) || item.isTimeLimitedItem())
@@ -200,7 +201,7 @@ final class AiStoreAuto
 			{
 				if (!item.isEquipable() || gear.sealed() || (gear.temp() != 0) || (gear.coupon() != 0)
 					|| (AiOutfit.epicRank(id) >= 0) || (AiData.bestowOf(id) != null) || AiData.isTopGear(id)
-					|| (ledger.reserved(item) > 0) || AiStoreNeeds.upgrade(p, item)
+					|| (ledger.reserved(item) > 0) || AiStoreNeeds.upgrade(p, item) || AiArtisanGear.needed(workers, p, item)
 					|| (pack && (AiStoreNeeds.upgrade(owner, item) || crew.stream().anyMatch(other -> (other != p) && AiStoreNeeds.upgrade(other, item)))))
 				{
 					continue;
@@ -223,7 +224,7 @@ final class AiStoreAuto
 	}
 
 	/** Market listings, barter payments and outstanding farm deliveries are already spoken for. */
-	private static Set<Integer> promised(AiBot bot, Player p)
+	static Set<Integer> promised(AiBot bot, Player p)
 	{
 		final Set<Integer> types = new HashSet<>(AiFarmAsk.ordersOf(bot.getName()).keySet());
 		for (var lot : AiBazaar.lotsOf(p.getObjectId()))

@@ -188,6 +188,7 @@ final class AiHunt
 	private volatile boolean _questTravelOnly;
 	private volatile boolean _questBlocked; // The quest place cannot be reached / has nothing to hunt.
 	// 14.12 (owner quiz 14.12): the farm session of AiFarm - its place and monsters, set directly like the quest place (not a zone bonus).
+	private final AiArtisanRoute _artisanRoute = new AiArtisanRoute();
 	private volatile AiData.Zone _farmZone;
 	private volatile Set<Integer> _farmMobs = Set.of();
 	/** 14.12: the last search for a farm monster instead of the autoplay's other target (at most every {@value #BETTER_RETRY_MS} ms). */
@@ -329,7 +330,7 @@ final class AiHunt
 		{
 			return;
 		}
-		if ((zone == null) || (old == null) || (zone.id() != old.id()))
+		if ((zone == null) || (old == null) || (zone.id() != old.id()) || !java.util.Arrays.deepEquals(zone.spots(), old.spots()))
 		{
 			_spot = null;
 			_failedSpots.clear();
@@ -350,7 +351,22 @@ final class AiHunt
 		final boolean inParty = player.isInParty();
 		final String blocker = farmBlocker(player, name, inParty);
 		final long now = System.currentTimeMillis();
-		final AiFarm.Target target = AiFarm.tick(new AiFarm.Facts(_bot, player.getLevel(), blocker.isEmpty(), inParty, _reflex.sweeping(), () -> workLevel(player), () -> capLevel(player.getLevel(), new int[0], false) + levelAbove(player) + _bot.getGroup().levelBonus(), () -> player.getKnownSkill(AiFarm.SPOIL_SKILL) != null, player.getX(), player.getY(), player.getZ(), now < _noGkUntil ? 0 : player.getAdena(), this::excludedZones, id -> player.getInventory().getInventoryItemCount(id, -1), now, blocker));
+		AiFarm.Target target = AiFarm.tick(new AiFarm.Facts(_bot, player.getLevel(), blocker.isEmpty(), inParty, _reflex.sweeping(), () -> workLevel(player), () -> capLevel(player.getLevel(), new int[0], false) + levelAbove(player) + _bot.getGroup().levelBonus(), () -> player.getKnownSkill(AiFarm.SPOIL_SKILL) != null, player.getX(), player.getY(), player.getZ(), now < _noGkUntil ? 0 : player.getAdena(), this::excludedZones, id -> player.getInventory().getInventoryItemCount(id, -1), now, blocker));
+		if (inParty && AiArtisans.worker(_bot) && _bot.getGroup().leadsHunt() && !AiSpoilTrip.traveling(_bot)
+			&& farmBlocker(player, name, false).isEmpty())
+		{
+			final int level = levelBase(player);
+			target = _artisanRoute.choose(player, level, level + levelAbove(player) + _bot.getGroup().levelBonus(),
+				() -> workLevel(player), this::excludedZones, now < _noGkUntil ? 0 : player.getAdena(), now);
+			if ((target != null) && (_farmZone != target.zone()))
+			{
+				_bot.event("zone", "Похід за рецептом · " + target.zone().name());
+				if (dbg())
+				{
+					dbg("FARM", "artisan recipe zone #" + target.zone().id() + " " + target.zone().name() + " targets " + target.mobs());
+				}
+			}
+		}
 		setFarmTarget(target == null ? null : target.zone(), target == null ? null : target.mobs());
 		return _farmZone;
 	}

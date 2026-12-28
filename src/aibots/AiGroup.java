@@ -959,7 +959,7 @@ final class AiGroup
 
 	boolean artisanAway(long now)
 	{
-		return (now < _awayUntil) || _bot.getGoals().isOnTrip();
+		return (now < _awayUntil) || _bot.getGoals().isOnTrip() || _bot.getQuest().artisanShotsAway(now);
 	}
 
 	private void artisanTick(Player p, long now)
@@ -974,6 +974,14 @@ final class AiGroup
 			if (_managed)
 			{
 				leave("квест на профессию", false);
+			}
+			return;
+		}
+		if (_bot.getQuest().artisanShots(p, now))
+		{
+			if (_managed)
+			{
+				leave("квест на стартовые заряды", false);
 			}
 			return;
 		}

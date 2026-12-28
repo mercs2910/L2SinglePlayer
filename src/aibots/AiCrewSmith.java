@@ -86,13 +86,12 @@ final class AiCrewSmith
 				}
 				synchronized (AiBazaar.LOCK)
 				{
-					if ((AiShotMarket.unlisted(from, scroll) < 1) || AiShotMarket.known(smith, r) || AiRaid.reservedLoot(donor, item))
+					if (!AiShotMarket.availableScroll(donor, from, item) || AiShotMarket.known(smith, r))
 					{
 						continue;
 					}
 					if ((from != smith) && (AiShotMarket.unlisted(smith, scroll) == 0)
-						&& (!item.isTradeable() || !AiBag.roomFor(smith, scroll) || !smith.getInventory().validateWeight(item.getTemplate().getWeight())
-							|| (from.transferItem(ItemProcessType.TRANSFER, item.getObjectId(), 1, smith.getInventory(), smith) == null)))
+						&& !handOver(from, smith, item))
 					{
 						continue;
 					}
@@ -102,7 +101,13 @@ final class AiCrewSmith
 		}
 	}
 
-	private static boolean ready(Player p)
+	static boolean handOver(Player from, Player smith, Item item)
+	{
+		return item.isTradeable() && AiBag.roomFor(smith, item.getId()) && smith.getInventory().validateWeight(item.getTemplate().getWeight())
+			&& (from.transferItem(ItemProcessType.TRANSFER, item.getObjectId(), 1, smith.getInventory(), smith) != null);
+	}
+
+	static boolean ready(Player p)
 	{
 		return AiCrewGear.free(p) && !p.isTeleporting() && !p.isInCombat() && !p.isAttackingNow() && !p.isCastingNow() && !p.isCrafting() && !p.isInCrystallize();
 	}

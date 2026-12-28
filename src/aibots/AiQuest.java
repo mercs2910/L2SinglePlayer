@@ -154,6 +154,13 @@ final class AiQuest
 	/** ADR-0056: an NPC gave / took a quest item with the cond unchanged - the other NPCs are asked again, at most this many times a cond. */
 	private static final int REASKS_PER_COND = 6;
 	private final Map<Integer, Long> _banned = new ConcurrentHashMap<>();
+	// A worker leaves the party for one personal reward. The ordinary quest engine owns
+	// travel, NPC dialogs, kills and hand-in. The captain only reads this deadline.
+	private volatile long _artisanUntil;
+	private long _artisanRetry;
+	private int _artisanFare;
+	private int[][] _artisanSpots;
+	private static final int GALLINT_WAND = 748;
 	private volatile long _nextChoose; // ADR-0059: the GM's thread writes it too (force, unforce, resetBans).
 	private volatile Boolean _profByQuest; // Decision for the current tier: earn (true) or buy (false); null = not decided.
 	private volatile int _profTier = -1;
@@ -473,6 +480,10 @@ final class AiQuest
 		final long dt = _lastTick == 0 ? 0 : Math.min(10_000, now - _lastTick);
 		_lastTick = now;
 		requests();
+		if ((_artisanUntil != 0) && ((now >= _artisanUntil) || ((player != null) && isPaused(player))))
+		{
+			deferArtisanShots(0, AiQuestLog.CODE_TIMEOUT, "back to artisan party", now);
+		}
 		_onlineMs += dt;
 		if ((_active != null) && !_active.kinds().contains("prof1") && !_active.kinds().contains("prof2"))
 		{
@@ -791,6 +802,7 @@ final class AiQuest
 	/** The step is over (or the quest): the script is forgotten, the bot wears its own things again. */
 	private void scriptOver()
 	{
+		_artisanSpots = null;
 		_script = null;
 		_scriptTries = 0;
 		_scriptEnded = 0;
@@ -1145,7 +1157,20 @@ final class AiQuest
 		int[][] spots = (pick != null) && (pick.spots().length > 0) ? pick.spots() : step.spots();
 		Set<Integer> mobs = pick != null ? pick.mobs() : step.mobs();
 		int zoneId = -1000 - plan.id();
-		if ((pick == null) && (step.items().size() > 1))
+		if ((_artisanUntil != 0) && (plan.id() == 104))
+		{
+			// Gallint takes one wand for each spirit. Equip another after every successful kill.
+			final var wand = player.getInventory().getItemByItemId(GALLINT_WAND);
+			final var equipped = player.getActiveWeaponInstance();
+			if ((wand != null) && ((equipped == null) || (equipped.getId() != GALLINT_WAND))
+				&& AiAct.canUseItems(player) && AiSocial.mayChange(player, wand))
+			{
+				AiAct.equip(_bot, wand.getName());
+				_questGear |= wand.isEquipped();
+			}
+		}
+		final boolean beginner = (_artisanUntil != 0) && FIRST_SHOT_QUESTS.contains(plan.id());
+		if (!beginner && (pick == null) && (step.items().size() > 1))
 		{
 			// ADR-0056 (run 12.12, quest 162: bones in full, not one skull - the plan's spots stand at the monsters of the bones): the
 			// monsters of the items still missing, at their own spawns.
@@ -1161,6 +1186,30 @@ final class AiQuest
 				}
 			}
 		}
+		// The journal lists distant camps for Q257 / Q108. Prefer local spawns of the
+		// same monsters. For the first grant any of the low-level replacements counts.
+		if (beginner || ((_artisanUntil != 0) && (plan.id() == 108)))
+		{
+			if (_artisanSpots == null)
+			{
+				final Set<Integer> easy = new LinkedHashSet<>();
+				for (int id : mobs)
+				{
+					final var npc = AiKb.getNpc(id);
+					if ((npc != null) && (npc.level() <= player.getLevel() + 2))
+					{
+						easy.add(id);
+					}
+				}
+				final int[] start = plan.startXyz();
+				_artisanSpots = spotsOf(easy.isEmpty() ? mobs : easy, start);
+				java.util.Arrays.sort(_artisanSpots, java.util.Comparator.comparingDouble(s -> Math.hypot(s[0] - start[0], s[1] - start[1])));
+			}
+			if (_artisanSpots.length > 0)
+			{
+				spots = _artisanSpots;
+			}
+		}
 		AiQuestWork.noteHunting(plan.id(), _bot.getName(), System.currentTimeMillis());
 		final int[] c = spots[0];
 		_bot.getHunt().setQuestTarget(new AiData.Zone(zoneId, "квест «" + plan.name() + "» (" + step.title() + ")", c[0], c[1], c[2], 2000, Math.max(1, player.getLevel() - 5), player.getLevel() + 5, player.getLevel(), 0, 0, "", spots), mobs, false);
@@ -1174,16 +1223,26 @@ final class AiQuest
 	 */
 	private boolean openHunt(Player player, AiQuestPlan.Plan plan, AiQuestPlan.Step step)
 	{
+		final boolean firstGrant = (_artisanUntil != 0) && FIRST_SHOT_QUESTS.contains(plan.id());
 		long have = 0;
-		for (AiQuestPlan.Need n : step.items())
+		if (firstGrant && (plan.id() == 293))
 		{
-			have += player.getInventory().getInventoryItemCount(n.id(), -1);
+			// Filaur accepts ore or a complete map. A torn map fragment alone gives no reward.
+			have = player.getInventory().getInventoryItemCount(1488, -1) + player.getInventory().getInventoryItemCount(1490, -1);
+		}
+		else
+		{
+			for (AiQuestPlan.Need n : step.items())
+			{
+				have += player.getInventory().getInventoryItemCount(n.id(), -1);
+			}
 		}
 		final boolean outgrown = (plan.max() > 0) && (player.getLevel() > plan.max());
 		// Core 14.11: an exchange quest (Q640 fangs) hunts for the reward the goal needs and hands in while the fangs pay for one.
 		final AiData.CraftQuest cq = AiData.getCraftQuest(plan.id());
 		final boolean exchange = (cq != null) && "exchange".equals(cq.mode());
-		final int target = openTarget(player, plan);
+		// One valid item earns the grant. Ten only unlocks the optional adena bonus.
+		final int target = firstGrant ? 1 : openTarget(player, plan);
 		// Core 16.11d: a recipe quest (Q617 torches, Q619 relics) hands in while the items pay for one more reward.
 		// ADR-0056 (run 12.12, quest 293: Filaur took the ore, the map fragments he takes by four stayed - "refused 3 times"): an NPC
 		// that took a part of the items has taken what he takes.
@@ -1318,8 +1377,9 @@ final class AiQuest
 				{
 					needHelp(plan, "нужно к " + who + " (" + why + "), но не могу найти к нему дорогу - нужен кто-то, кто проведёт («иди за мной, покажу»)", xyz, who, 0, true);
 				}
+				final boolean personal = _artisanUntil != 0;
 				rescueOrDrop(fee > 0 ? AiRescue.Kind.NO_MONEY : AiRescue.Kind.NO_WAY, reason.isEmpty() ? "не смог дойти до " + who : reason, "NPC " + npcId + " at " + xyz[0] + "," + xyz[1] + " unreachable / too far: " + reason, fee > 0 ? AiQuestLog.CODE_NO_MONEY : AiQuestLog.CODE_NO_PATH);
-				if (!_bot.getRescue().holds() && !reason.startsWith("далеко") && !AiGoalRoads.has(xyz[0], xyz[1], xyz[2])) // E10: no ban for every bot of an NPC with a goal road.
+				if (!personal && !_bot.getRescue().holds() && !reason.startsWith("далеко") && !AiGoalRoads.has(xyz[0], xyz[1], xyz[2])) // E10: no ban for every bot of an NPC with a goal road.
 				{
 					AiLearned.ban("npc:" + npcId, "NPC " + npcId + " (quest " + plan.name() + ")", _bot.getName(), xyz[0], xyz[1]); // P2: for every bot - only once the rescue gave up.
 				}
@@ -1744,6 +1804,11 @@ final class AiQuest
 		{
 			return null; // No other quest on the way: he hunts up to the level.
 		}
+		// Leaving the group for an errand must not start a chain of unrelated solo quests.
+		if (AiArtisans.worker(_bot) && (level < 18))
+		{
+			return null;
+		}
 		// 2. Best other quest near: value per minute (travel counted), monsters not too strong.
 		// Core 06.11: profitable quests and the newbie milestones are for everybody (15 of 35 bots had route GRIND and took no
 		// quest at all); the career route and the time share only limit the small ones.
@@ -2066,6 +2131,129 @@ final class AiQuest
 		return others.isEmpty() ? null : others.get(0);
 	}
 
+	/** The two newbie grants share a character counter. Never spend the first slot on the second quest. */
+	static AiQuestPlan.Plan artisanShotPlan(Player player)
+	{
+		final int count = player.getVariables().getInt(VAR_NEWBIE_SHOTS, 0);
+		if (!player.isNewbie() || (count >= 2) || (player.getLevel() < (count == 0 ? 6 : 10)))
+		{
+			return null;
+		}
+		final int id = count == 0 ? raceShotQuest(player) : switch (player.getRace())
+		{
+			case DWARF -> 108;
+			case HUMAN -> 104;
+			case DARK_ELF -> 106;
+			default -> 0;
+		};
+		final AiQuestPlan.Plan plan = AiQuestPlan.get(id);
+		if ((plan == null) || (player.getLevel() < plan.min()) || (player.getLevel() > plan.max())
+			|| (!plan.classes().isEmpty() && !plan.classes().contains(player.getPlayerClass().getId()))
+			|| player.getVariables().getString(VAR_DONE, "").contains("," + id + ","))
+		{
+			return null;
+		}
+		final QuestState qs = player.getQuestState(plan.script());
+		return ((qs != null) && (qs.isCompleted() || (qs.getInt("Reward") != 0))) ? null : plan;
+	}
+
+	boolean artisanShotsAway(long now)
+	{
+		return now < _artisanUntil;
+	}
+
+	/** Called on this bot's own slow tick, after class-change and outing checks. */
+	boolean artisanShots(Player player, long now)
+	{
+		if (_artisanUntil != 0)
+		{
+			if (now < _artisanUntil)
+			{
+				return true;
+			}
+			deferArtisanShots(0, AiQuestLog.CODE_TIMEOUT, "artisan errand timed out", now);
+		}
+		if ((now < _artisanRetry) || (player.getLevel() >= 18) || (_forced != 0) || _partyQuest
+			|| (player.getKarma() > 0) || isPaused(player) || (_bot.getGoals().hasStep())
+			|| (AiJourney.budget(player.getAdena()) < _artisanFare) || AiSpoilTrip.traveling(_bot))
+		{
+			return false;
+		}
+		final AiQuestPlan.Plan plan = artisanShotPlan(player);
+		if ((plan == null) || (_banned.getOrDefault(plan.id(), 0L) > now)
+			|| (player.getLevel() < AiCoach.deadlyLevel(plan.id())) || (offered(plan, player) == Boolean.FALSE))
+		{
+			return false;
+		}
+		if (_active != null)
+		{
+			if (_active.kinds().contains("prof1") || _active.kinds().contains("prof2"))
+			{
+				return false;
+			}
+			_bot.getRescue().questEnded(_active.id());
+			end(); // Keep any earlier side quest in the character's journal.
+		}
+		// Serialize reservations with the captain's party maintenance and the other workers.
+		synchronized (AiArtisans.class)
+		{
+			if (AiSpoilTrip.traveling(_bot) || (SECOND_SHOT_QUESTS.contains(plan.id()) && !canLeaveForSecondGrant(player, now)))
+			{
+				return false;
+			}
+			_artisanFare = 0;
+			_active = plan;
+			_activeSince = now;
+			_artisanUntil = now + (FIRST_SHOT_QUESTS.contains(plan.id()) ? 8 : 12) * 60_000L;
+		}
+		AiQuestWork.noteHunting(plan.id(), _bot.getName(), now);
+		return true;
+	}
+
+	/** Keep a hunting pair and one dwarf working on the early recipes during the longer second errands. */
+	boolean canLeaveForSecondGrant(Player player, long now)
+	{
+		final var owner = AiArtisans.owner(_bot);
+		final var party = player.getParty();
+		final boolean spoiler = _bot.getCareer().targetClass() == PlayerClass.BOUNTY_HUNTER.getId();
+		if ((party == null) || (owner == null) || (spoiler && (player.getLevel() < 12)))
+		{
+			return false;
+		}
+		int remaining = 0;
+		for (AiBot other : AiArtisans.members(owner))
+		{
+			if (other == _bot)
+			{
+				continue;
+			}
+			final Player p = other.getPlayer();
+			if ((p != null) && (p.getParty() == party) && !p.isAlikeDead() && !other.getGroup().artisanAway(now))
+			{
+				remaining++;
+			}
+			else if ((p != null) && (player.getPlayerClass() == PlayerClass.DWARVEN_FIGHTER)
+				&& (p.getPlayerClass() == PlayerClass.DWARVEN_FIGHTER))
+			{
+				return false;
+			}
+		}
+		return remaining >= 2;
+	}
+
+	private void deferArtisanShots(int fee, String code, String why, long now)
+	{
+		final var plan = _active;
+		if (plan != null)
+		{
+			journal(plan, AiQuestLog.Ev.PROBLEM, _cond, code, why);
+			_bot.getRescue().questEnded(plan.id());
+		}
+		end();
+		_artisanFare = fee;
+		_artisanRetry = now + 3 * 60_000L;
+	}
+
 	/** Mystics get spiritshots, except orcs from the level 6 quests (Q257 etc.: {@code isMageClass() && race != ORC}). */
 	private static boolean spiritShotsFor(Player player, AiQuestPlan.Plan p)
 	{
@@ -2352,6 +2540,13 @@ final class AiQuest
 	 */
 	private void rescueOrDrop(AiRescue.Kind kind, String say, String why, String code)
 	{
+		if (_artisanUntil != 0)
+		{
+			// Earn the fare with the group. Do not strand a worker at the gatekeeper or
+			// abandon the script and its collected quest items while saving up.
+			deferArtisanShots(kind == AiRescue.Kind.NO_MONEY ? _helpFee : 0, code, why, System.currentTimeMillis());
+			return;
+		}
 		final AiQuestPlan.Plan plan = _active;
 		if (plan != null)
 		{
@@ -2658,6 +2853,11 @@ final class AiQuest
 
 	private void end()
 	{
+		if (_artisanUntil != 0)
+		{
+			_artisanUntil = 0;
+			_artisanRetry = System.currentTimeMillis() + 90_000L;
+		}
 		scriptOver();
 		if (_active != null)
 		{

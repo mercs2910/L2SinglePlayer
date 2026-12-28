@@ -2,7 +2,6 @@ package org.l2jmobius.gameserver.aibots;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -169,6 +168,11 @@ final class AiArtisans
 			roles.removeIf(r -> (r.base == 53) && (r.calling == calling));
 		}
 		return (roles.contains(Role.SMITH) || roles.contains(Role.SPOILER)) ? roles : EnumSet.noneOf(Role.class);
+	}
+
+	static AiBot smith(Player captain)
+	{
+		return captain == null ? null : Role.SMITH.online(captain);
 	}
 
 	static List<AiBot> members(Player captain)
@@ -375,23 +379,20 @@ final class AiArtisans
 				}
 			}
 		}
-		// Keep recipe hunting private to this party, even with warehouse contributions disabled.
-		final Map<Integer, Integer> recipes = new HashMap<>();
-		final AiBot smith = Role.SMITH.online(captain);
-		if (smith != null)
+		// Never include an artisan who has left for a quest, a supply run or a separate hunt.
+		party.removeIf(bot -> !lead.isInParty() || (bot.getPlayer().getParty() != lead.getParty()));
+		if (party.size() < 2)
 		{
-			for (var formula : AiShotMarket.formulas().values())
-			{
-				final var recipe = formula.recipe();
-				final int scroll = recipe.getRecipeId();
-				if (!smith.getPlayer().hasRecipeList(recipe.getId())
-					&& party.stream().noneMatch(b -> b.getPlayer().getInventory().getInventoryItemCount(scroll, -1) > 0))
-				{
-					recipes.put(scroll, 0);
-				}
-			}
+			AiStoreHunt.update(lead, Map.of());
+			return;
 		}
-		AiStoreHunt.update(lead, recipes);
+		AiArtisanGear.share(party);
+		final AiBot smith = smith(captain);
+		if (party.contains(smith))
+		{
+			AiArtisanRecipes.collect(smith, party);
+		}
+		AiStoreHunt.update(lead, smith == null ? Map.of() : AiArtisanRecipes.goals(smith, party));
 		for (AiBot bot : party)
 		{
 			final Player p = bot.getPlayer();
@@ -400,7 +401,6 @@ final class AiArtisans
 				bot.getGroup().startContract(p, now);
 				if (p.hasDwarvenCraft() && p.getPlayerClass().equalsOrChildOf(PlayerClass.ARTISAN))
 				{
-					AiCrewSmith.collect(bot, party);
 					AiShotMarket.tick(bot, p);
 				}
 			}
@@ -413,6 +413,7 @@ final class AiArtisans
 		if (p.isCrafting()) return "Крафт";
 		if (p.isInCombat()) return "У бою";
 		if (AiSpoilTrip.traveling(bot)) return "У поході";
+		if (bot.getQuest().artisanShotsAway(System.currentTimeMillis())) return "Квест на соски";
 		if (lots > 0) return "Торгує";
 		if (bot.getGoals().isOnTrip()) return "За припасами";
 		if (!p.isInParty() && bot.getQuest().profByQuestNow()) return "Квест на професію";

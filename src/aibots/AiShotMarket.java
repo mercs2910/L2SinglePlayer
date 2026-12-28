@@ -4,13 +4,17 @@
  */
 package org.l2jmobius.gameserver.aibots;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
+import org.l2jmobius.commons.database.DatabaseFactory;
 import org.l2jmobius.gameserver.aibots.AiStoreWorkshop.Bill;
 import org.l2jmobius.gameserver.aibots.AiStoreWorkshop.Formula;
 import org.l2jmobius.gameserver.data.xml.ItemData;
@@ -19,11 +23,13 @@ import org.l2jmobius.gameserver.entity.actor.Npc;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.item.ItemTemplate;
 import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
+import org.l2jmobius.gameserver.entity.item.instance.Item;
 import org.l2jmobius.gameserver.entity.item.recipe.RecipeList;
 import org.l2jmobius.gameserver.entity.zone.ZoneId;
 
 final class AiShotMarket
 {
+	private static final Logger LOG = Logger.getLogger(AiShotMarket.class.getName());
 	private static final int MAX_BATCHES = 10;
 	private static final int STOCK = 1500;
 	private static final long DEMAND_MS = 15 * 60_000L;
@@ -85,6 +91,11 @@ final class AiShotMarket
 	/** One copy stays with the smith until it can be read. Extra copies may be sold. */
 	static boolean keepScroll(Player p, int id)
 	{
+		final var good = AiData.getGood(id);
+		if ((good != null) && "recipe".equals(good.cls()) && AiArtisanRecipes.keep(AiBotManager.getInstance().getBot(p.getName()), id))
+		{
+			return true;
+		}
 		if (!scroll(id) || !smith(p))
 		{
 			return false;
@@ -159,14 +170,62 @@ final class AiShotMarket
 			{
 				return false;
 			}
-			if (!p.destroyItemByItemId(ItemProcessType.CRAFT, id, 1, null, false))
+			return learnFound(bot, p, r);
+		}
+	}
+
+	static boolean availableScroll(AiBot bot, Player p, Item item)
+	{
+		if ((item == null) || !item.isTradeable() || AiRaid.reservedLoot(bot, item) || AiClanStock.heldForClan(p).contains(item.getObjectId()))
+		{
+			return false;
+		}
+		synchronized (AiBazaar.LOCK)
+		{
+			return (p.getInventory().getItemByObjectId(item.getObjectId()) == item)
+				&& !AiBazaar.listedObjects(p.getObjectId()).contains(item.getObjectId()) && (unlisted(p, item.getId()) > 0);
+		}
+	}
+
+	/** Both callers hold the market lock. A found scroll can never cause a purchase or withdrawal. */
+	static boolean learnFound(AiBot bot, Player p, RecipeList r)
+	{
+		if ((bot.getPlayer() != p) || !ready(p) || !r.isDwarvenRecipe() || (RecipeData.getInstance().getRecipeList(r.getId()) != r)
+			|| (p.getDwarvenCraft() < r.getLevel()) || p.hasRecipeList(r.getId()) || (p.getDwarvenRecipeBook().size() >= p.getDwarfRecipeLimit()))
+		{
+			return false;
+		}
+		final int id = r.getRecipeId();
+		final var scroll = p.getInventory().getItemByItemId(id);
+		if (!availableScroll(bot, p, scroll))
+		{
+			return false;
+		}
+		// Player.registerDwarvenRecipeList(..., true) swallows SQL errors. Persist first so a failed insert keeps the scroll.
+		try (var con = DatabaseFactory.getConnection();
+			var insert = con.prepareStatement("INSERT INTO character_recipebook (charId,id,classIndex,type) VALUES (?,?,?,1)"))
+		{
+			insert.setInt(1, p.getObjectId());
+			insert.setInt(2, r.getId());
+			insert.setInt(3, p.getClassIndex());
+			if (insert.executeUpdate() != 1)
 			{
 				return false;
 			}
-			p.registerDwarvenRecipeList(r, true);
-			bot.event("craft", "Вивчено " + AiSupply.name(id));
-			return true;
 		}
+		catch (SQLException | RuntimeException ex)
+		{
+			LOG.log(Level.WARNING, "Cannot save recipe " + r.getId() + " for " + p.getObjectId(), ex);
+			return false;
+		}
+		p.registerDwarvenRecipeList(r, false);
+		if (!p.destroyItem(ItemProcessType.CRAFT, scroll.getObjectId(), 1, null, false))
+		{
+			p.unregisterRecipeList(r.getId());
+			return false;
+		}
+		bot.event("craft", "Вивчено " + AiSupply.name(id));
+		return true;
 	}
 
 	/** Use replacement cost even for looted crystals. A shop price below zero is not a free input. */

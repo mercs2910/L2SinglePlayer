@@ -1085,6 +1085,8 @@ final class StoreChecks {
         var names=new HashSet<String>();
         for(int job:ALL_TRADES)names.add(props.getProperty("artisan.name."+job));
         for(var bot:second.values())check(!names.contains(bot.getName()),"unique artisans per captain "+bot.getName());
+        ArtisanRouteChecks.verify(second);
+        ArtisanRecipeChecks.early(second);
         var digger=second.get(55);
         var p=digger.getPlayer();
         p.setInsideZone(ZoneId.PEACE,true);
@@ -1093,6 +1095,8 @@ final class StoreChecks {
         AiStoreAuto.pack(captain,digger,p);
         check(qty(p,IRON)==0 && stock(IRON)==7 && qty(p,1804)==1,"surplus to the right store, shot scroll retained");
         AiNotices.tick(captain,System.currentTimeMillis());
+        ArtisanQuestChecks.verify(second);
+        ArtisanGearChecks.verify(captain,List.copyOf(second.values()));
         // Advance only the second fixture to exercise AI spell selection after the class change.
         for(var entry:second.entrySet()){
             var worker=entry.getValue().getPlayer();
@@ -1128,6 +1132,7 @@ final class StoreChecks {
         check(!targets.contains(captain) && !captain.isAffectedBySkill(AiRhythms.POWER),"no rhythm outside artisan party");
         pass("independent level-42 bard picked Power and reached both dwarves and both supports");
         NoticeChecks.progress(captain,second.get(57));
+        ArtisanRecipeChecks.verify(second);
         ArtisanBookChecks.verify(captain,second.get(57));
         int restedSmith=id(second.get(57).getPlayer());
         TuitionChecks.verify(captain,second.get(55));

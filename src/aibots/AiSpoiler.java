@@ -88,7 +88,17 @@ public final class AiSpoiler
 	/** Everybody here knows Spoil, only the spoiler tosses the coin; before it he is a Scavenger. */
 	static boolean is(Player p)
 	{
-		return p.getKnownSkill(COIN) != null || p.getPlayerClass() == PlayerClass.SCAVENGER;
+		if ((p.getKnownSkill(COIN) != null) || (p.getPlayerClass() == PlayerClass.SCAVENGER))
+		{
+			return true;
+		}
+		// Both dwarf apprentices learn these at ten. Only the designated spoiler covers the party.
+		if ((p.getPlayerClass() != PlayerClass.DWARVEN_FIGHTER) || (p.getKnownSkill(SPOIL) == null) || (p.getKnownSkill(SWEEPER) == null))
+		{
+			return false;
+		}
+		final AiBot bot = AiBotManager.getInstance().getBot(p.getName());
+		return AiArtisans.worker(bot) && (bot.getPlayer() == p) && (bot.getCareer().targetClass() == PlayerClass.BOUNTY_HUNTER.getId());
 	}
 
 	/** The rest of a party leaves a monster that hits somebody else alone, its spoiler does not. */
