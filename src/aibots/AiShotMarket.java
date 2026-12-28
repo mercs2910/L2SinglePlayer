@@ -113,7 +113,7 @@ final class AiShotMarket
 		}
 	}
 
-	private static boolean ready(Player p)
+	static boolean ready(Player p)
 	{
 		return p.isOnline() && !p.isAlikeDead() && !p.isInCombat() && !p.isAttackingNow() && !p.isCastingNow() && !p.isTeleporting()
 			&& !p.isCrafting() && !p.isInCrystallize() && !p.isProcessingTransaction() && (AiBazaar.busy(p) == null);
@@ -125,7 +125,7 @@ final class AiShotMarket
 	}
 
 	/** Only the smith's personal spending money, after the travel and buff reserves and the weapon savings rule. */
-	private static long budget(AiBot bot, Player p)
+	static long budget(AiBot bot, Player p)
 	{
 		return Math.min(bot.getBazaar().budget(p), p.getAdena() / 4);
 	}
@@ -161,7 +161,9 @@ final class AiShotMarket
 			if (unlisted(p, id) == 0)
 			{
 				final long limit = Math.round(AiBazaarBot.value(id) * AiBazaarBot.MAX_PRICE);
-				if (!p.isInsideZone(ZoneId.PEACE) || (limit <= 0) || (AiSupplyShare.buyOnMarket(bot, p, id, 1, (int) Math.min(Integer.MAX_VALUE, limit + 1), budget(bot, p)) != 1))
+				if ((AiArtisans.worker(bot) && (AiBazaar.listedBy(p.getObjectId(), AiBazaar.Kind.BUY).containsKey(id)
+					|| !AiArtisanRecipes.goals(bot, List.of(bot)).containsKey(id)))
+					|| !p.isInsideZone(ZoneId.PEACE) || (limit <= 0) || (AiSupplyShare.buyOnMarket(bot, p, id, 1, (int) Math.min(Integer.MAX_VALUE, limit + 1), budget(bot, p)) != 1))
 				{
 					return false;
 				}
@@ -433,8 +435,13 @@ final class AiShotMarket
 		{
 			return;
 		}
-		final Map<Integer, Quote> book = quotes(p, now);
 		final int start = p.getAdena();
+		AiArtisanRecipes.study(bot, p, true);
+		if (p.getAdena() < start)
+		{
+			return; // One shopping allowance per visit, including a missing recipe.
+		}
+		final Map<Integer, Quote> book = quotes(p, now);
 		final long money = budget(bot, p);
 		final List<Formula> recipes = new ArrayList<>();
 		for (Formula f : formulas().values())
@@ -799,6 +806,10 @@ final class AiShotMarket
 				{
 					p.reduceCurrentMp(bill.mp());
 					AiItemNotices.crafted(p, id, made);
+					if (AiArtisans.worker(bot))
+					{
+						AiDebugLog.log(bot.getName(), "SHOTS", "CRAFTED #" + id + " x" + made + " " + (supply ? "supply" : "market") + " spent " + paid);
+					}
 				}
 				return done ? made : 0;
 			}

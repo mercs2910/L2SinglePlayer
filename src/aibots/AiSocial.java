@@ -1931,7 +1931,10 @@ public final class AiSocial
 	/** Sells an item to an NPC merchant for half of its reference price (the Interlude shop rule). */
 	public static int sellToNpc(Player player, Item item, WorldObject npc)
 	{
-		if (AiCompanion.keeps(player, item))
+		// The sales plan can be stale by the time the worker reaches the merchant.
+		// A sale consumes the entire stack, even if it contains the last unread copy.
+		if (((item != null) && AiArtisanRecipes.keep(AiBotManager.getInstance().getBot(player.getName()), item.getId()))
+			|| AiCompanion.keeps(player, item))
 		{
 			return 0; // ADR-0089 (owner quiz 20.12): a thing of the companion's kit is never sold.
 		}

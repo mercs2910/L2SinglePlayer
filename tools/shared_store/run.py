@@ -41,7 +41,7 @@ class IsolatedRunner:
                     'StoreChecks.java', 'ShotMarketChecks.java', 'SpoilTripChecks.java', 'ArtisanBookChecks.java',
                     'NoticeChecks.java', 'DropNoticeChecks.java', 'TuitionChecks.java',
                     'FateChecks.java', 'GuildsmanChecks.java', 'MaestroChecks.java', 'ProsperityChecks.java', 'TrialSummonsChecks.java', 'ChallengerChecks.java',
-                    'ArtisanRouteChecks.java', 'ArtisanRecipeChecks.java', 'ArtisanQuestChecks.java', 'ArtisanGearChecks.java',
+                    'ArtisanRouteChecks.java', 'ArtisanRecipeChecks.java', 'ArtisanOrderChecks.java', 'ArtisanQuestChecks.java', 'ArtisanGearChecks.java',
                 )]
         if cmd[0] != arena.JDK / 'java':
             return subprocess.run(cmd, **kwargs)

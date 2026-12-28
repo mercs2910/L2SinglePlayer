@@ -1186,6 +1186,8 @@ final class StoreChecks {
         pass("independent level-42 bard picked Power and reached both dwarves and both supports");
         NoticeChecks.progress(captain,second.get(57));
         ArtisanRecipeChecks.verify(second);
+        ArtisanOrderChecks.verify(second);
+        ArtisanRecipeChecks.collection(second);
         ArtisanBookChecks.verify(captain,second.get(57));
         int restedSmith=id(second.get(57).getPlayer());
         TuitionChecks.verify(captain,second.get(55));

@@ -145,6 +145,8 @@ public final class AiBazaar
 		final String owner;
 		final boolean bot;
 		final boolean perUnit;
+		/** Only an autonomous smith's single-scroll BUY. Ordinary orders for the same item stay independent. */
+		boolean artisanRecipe;
 		final long created;
 		final long expires;
 		final List<Line> lines = new ArrayList<>();
@@ -773,6 +775,18 @@ public final class AiBazaar
 	 */
 	static Result post(Player owner, Kind kind, boolean perUnit, List<Line> lines, long adena, List<Want> items, String reservedFor)
 	{
+		return post(owner, kind, perUnit, lines, adena, items, reservedFor, false);
+	}
+
+	static Result orderRecipe(Player smith, int scroll, long price)
+	{
+		final Line line = new Line(scroll, 1, 0, 0, 0);
+		line.unitAdena = price;
+		return post(smith, Kind.BUY, true, List.of(line), 0, List.of(), null, true);
+	}
+
+	private static Result post(Player owner, Kind kind, boolean perUnit, List<Line> lines, long adena, List<Want> items, String reservedFor, boolean artisanRecipe)
+	{
 		if (owner == null)
 		{
 			return Result.fail("No owner.");
@@ -858,6 +872,7 @@ public final class AiBazaar
 			}
 			final long now = System.currentTimeMillis();
 			final Lot lot = new Lot(_nextId++, kind, owner.getObjectId(), owner.getName(), AiBotManager.getInstance().isBot(owner), perUnit, now, reservedFor == null ? now + LOT_LIFE_MS : now + RESERVE_MS);
+			lot.artisanRecipe = artisanRecipe && lot.bot;
 			lot.lines.addAll(lines);
 			lot.adena = perUnit ? 0 : Math.max(0, adena);
 			if (!perUnit)
@@ -1165,6 +1180,10 @@ public final class AiBazaar
 			}
 			if (lot.kind == Kind.BUY)
 			{
+				if (lot.artisanRecipe && !AiFarmAsk.recipePayable(who, lot, price))
+				{
+					return Result.fail("The smith no longer needs this scroll or cannot afford that price.");
+				}
 				final long need = lot.perUnit ? price * lot.lines.get(0).count : price;
 				if (adenaOf(who) < need)
 				{
@@ -1954,6 +1973,10 @@ public final class AiBazaar
 					ownerAdena = lot.adena;
 				}
 			}
+			if (lot.artisanRecipe && !AiFarmAsk.recipePayable(ownerOnline, lot, ownerAdena))
+			{
+				return Result.fail("The smith no longer needs this scroll or cannot afford that price.");
+			}
 			if (takerAdena > 0)
 			{
 				takerGives.add(new Want(ADENA, (int) Math.min(Integer.MAX_VALUE, takerAdena), 0));
@@ -2507,6 +2530,8 @@ public final class AiBazaar
 				}
 				if (!lot.lines.isEmpty() && (lot.id > 0))
 				{
+					lot.artisanRecipe = AiData.getBoolean(o, "artisanRecipe", false) && lot.bot && (lot.kind == Kind.BUY)
+						&& lot.perUnit && (lot.reservedFor == null) && !lot.barter() && (lot.lines.size() == 1) && (lot.lines.get(0).count == 1);
 					LOTS.put(lot.id, lot);
 					_nextId = Math.max(_nextId, lot.id + 1);
 				}
@@ -2579,6 +2604,10 @@ public final class AiBazaar
 			m.put("name", l.owner);
 			m.put("bot", l.bot);
 			m.put("unit", l.perUnit);
+			if (l.artisanRecipe)
+			{
+				m.put("artisanRecipe", true);
+			}
 			m.put("created", (double) l.created);
 			m.put("expires", (double) l.expires);
 			m.put("adena", (double) l.adena);

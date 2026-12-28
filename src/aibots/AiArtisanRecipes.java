@@ -1,6 +1,8 @@
 package org.l2jmobius.gameserver.aibots;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +11,7 @@ import org.l2jmobius.gameserver.data.xml.RecipeData;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
 import org.l2jmobius.gameserver.entity.item.recipe.RecipeList;
+import org.l2jmobius.gameserver.entity.zone.ZoneId;
 
 /** The independent workers share physical scrolls with their assigned smith, including before the first profession. */
 final class AiArtisanRecipes
@@ -19,7 +22,7 @@ final class AiArtisanRecipes
 	{
 	}
 
-	/** Interlude's material trade class includes graded ammunition. No equipment, compressed packs or shop-only scrolls. */
+	/** Interlude's material trade class includes graded ammunition. The four NPC-only components use the blacksmith, not a player scroll. */
 	private static Map<Integer, RecipeList> catalog()
 	{
 		final RecipeData data = RecipeData.getInstance();
@@ -73,7 +76,8 @@ final class AiArtisanRecipes
 		}
 		final AiBot smith = smithOf(bot);
 		final Player p = smith == null ? null : smith.getPlayer();
-		return (p != null) && !p.hasRecipeList(recipe.getId());
+		// During a teleport or a solo trial the smith may temporarily be absent.
+		return (p == null) || !p.hasRecipeList(recipe.getId());
 	}
 
 	static Map<Integer, Integer> goals(AiBot smith, List<AiBot> party)
@@ -109,7 +113,115 @@ final class AiArtisanRecipes
 				}
 			}
 		}
+		for (Item item : p.getWarehouse().getItems())
+		{
+			if (goals.containsKey(item.getId()) && (AiShotMarket.unlisted(p, item.getId()) > 0))
+			{
+				goals.remove(item.getId());
+			}
+		}
 		return goals;
+	}
+
+	/** A younger spoiler still has a chance. Future hunting grounds are not missed windows. */
+	private static boolean outgrown(int id, int level, int spoiler)
+	{
+		final var rows = AiData.getFarmMobs(id);
+		if (rows.isEmpty())
+		{
+			return false;
+		}
+		for (var row : rows)
+		{
+			final int hunter = row.spoil() ? spoiler : Math.min(level, spoiler);
+			if ((row.level() >= hunter) || AiFarm.fits(row.level(), hunter))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Only the assigned smith can request one copy, with his own money. Rechecked when filling an order. */
+	static Map<Integer, Integer> orders(AiBot smith, Player p)
+	{
+		if ((p == null) || !AiArtisans.worker(smith) || (smith.getPlayer() != p) || (smithOf(smith) != smith) || !p.hasDwarvenCraft())
+		{
+			return Map.of();
+		}
+		final var owner = AiArtisans.owner(smith);
+		if (owner == null)
+		{
+			return Map.of();
+		}
+		final var workers = AiArtisans.members(owner);
+		final int spoiler = workers.stream().map(AiBot::getPlayer).filter(q -> (q != null) && AiSpoiler.is(q))
+			.mapToInt(Player::getLevel).min().orElse(p.getLevel());
+		final Map<Integer, Integer> orders = new LinkedHashMap<>();
+		goals(smith, workers).entrySet().stream()
+			.filter(e -> (e.getValue() < p.getDwarvenCraft()) && outgrown(e.getKey(), p.getLevel(), spoiler))
+			.sorted(Comparator.<Map.Entry<Integer, Integer>, Boolean>comparing(e -> !AiShotMarket.scroll(e.getKey()))
+				.thenComparingInt(Map.Entry::getValue).thenComparingInt(Map.Entry::getKey))
+			.forEach(e -> orders.put(e.getKey(), 1));
+		return orders;
+	}
+
+	/** Even between group trips, read the smith's own scrolls. At the market try one missing scroll per visit. */
+	static void study(AiBot smith, Player p, boolean shop)
+	{
+		if (!AiArtisans.worker(smith) || (p == null) || (smith.getPlayer() != p) || (smithOf(smith) != smith)
+			|| !p.hasDwarvenCraft() || !AiShotMarket.ready(p))
+		{
+			return;
+		}
+		final var book = catalog();
+		for (Item item : List.copyOf(p.getInventory().getItems()))
+		{
+			final var recipe = book.get(item.getId());
+			if ((recipe != null) && (p.getDwarvenCraft() >= recipe.getLevel()) && !p.hasRecipeList(recipe.getId()))
+			{
+				synchronized (AiBazaar.LOCK)
+				{
+					AiShotMarket.learnFound(smith, p, recipe);
+				}
+			}
+		}
+		if (!shop || !p.isInsideZone(ZoneId.PEACE) || (p.getDwarvenRecipeBook().size() >= p.getDwarfRecipeLimit()))
+		{
+			return;
+		}
+		synchronized (AiBazaar.LOCK)
+		{
+			if ((smithOf(smith) != smith) || !AiShotMarket.ready(p))
+			{
+				return;
+			}
+			for (Item item : List.copyOf(p.getWarehouse().getItems()))
+			{
+				final int id = item.getId();
+				final var r = book.get(id);
+				if ((r != null) && !p.hasRecipeList(r.getId()) && (p.getDwarvenCraft() >= r.getLevel())
+					&& !AiRaid.reservedLoot(smith, item) && !AiClanStock.heldForClan(p).contains(item.getObjectId())
+					&& (p.getInventory().getItemByItemId(id) == null) && (AiShotMarket.unlisted(p, id) > 0)
+					&& !AiBazaar.listedObjects(p.getObjectId()).contains(item.getObjectId())
+					&& (AiSocial.withdraw(p, id, 1, null, true) == 1))
+				{
+					AiShotMarket.learnFound(smith, p, r);
+					return;
+				}
+			}
+			final var bids = AiBazaar.listedBy(p.getObjectId(), AiBazaar.Kind.BUY);
+			for (int id : orders(smith, p).keySet())
+			{
+				final long limit = Math.round(AiBazaarBot.value(id) * AiBazaarBot.MAX_PRICE);
+				if (!bids.containsKey(id) && (limit > 0) && (AiSupplyShare.buyOnMarket(smith, p, id, 1,
+					(int) Math.min(Integer.MAX_VALUE, limit + 1), AiShotMarket.budget(smith, p)) == 1))
+				{
+					AiShotMarket.learnFound(smith, p, book.get(id));
+					return;
+				}
+			}
+		}
 	}
 
 	private static boolean ready(Player p)

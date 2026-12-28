@@ -10,6 +10,7 @@ import java.util.Set;
 import org.l2jmobius.commons.database.DatabaseFactory;
 import org.l2jmobius.gameserver.data.xml.RecipeData;
 import org.l2jmobius.gameserver.data.xml.SkillData;
+import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
 import org.l2jmobius.gameserver.entity.item.instance.Item;
@@ -48,6 +49,7 @@ final class ArtisanRecipeChecks {
         check(AiArtisanRecipes.keep(donor,2143) && AiShotMarket.keepScroll(bard,2143) && !AiArtisanRecipes.keep(donor,1788),"keep early materials, not NG weapons");
         var bag=AiSocial.sortBag(bard,AiSocial.profile(bard),Set.of());
         check(bag.get(AiBrain.Use.KEEP).containsAll(List.of(steel,later)),"early scrolls kept out of the merchant and warehouse");
+        check(AiSocial.sellToNpc(bard,steel,null)==0 && qty(bard,2137)==2,"stale vendor plan must not destroy the unread stack");
         int level=p.getLevel();
         p.getStat().setLevel((byte)5);
         var craft=SkillData.getInstance().getSkill(172,1);
@@ -67,6 +69,102 @@ final class ArtisanRecipeChecks {
             p.getStat().setLevel((byte)level);
         }
         pass("40 farmable recipes. Early steel learned once at level five, next-rank scroll protected even in the bard's bag");
+    }
+
+    // Isolated fixture with scrolls, money, ingredients and a trained smith. This tests the transactions, not drop rates.
+    static void collection(Map<Integer,AiBot> workers) throws Exception {
+        var smith=workers.get(57);
+        var p=smith.getPlayer();
+        var finder=workers.get(55).getPlayer();
+        var data=RecipeData.getInstance();
+        var previous=Set.copyOf(p.getDwarvenRecipeBook());
+        var oldSkill=p.getKnownSkill(172);
+        var master=SkillData.getInstance().getSkill(172,8);
+        int level=p.getLevel(),cash=p.getAdena();
+        boolean town=p.isInsideZone(ZoneId.PEACE);
+        var targets=Set.of(1814,1817,1825,2135,2136,2137,2138,2139,2140,2141,2142,2143,2144,2145,2146,2147,
+            2148,2149,4122,4123,4124,4125,5231,5472,5473,1804,1805,1806,1807,1808,3032,3033,3034,3035,3036,
+            3953,3954,3955,3956,3957);
+        try {
+            var metal=give(finder,5231,2);
+            check(AiSocial.sellToNpc(finder,metal,null)==0 && qty(finder,5231)==2,"Harorin's two Metal Hardener scrolls survive sale");
+            if(!town)p.setInsideZone(ZoneId.PEACE,true);
+            int missed=AiArtisanRecipes.orders(smith,p).keySet().iterator().next();
+            int balance=outsider.getAdena();
+            give(p,57,AiBuffs.walletFor(level)+300000);
+            give(outsider,missed,2);
+            var line=new AiBazaar.Line(missed,2,0,0,0);
+            line.unitAdena=100;
+            var offer=AiBazaar.post(outsider,AiBazaar.Kind.SELL,true,List.of(line),0,List.of(),null);
+            check(offer.ok(),"recipe offer "+offer.text());
+            int before=p.getAdena();
+            check(AiShotMarket.scroll(missed),"prioritize missing ammunition");
+            var spare=give(finder,missed,1);
+            check(!AiShotMarket.learn(smith,p,data.getRecipeByItemId(missed)),"shot market sees a teammate's scroll");
+            AiArtisanRecipes.study(smith,p,true);
+            check(!learned(p,missed) && p.getAdena()==before,"no duplicate before reunion");
+            finder.destroyItem(ItemProcessType.DESTROY,spare,null,false);
+            AiArtisanRecipes.study(smith,p,true);
+            AiArtisanRecipes.study(smith,p,true);
+            check(learned(p,missed) && p.getAdena()==before-100 && outsider.getAdena()==balance+100,"one directly purchased and studied scroll");
+            check(AiBazaar.remove(outsider,offer.lotId()).ok(),"release spare scroll");
+            outsider.reduceAdena(ItemProcessType.FEE,100,null,false);
+            outsider.destroyItemByItemId(ItemProcessType.DESTROY,missed,1,null,false);
+            p.getStat().setLevel((byte)78);
+            p.addSkill(master,false);
+            check(p.getDwarvenCraft()>=8,"test smith trained for S");
+            AiArtisanRecipes.collect(smith,List.copyOf(workers.values()));
+            check(learned(p,5231) && qty(finder,5231)==1,"one protected copy handed over, one spare");
+            finder.destroyItemByItemId(ItemProcessType.DESTROY,5231,1,null,false);
+            var goals=AiArtisanRecipes.goals(smith,List.copyOf(workers.values()));
+            check(!AiArtisanRecipes.orders(smith,p).containsKey(1808),"S hunting window still open");
+            for(int id:targets)if(!learned(p,id)){
+                check(goals.containsKey(id),"missing recipe not targeted #"+id);
+                give(p,id,1);
+            }
+            int paid=p.getAdena();
+            AiArtisanRecipes.study(smith,p,false);
+            AiArtisanRecipes.study(smith,p,true);
+            for(int id:targets)check(learned(p,id) && qty(p,id)==0,"single persistent recipe #"+id);
+            check(AiArtisanRecipes.goals(smith,List.copyOf(workers.values())).isEmpty()
+                && AiArtisanRecipes.orders(smith,p).isEmpty() && p.getAdena()==paid,"no phantom targets or purchases after completion");
+            pass("all 40 real scrolls consumed once and persisted (25 materials, 15 shots). Protected Metal Hardener and paid for one missing copy");
+
+            // Interlude: deliver ingredients to a real town blacksmith. No custom crafter and no learned scroll.
+            var pushkin=World.getNpc(30300);
+            check(pushkin!=null,"Giran blacksmith present");
+            int x=p.getX(),y=p.getY(),z=p.getZ();
+            give(p,57,3000000);
+            try {
+                p.setXYZ(pushkin.getX()+30,pushkin.getY(),pushkin.getZ());
+                var fees=Map.of(5551,242760,5552,392700,5553,541824,5554,901680);
+                for(var row:fees.entrySet()){
+                    int product=row.getKey(),scroll=product-77;
+                    check(!learned(p,scroll) && AiData.getFarmMobs(scroll).isEmpty(),"town blacksmith material #"+product);
+                    var entry=AiMultisell.open(p,pushkin,1004,false).stream().filter(e->AiMultisell.product(e)==product).findFirst().orElseThrow();
+                    int cost=AiMultisell.needs(entry,57),start=p.getAdena(),old=qty(p,product);
+                    check(cost>=row.getValue() && AiMultisell.choose(p,pushkin,entry)==null && start==p.getAdena(),"no free exchange #"+product);
+                    var spent=new HashMap<Integer,Integer>();
+                    for(var part:entry.getIngredients())if(part.getItemId()!=57){
+                        spent.put(part.getItemId(),qty(p,part.getItemId()));
+                        give(p,part.getItemId(),part.getItemCount());
+                    }
+                    check(spent.size()==3 && AiMultisell.choose(p,pushkin,entry)!=null && start-p.getAdena()==cost && qty(p,product)==old+1
+                        && spent.entrySet().stream().allMatch(e->qty(p,e.getKey())==e.getValue()) && !learned(p,scroll),"paid NPC exchange #"+product);
+                    System.out.println("PROBE Pushkin 1004 product #"+product+" actual fee "+cost+" adena");
+                    p.destroyItemByItemId(ItemProcessType.DESTROY,product,1,null,false);
+                }
+            } finally {p.setMultiSell(null);p.setXYZ(x,y,z);}
+            pass("Pushkin supplied all four NPC materials for ingredients and adena, no scrolls or Mr. Cat");
+        } finally {
+            for(var recipe:List.copyOf(p.getDwarvenRecipeBook()))if(!previous.contains(recipe))p.unregisterRecipeList(recipe.getId());
+            p.removeSkill(master,false);
+            p.getStat().setLevel((byte)level);
+            if(oldSkill!=null)p.addSkill(oldSkill,false);
+            if(!town)p.setInsideZone(ZoneId.PEACE,false);
+            if(p.getAdena()>cash)p.reduceAdena(ItemProcessType.FEE,p.getAdena()-cash,null,false);
+            if(p.getAdena()<cash)give(p,57,cash-p.getAdena());
+        }
     }
 
     private static void golemBudget(AiBot smith) {

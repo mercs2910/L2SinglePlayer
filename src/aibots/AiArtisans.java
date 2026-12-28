@@ -300,7 +300,13 @@ final class AiArtisans
 		}
 		if (!AiSpoilTrip.maintain(captain))
 		{
-			hunt(summon(captain, wanted(captain)), captain);
+			final var workers = summon(captain, wanted(captain));
+			final var crafter = smith(captain);
+			if (crafter != null)
+			{
+				AiArtisanRecipes.study(crafter, crafter.getPlayer(), false);
+			}
+			hunt(workers, captain);
 		}
 	}
 

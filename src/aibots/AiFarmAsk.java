@@ -394,12 +394,15 @@ final class AiFarmAsk
 		final long now = System.currentTimeMillis();
 		sweep(now);
 		final String name = bot.getName();
-		if ((p == null) || (wish == null) || AiCraftLab.isLab(name) || AiQuestLab.is(name) || AiCompanion.serving(bot))
+		if ((p == null) || (bot.getPlayer() != p) || AiCraftLab.isLab(name) || AiQuestLab.is(name) || AiCompanion.serving(bot))
 		{
 			return;
 		}
 		customer(bot, p, wish, budget, orderUnit, now);
-		executor(bot, p, wish, now);
+		if (wish != null)
+		{
+			executor(bot, p, wish, now);
+		}
 	}
 
 	// ---------------------------------------------------------------- the check of the requests
@@ -468,11 +471,109 @@ final class AiFarmAsk
 
 	private static void customer(AiBot bot, Player p, AiBrain.Wish wish, long budget, IntToLongFunction orderUnit, long now)
 	{
+		if (wish != null)
+		{
+			craftOrders(bot, p, wish, budget, orderUnit, now);
+		}
+		if (AiArtisans.worker(bot))
+		{
+			synchronized (AiBazaar.LOCK)
+			{
+				recipeOrders(bot, p, budget, orderUnit, now);
+			}
+		}
+	}
+
+	/** The market keeps the provenance of these lots across restarts. Never split, reprice or remove a regular WTB for the same scroll. */
+	private static void recipeOrders(AiBot bot, Player p, long budget, IntToLongFunction orderUnit, long now)
+	{
+		final Map<Integer, Integer> needed = AiArtisanRecipes.orders(bot, p);
+		final List<AiBazaar.Lot> mine = AiBazaar.lotsOf(p.getObjectId());
+		final Set<Integer> covered = new HashSet<>();
+		for (var lot : mine)
+		{
+			if ((lot.kind == AiBazaar.Kind.BUY) && !lot.artisanRecipe)
+			{
+				lot.lines.forEach(line -> covered.add(line.itemId));
+			}
+		}
+		final String name = bot.getName();
+		long left = Math.min(budget, AiShotMarket.budget(bot, p));
+		for (var lot : mine)
+		{
+			if (!lot.artisanRecipe)
+			{
+				continue;
+			}
+			final var line = lot.lines.get(0);
+			if (!needed.containsKey(line.itemId) || (line.unitAdena > left) || !covered.add(line.itemId))
+			{
+				final Ask old = BOOK.byLot(lot.id);
+				if (AiBazaar.remove(p, lot.id).ok() && (old != null))
+				{
+					BOOK.remove(old);
+				}
+				continue;
+			}
+			left -= line.unitAdena;
+			BOOK.mark(name, line.itemId, lot.id, line.unitAdena, now); // Idempotent, including after a relog or restart.
+		}
+		for (int scroll : needed.keySet())
+		{
+			if ((left <= 0) || (BOOK.asksOf(name).size() >= ASKS_PER_BOT))
+			{
+				break;
+			}
+			if (covered.contains(scroll) || (BOOK.of(name, scroll) != null))
+			{
+				continue;
+			}
+			final long price = orderUnit.applyAsLong(scroll);
+			if ((price > 0) && (price <= left))
+			{
+				final var result = AiBazaar.orderRecipe(p, scroll, price);
+				if (result.ok())
+				{
+					left -= price;
+					BOOK.mark(name, scroll, result.lotId(), price, now);
+					log("FARM ASK recipe " + name + ": #" + scroll + " at " + price + " a, lot #" + result.lotId(), name, null);
+				}
+			}
+		}
+	}
+
+	/** Under the market lock, immediately before a price change or payment. A party pickup or a direct purchase can precede the next tick. */
+	static boolean recipePayable(Player p, AiBazaar.Lot lot, long price)
+	{
+		final AiBot bot = AiBotManager.getInstance().getBot(lot.owner);
+		if ((p == null) || (bot == null) || (bot.getPlayer() != p) || (price <= 0)
+			|| !AiArtisanRecipes.orders(bot, p).containsKey(lot.lines.get(0).itemId))
+		{
+			return false;
+		}
+		long left = AiShotMarket.budget(bot, p);
+		for (var other : AiBazaar.lotsOf(p.getObjectId()))
+		{
+			if (other.artisanRecipe && (other.id != lot.id))
+			{
+				left -= other.lines.get(0).unitAdena;
+			}
+		}
+		return price <= left;
+	}
+
+	private static void craftOrders(AiBot bot, Player p, AiBrain.Wish wish, long budget, IntToLongFunction orderUnit, long now)
+	{
 		final String name = bot.getName();
 		final Map<Integer, AiFarm.Verdict> verdicts = AiFarm.verdicts(name);
 		final Map<Integer, Integer> wanted = AiMarket.wanted(wish);
 		for (Ask a : BOOK.asksOf(name))
 		{
+			final var lot = AiBazaar.get(a.lotId);
+			if ((lot != null) && lot.artisanRecipe)
+			{
+				continue;
+			}
 			// A taken request lives while the item is needed (the executor's own surplus may turn the verdict into MARKET meanwhile).
 			if (!wanted.containsKey(a.item) || ((a.executor == null) && (verdicts.get(a.item) != AiFarm.Verdict.ASK)))
 			{
@@ -516,7 +617,7 @@ final class AiFarmAsk
 			{
 				continue;
 			}
-			if (!askable(lot, item))
+			if (lot.artisanRecipe || !askable(lot, item))
 			{
 				return 0; // A barter or whole-lot order of the item: it keeps its price, no request on it.
 			}
