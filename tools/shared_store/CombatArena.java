@@ -43,6 +43,7 @@ public final class CombatArena extends GameClient {
             if(raw[5]==ChatType.WHISPER.getClientId())whispers.add(wire);
             if(!wire.startsWith("LVCrew\0"))return;
             check(wire.endsWith("\0"),"unterminated LVCrew");
+            check(raw.length+2<=65535,"oversized LVCrew packet "+raw.length);
             maxPacket=Math.max(maxPacket,raw.length);
             response=wire.substring(7,wire.length()-1);
         } finally {wr.releaseResources();}

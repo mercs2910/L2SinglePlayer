@@ -2,11 +2,13 @@ package org.l2jmobius.gameserver.aibots;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntConsumer;
 import java.util.function.IntPredicate;
 
 import org.l2jmobius.gameserver.data.xml.ItemData;
@@ -24,9 +26,11 @@ final class AiStoreGoals
 	{
 	}
 
+	private record Member(Player player, Plan plan, boolean support, int attack, int chest, Map<String, List<Integer>> jewels) {}
+
 	static List<Goal> goals(List<Player> pack, Set<Integer> products, Map<Integer, Integer> stock, Set<Integer> ready, Set<Integer> skilled)
 	{
-		final List<Goal> out = new ArrayList<>();
+		final List<Member> members = new ArrayList<>();
 		for (Player p : pack)
 		{
 			if (!p.isOnline())
@@ -37,7 +41,7 @@ final class AiStoreGoals
 			final int profession = AiOutfit.classKey(AiSocial.gearChain(p));
 			final int grade = AiBrain.gradeForLevel(p.getLevel());
 			final boolean support = support(profile.role(), profession) || AiBuffs.isDancer(p);
-			final boolean archer = profile.weapons().contains("BOW");
+			final Map<String, List<Integer>> jewels = new HashMap<>();
 			final Set<Integer> have = new HashSet<>();
 			int attack = 0;
 			int chest = -1;
@@ -49,6 +53,12 @@ final class AiStoreGoals
 					continue;
 				}
 				have.add(g.id());
+				if (AiBrain.isJewel(g.slot()))
+				{
+					final int defence = (int) new FuncEnchant(Stat.MAGIC_DEFENCE, 0, item, 0, null).calc(p, p, null, jewelDefence(g));
+					jewels.computeIfAbsent(g.slot(), k -> new ArrayList<>()).add(defence);
+					continue;
+				}
 				if (g.sealed())
 				{
 					continue; // Don't order another copy while the first awaits unsealing.
@@ -57,7 +67,7 @@ final class AiStoreGoals
 				{
 					chest = Math.max(chest, g.grade());
 				}
-				if (g.slot().equals("weapon") && (archer ? g.kind().equals("BOW") : AiBrain.score(g, profile, p.getLevel()) > 0))
+				if (g.slot().equals("weapon") && suitable(profile, profession, grade, g.kind()))
 				{
 					final Stat stat = profile.mage() ? Stat.MAGIC_ATTACK : Stat.POWER_ATTACK;
 					final int base = AiData.gearStats(g.id())[profile.mage() ? 1 : 0];
@@ -69,24 +79,85 @@ final class AiStoreGoals
 				final var template = ItemData.getInstance().getTemplate(id);
 				return (template != null) && !template.isForNpc() && !template.isPetItem() && template.checkCondition(p, p, false);
 			});
-			if (archer || support)
+			members.add(new Member(p, plan, support, attack, chest, jewels));
+		}
+
+		// Choose actual copies in the same order as ingredients. A support's staff
+		// cannot take the only one on the shelf ahead of a caster DD.
+		final List<Goal> out = new ArrayList<>();
+		for (Member m : members)
+		{
+			if (!m.support)
 			{
-				final int weapon = plan.weapon(attack, archer);
-				if (weapon != 0)
-				{
-					out.add(new Goal(archer ? 1 : 4, p, weapon));
-					stock.computeIfPresent(weapon, (k, n) -> n > 1 ? n - 1 : null);
-				}
-			}
-			for (int id : plan.armor(chest))
-			{
-				out.add(new Goal(support ? 3 : 2, p, id));
-				stock.computeIfPresent(id, (k, n) -> n > 1 ? n - 1 : null);
+				add(out, stock, 1, m.player, m.plan.weapon(m.attack));
 			}
 		}
-		// Stable within a tier: preserve party order and keep each set together.
-		out.sort(Comparator.comparingInt(Goal::tier));
+		for (boolean support : List.of(false, true))
+		{
+			for (Member m : members)
+			{
+				if (m.support == support)
+				{
+					for (int id : m.plan.armor(m.chest))
+					{
+						add(out, stock, support ? 3 : 2, m.player, id);
+					}
+				}
+			}
+		}
+		for (Member m : members)
+		{
+			if (m.support)
+			{
+				add(out, stock, 4, m.player, m.plan.weapon(m.attack));
+			}
+		}
+		for (Member m : members)
+		{
+			m.plan.jewels(m.jewels, id -> add(out, stock, 5, m.player, id));
+		}
 		return out;
+	}
+
+	private static void add(List<Goal> out, Map<Integer, Integer> stock, int tier, Player who, int id)
+	{
+		if (id != 0)
+		{
+			out.add(new Goal(tier, who, id));
+			stock.computeIfPresent(id, (k, n) -> n > 1 ? n - 1 : null);
+		}
+	}
+
+	/** Some class tables also list a levelling weapon. Keep the specialist's
+	 * weapon skills usable even when a different weapon has higher raw attack. */
+	private static boolean suitable(AiBrain.Profile profile, int profession, int grade, String kind)
+	{
+		if ((grade >= 2) && ((profession == 2) || (profession == 34)))
+		{
+			return kind.equals("DUAL");
+		}
+		if ((grade >= 2) && profile.role().equals("POLEARM"))
+		{
+			return kind.equals("POLE");
+		}
+		return profile.weapons().contains(kind);
+	}
+
+	static int jewelDefence(AiData.Gear g)
+	{
+		if (AiGearGift.EPIC.contains(g.id()))
+		{
+			return Integer.MAX_VALUE; // A normal jewel must never replace an epic.
+		}
+		if (g.sealed())
+		{
+			final List<Integer> opened = AiSignsTrade.unsealedFrom(g.id());
+			if (!opened.isEmpty())
+			{
+				return AiData.gearStats(opened.getFirst())[3];
+			}
+		}
+		return AiData.gearStats(g.id())[3];
 	}
 
 	/** The class table calls a Bladedancer a duelist. A Warlock supplies the archer party's cat buffs. */
@@ -117,7 +188,7 @@ final class AiStoreGoals
 			return stock.contains(id) ? 0 : ready.contains(id) ? 1 : skilled.contains(id) ? 2 : 3;
 		}
 
-		int weapon(int attack, boolean archer)
+		int weapon(int attack)
 		{
 			for (int row = grade; row >= 0; row--)
 			{
@@ -135,13 +206,18 @@ final class AiStoreGoals
 				int craft = 0;
 				for (int id : choices)
 				{
-					if (have.contains(id) || (AiData.gearStats(id)[profile.mage() ? 1 : 0] <= attack))
+					final AiData.Gear g = AiData.getGear(id);
+					if ((g == null) || (g.grade() != row) || !g.slot().equals("weapon") || !suitable(profile, profession, grade, g.kind()))
 					{
 						continue;
 					}
-					final AiData.Gear g = AiData.getGear(id);
-					if ((g == null) || !g.slot().equals("weapon") || (archer && !g.kind().equals("BOW"))
-						|| ((profession == 34) && (grade >= 2) && !g.kind().equals("DUAL")))
+					// The class table ranks a preferred weapon ahead of alternatives.
+					// Do not replace a mage's Homunkulus + Acumen with a lower-ranked staff.
+					if (have.contains(id) || AiData.bestowFor(id).stream().anyMatch(sa -> have.contains(sa.product())))
+					{
+						return craft;
+					}
+					if (AiData.gearStats(id)[profile.mage() ? 1 : 0] <= attack)
 					{
 						continue;
 					}
@@ -169,6 +245,69 @@ final class AiStoreGoals
 				if (craft != 0)
 				{
 					return craft;
+				}
+			}
+			return 0;
+		}
+
+		/** Count physical copies rather than distinct item IDs. Allocate one place
+		 * at a time so a single stored ring never fills both hands. */
+		void jewels(Map<String, List<Integer>> held, IntConsumer add)
+		{
+			for (String slot : List.of("neck", "ear", "finger"))
+			{
+				final List<Integer> best = held.getOrDefault(slot, List.of()).stream().sorted(Comparator.reverseOrder()).toList();
+				final int places = slot.equals("neck") ? 1 : 2;
+				for (int i = places - 1; i >= 0; i--)
+				{
+					final int id = jewel(slot, i < best.size() ? best.get(i) : 0);
+					if (id == 0)
+					{
+						break; // No upgrade for the weaker place, nor for the stronger one.
+					}
+					add.accept(id);
+				}
+			}
+		}
+
+		private int jewel(String slot, int defence)
+		{
+			for (int row = grade; row >= 0; row--)
+			{
+				final Set<Integer> choices = new LinkedHashSet<>();
+				AiOutfit.kb().jewels().getOrDefault(row, List.of()).forEach(choices::addAll);
+				final var fallback = profile.plan(row);
+				if (fallback != null)
+				{
+					choices.addAll(fallback.jewels());
+				}
+				int best = 0;
+				for (int id : choices)
+				{
+					final AiData.Gear g = AiData.getGear(id);
+					if ((g == null) || (g.grade() != row) || !g.slot().equals(slot) || AiGearGift.EPIC.contains(id)
+						|| (AiData.gearStats(id)[3] <= defence))
+					{
+						continue;
+					}
+					int source = id;
+					if (!available(id))
+					{
+						final AiData.Gear sealed = row >= 4 ? AiCraftGrade.sealedOf(id) : null;
+						if ((sealed == null) || !wearable.test(id) || !(stock.contains(sealed.id()) || products.contains(sealed.id())))
+						{
+							continue;
+						}
+						source = sealed.id();
+					}
+					if ((best == 0) || (effort(source) < effort(best)))
+					{
+						best = source;
+					}
+				}
+				if (best != 0)
+				{
+					return best;
 				}
 			}
 			return 0;

@@ -521,7 +521,7 @@ final class StoreChecks {
         check(smith.getName().equals(plan.get("by")) && !view(member).containsKey("plan"),"captain-only smith proposals");
         var goals=rows(plan,"rows");
         var tiers=goals.stream().map(g->field(g,"tier")).toList();
-        check(tiers.equals(tiers.stream().sorted().toList()) && tiers.stream().distinct().toList().equals(List.of(1,2,3,4)),"bow, DD set, support set, support weapon "+tiers);
+        check(tiers.equals(tiers.stream().sorted().toList()) && tiers.stream().distinct().filter(t->t<=5).toList().equals(List.of(1,2,3,4,5)),"weapon, DD set, support set, support weapon and jewelry "+tiers);
         check(goals.stream().anyMatch(g->field(g,"tier")==2 && archer.getName().equals(g.get("who")))
             && goals.stream().anyMatch(g->field(g,"tier")==3 && captain.getName().equals(g.get("who")))
             && goals.stream().anyMatch(g->field(g,"tier")==4 && captain.getName().equals(g.get("who"))),"Hawkeye and Paladin "+goals);
@@ -533,7 +533,7 @@ final class StoreChecks {
             var line=row(target,"cost",0,e.getKey());
             check(line!=null && num(line.get(1))==e.getValue(),"exact recipe amounts "+e+" "+target);
         }
-        pass("captain sees the smith's four equipment priorities and exact bill for "+AiData.getGear(product).name());
+        pass("captain sees the smith's equipment priorities and exact bill for "+AiData.getGear(product).name());
 
         int chest=goals.stream().filter(g->field(g,"tier")==2 && archer.getName().equals(g.get("who")))
             .mapToInt(g->field(g,"item")).filter(i->"chest".equals(AiData.getGear(i).slot())).findFirst().orElseThrow();
@@ -688,6 +688,277 @@ final class StoreChecks {
         pass("smith selected the feasible Akat Long Bow instead of waiting for an unavailable Eminence Bow");
     }
 
+    private static Player recruit(String name,int job) throws Exception {
+        var p=player(name,job,false);
+        p.getStat().setLevel((byte)46);
+        companion(p);
+        return p;
+    }
+    private static List<Map<String,Object>> targets(Map<String,Object> desk,Player who,int tier){
+        return rows(smithPlan(desk),"rows").stream().filter(r->field(r,"tier")==tier && who.getName().equals(r.get("who"))).toList();
+    }
+    private static int weaponFor(Map<String,Object> desk,Player who,String... kinds){
+        var goals=targets(desk,who,1);
+        check(goals.size()==1,"one weapon for "+who.getName()+" "+goals);
+        int item=field(goals.getFirst(),"item");
+        var gear=AiData.getGear(item);
+        check(gear.grade()==2 && List.of(kinds).contains(gear.kind()),"class weapon for "+who.getName()+" "+gear);
+        return item;
+    }
+    private static void mixedParty() throws Exception {
+        var desk=view(captain);
+        int order=proposal(desk,BOW);
+        String approval=command(desk,"yes "+order+" 1");
+        var before=smith.getCurrentMp();
+        var box=AiStoreBox.of(id(captain));
+        var bowCost=new HashMap<Integer,Integer>();
+        for(int id:billFor(BOW).cost().keySet())bowCost.put(id,box.getInventoryItemCount(id,-1));
+        AiCompanionState.release(archer.getName());
+        var mage=recruit("VaultMage",12);
+        give(mage,886,1); // One Ring of Seal. The second finger is still empty for C-grade purposes.
+        desk=call(captain,approval);
+        sample(captain,"plan-mage");
+        check(!pending(desk,order) && box.getInventoryItemCount(BOW,-1)==0 && smith.getCurrentMp()==before,"stale bow after a party change");
+        bowCost.forEach((id,n)->check(box.getInventoryItemCount(id,-1)==n,"no spend on a former member "+id));
+        check(rows(smithPlan(desk),"rows").stream().noneMatch(g->archer.getName().equals(g.get("who"))),"former archer still in plan");
+        int staff=weaponFor(desk,mage,"MAGIC");
+        var jewels=targets(desk,mage,5).stream().map(g->AiData.getGear(field(g,"item")).slot()).sorted().toList();
+        check(jewels.equals(List.of("ear","ear","finger","neck")),"one ring in the bag leaves four jewelry slots "+jewels);
+        check(!targets(desk,smith,5).isEmpty() && !targets(desk,captain,5).isEmpty(),"jewelry covers support classes and the captain");
+        give(mage,855,1);give(mage,855,1);give(mage,886,1);give(mage,119,1);
+        check(targets(view(captain),mage,5).isEmpty(),"two earrings and two rings count as four physical pieces");
+        pass("changing from Hawkeye to Sorcerer retired the bow offer without spending, jewelry tracks both paired slots");
+
+        billFor(staff).cost().forEach(StoreChecks::supply);
+        smith.fullRestore();
+        desk=view(captain);
+        int mageOrder=field(targets(desk,mage,1).getFirst(),"job");
+        check(mageOrder>0 && pending(desk,mageOrder),"mage can request her own weapon "+targets(desk,mage,1));
+        AiCompanionState.release(mage.getName());
+        var dagger=recruit("VaultRogue",8);
+        var destroyer=recruit("VaultOrc",46);
+        var gladiator=recruit("VaultDual",2);
+        supply(2582,1); // Katana*Katana is exchanged at a blacksmith, not a normal crafting recipe.
+        desk=view(captain);sample(captain,"plan-melee");
+        check(!pending(desk,mageOrder) && targets(desk,mage,1).isEmpty(),"no mage order after replacing the caster");
+        weaponFor(desk,dagger,"DAGGER");
+        weaponFor(desk,destroyer,"SWORD2H","BLUNT2H");
+        check(weaponFor(desk,gladiator,"DUAL")==2582 && Boolean.TRUE.equals(targets(desk,gladiator,1).getFirst().get("owned")),"issue the existing pair of duals");
+        pass("melee party planned a dagger, a two-handed weapon and a real pair of duals");
+
+        AiCompanionState.take(archer.getName(),captain.getName(),any->true);
+        AiCompanionState.take(mage.getName(),captain.getName(),any->true);
+        var bishop=recruit("VaultBishop",16);
+        var tyrant=recruit("VaultFist",48);
+        check(AiCrew.crew(captain).size()==8,"full mixed party");
+        desk=view(captain);sample(captain,"plan-mixed");
+        var goals=rows(smithPlan(desk),"rows");
+        check(!goals.isEmpty() && !targets(desk,bishop,3).isEmpty() && !targets(desk,bishop,4).isEmpty(),"full-party support rows");
+        weaponFor(desk,archer,"BOW");weaponFor(desk,mage,"MAGIC");weaponFor(desk,tyrant,"FIST");
+        weaponFor(desk,dagger,"DAGGER");weaponFor(desk,destroyer,"SWORD2H","BLUNT2H");weaponFor(desk,gladiator,"DUAL");
+        check(goals.stream().filter(g->field(g,"tier")==1).count()==6,"six individual DD targets");
+        check(goals.stream().map(g->g.get("key")).distinct().count()==goals.size(),"independent keys for paired and repeated items");
+        int index=goals.size()-1;
+        var last=goals.get(index);
+        if(Boolean.TRUE.equals(last.get("deferred"))){
+            var detail=call(captain,id(captain)+" 0 0 0 0 0 view "+index);
+            sample(captain,"plan-detail");
+            var target=rows(smithPlan(detail),"rows").get(index);
+            check(last.get("key").equals(target.get("key")) && !Boolean.TRUE.equals(target.get("deferred"))
+                && target.containsKey("cost") && target.containsKey("state"),"request exact final target "+target);
+        }
+        pass("full party kept "+goals.size()+" goals with six different DD weapons in bounded LVCrew packets");
+    }
+
+    private static Map<String,Object> focus(Player who,String action,String name){
+        var goals=rows(smithPlan(view(captain)),"rows");
+        for(int i=0;i<goals.size();i++){
+            var g=goals.get(i);
+            if(field(g,"tier")!=6 || !who.getName().equals(g.get("who")))continue;
+            var detail=call(captain,id(captain)+" 0 0 0 0 0 view "+i);
+            var target=rows(smithPlan(detail),"rows").get(i);
+            if(target.get("state").toString().startsWith(action) && field(target,"job")>0){
+                sample(captain,name);
+                return detail;
+            }
+        }
+        throw new AssertionError("missing "+action+" for "+who.getName()+" "+targets(view(captain),who,6));
+    }
+    private static int improvement(Map<String,Object> desk,Player who,String action,Map<Integer,Integer> expected){
+        var jobs=rows(desk,"jobs").stream().filter(j->recipe(j).getOrDefault("action","").toString().startsWith(action)).toList();
+        check(jobs.size()==1,"one ready "+action+" offer for "+who.getName()+": "+desk.get("jobs")+" "+targets(desk,who,6));
+        var job=jobs.getFirst();
+        int key=field(job,"id");
+        check(job.get("reason").toString().contains(who.getName()) && "".equals(job.getOrDefault("issue","")) && "".equals(recipe(job).get("issue"))
+            && targets(desk,who,action.startsWith("Обмін")?1:6).stream().anyMatch(r->r.containsKey("job") && field(r,"job")==key),"recipient and linked improvement "+job);
+        var price=new HashMap<Integer,Integer>();
+        for(var c:list(recipe(job),"cost")){
+            var line=(List<?>)c;
+            price.put(num(line.get(0)),num(line.get(1)));
+        }
+        check(price.equals(expected),"upgrade quote for "+action+" "+price+" expected "+expected);
+        return key;
+    }
+    private static void upgrades() throws Exception {
+        // A different captain with a fresh ledger to isolate materials from the full-party recipe test.
+        captain=player("VaultForge",5,false);
+        captain.getStat().setLevel((byte)46);
+        for(var p:List.of(smith,archer)){
+            AiCompanionState.release(p.getName());
+            AiCompanionState.take(p.getName(),captain.getName(),any->true);
+        }
+        for(var p:List.of(captain,archer,smith))p.setInsideZone(ZoneId.PEACE,true);
+        var bag=archer.getInventory();
+        var bow=give(archer,286,1);
+        bow.setEnchantLevel(1);bag.equipItem(bow);bow.updateDatabase(true);
+        var sa=AiCraft.chooseSa(AiSocial.profile(archer),286);
+        check(sa!=null && bow.isEquipped(),"Eminence Bow with an eligible SA");
+        var price=Map.of(57,sa.adena(),sa.gem(),sa.gems(),sa.crystal(),1);
+        // The earlier equipment tiers can reserve some gems. No other full recipe is available.
+        int gems=20_000;
+        supply(sa.gem(),gems);supply(57,sa.adena());supply(sa.crystal(),1);
+        var desk=focus(archer,"SA","plan-sa");
+        int first=improvement(desk,archer,"SA",price);
+        act(captain,"yes "+first+" 1");
+        check(pending(first) && bow.isEquipped(),"ordinary approval cannot modify gear");
+        var click=command(view(captain),"improve "+first+" 1");
+        bag.unEquipItemInSlot(Inventory.PAPERDOLL_RHAND);
+        desk=call(captain,click);
+        check(!pending(desk,first) && qty(archer,sa.product())==0 && !bow.isEquipped(),"stale offer cannot change an unequipped weapon");
+        stored(sa.crystal(),1);stored(sa.gem(),gems);stored(57,sa.adena());
+        bag.equipItem(bow);bow.updateDatabase(true);
+        int retry=improvement(focus(archer,"SA","plan-sa"),archer,"SA",price);
+        ddl("CREATE TRIGGER probe_upgrade BEFORE INSERT ON items FOR EACH ROW IF NEW.owner_id="+id(archer)+" AND NEW.item_id="+sa.product()+" THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='PROBE EXPECTED TEST FAILURE: upgrade'; END IF");
+        try{
+            System.out.println("PROBE begin intentional SA insert failure, expect one SQL exception");
+            act(captain,"improve "+retry+" 1");
+        }finally{ddl("DROP TRIGGER probe_upgrade");}
+        check(pending(retry) && bow.isEquipped() && qty(archer,sa.product())==0 && bow.getEnchantLevel()==1,"failed SA preserves approval and weapon");
+        check(sql("SELECT COUNT(*) FROM items WHERE object_id="+bow.getObjectId()+" AND item_id=286 AND enchant_level=1 AND loc='PAPERDOLL'")==1,"old equipped item persisted");
+        stored(sa.crystal(),1);stored(sa.gem(),gems);stored(57,sa.adena());
+        pass("unequipping invalidated a stale SA, failed SA exchange rolled back the weapon, crystal, gemstones and adena");
+
+        click=command(view(captain),"improve "+retry+" 1");
+        call(captain,click);call(captain,click);
+        var improved=bag.getPaperdollItem(Inventory.PAPERDOLL_RHAND);
+        check(!pending(retry) && improved!=null && improved.getId()==sa.product() && improved.getEnchantLevel()==1
+            && qty(archer,286)==0 && qty(archer,sa.product())==1 && !improved.isAugmented(),"one equipped +1 SA bow");
+        stored(sa.crystal(),0);stored(sa.gem(),gems-sa.gems());stored(57,0);
+        pass("one separate SA confirmation preserved +1, replaced the equipped bow and paid the exact fee once");
+
+        supply(951,3);
+        for(int target=2;target<=3;target++){
+            desk=focus(archer,"Заточка","plan-enchant-"+target);
+            int order=improvement(desk,archer,"Заточка",Map.of(951,1));
+            click=command(desk,"improve "+order+" 1");
+            call(captain,click);call(captain,click);
+            check(!pending(order) && improved.isEquipped() && improved.getEnchantLevel()==target,"exactly one enchantment per approval");
+            stored(951,4-target);
+        }
+        check(rows(view(captain),"jobs").stream().noneMatch(j->row(recipe(j),"cost",0,951)!=null),"no risky +4");
+        pass("two safe enchantments took the same SA bow from +1 to +3 and left the extra scroll untouched");
+
+        supply(2130,20);supply(8723,1);supply(8753,1);supply(8762,1);
+        desk=focus(archer,"Аугментація","plan-augment");
+        int order=improvement(desk,archer,"Аугментація",Map.of(2130,20,8753,1));
+        click=command(desk,"improve "+order+" 1");
+        call(captain,click);call(captain,click);
+        check(!pending(order) && improved.isEquipped() && improved.isAugmented() && improved.getEnchantLevel()==3 && improved.getId()==sa.product(),"augment kept the equipped +3 SA weapon");
+        check(sql("SELECT COUNT(*) FROM items i JOIN item_attributes a ON a.itemId=i.object_id WHERE i.object_id="+improved.getObjectId()
+            +" AND i.owner_id="+id(archer)+" AND i.item_id="+sa.product()+" AND i.enchant_level=3 AND i.loc='PAPERDOLL' AND a.augAttributes="+improved.getAugmentation().getAugmentationId())==1,"equipped +3 SA and LS persisted together");
+        stored(951,1);stored(2130,0);stored(8753,0);stored(8723,1);stored(8762,1);
+        supply(2130,20);
+        desk=view(captain);sample(captain,"plan-finished");
+        check(rows(desk,"jobs").stream().noneMatch(j->row(recipe(j),"cost",0,8723)!=null),"do not replace an existing augmentation");
+        pass("augmentation used a top level 46 stone, retained the level 76 and normal stones and never offered a reroll");
+    }
+
+    private static void duals() throws Exception {
+        captain=player("VaultSwords",2,false);
+        captain.getStat().setLevel((byte)46);
+        AiCompanionState.release(smith.getName());
+        AiCompanionState.take(smith.getName(),captain.getName(),any->true);
+        captain.setInsideZone(ZoneId.PEACE,true);
+        var box=AiStoreBox.of(id(captain));
+        var sharp=give(captain,74,1);
+        sharp.setEnchantLevel(1);sharp.updateDatabase(true);
+        check(box.put(captain,sharp.getObjectId(),1),"stash enchanted katana");
+        var one=give(captain,74,1);
+        check(box.put(captain,one.getObjectId(),1),"first plain katana");
+        supply(1458,954);supply(57,620100);
+        var desk=view(captain);
+        check(rows(desk,"jobs").stream().noneMatch(j->"Обмін на дуали".equals(recipe(j).get("action"))),"never use the enchanted katana");
+        // One blade is missing. The first plain blade must not block a recipe for the second.
+        billFor(74).cost().forEach(StoreChecks::supply);
+        smith.fullRestore();
+        desk=view(captain);
+        var step=targets(desk,captain,1).getFirst();
+        check(field(step,"item")==2582 && field(step,"step")==74 && field(step,"job")>0,"make the second Katana first "+step);
+        sample(captain,"plan-blade");
+        act(captain,"yes "+field(step,"job")+" 1");
+        var two=box.getItems().stream().filter(i->i.getId()==74 && i!=one && i!=sharp).findFirst().orElseThrow();
+        check(two.getEnchantLevel()==0 && box.getItemByObjectId(one.getObjectId())==one && box.getInventoryItemCount(2582,-1)==0,"second plain katana");
+        pass("one blade crafted for the pair without consuming the first or authorizing the exchange");
+        desk=view(captain);sample(captain,"plan-duals");
+        check(weaponFor(desk,captain,"DUAL")==2582,"Katana*Katana chosen for the Gladiator");
+        int job=improvement(desk,captain,"Обмін на дуали",Map.of(74,2,1458,954,57,620100));
+        act(captain,"yes "+job+" 1");
+        check(pending(job) && box.getInventoryItemCount(2582,-1)==0,"dual exchange needs its own consent");
+        var stale=command(view(captain),"improve "+job+" 1");
+        check(box.give(captain,List.of(captain),two.getObjectId(),1),"take one of the quoted Katanas");
+        var replacement=give(captain,74,1);
+        check(box.put(captain,replacement.getObjectId(),1),"replace one Katana with a different instance");
+        desk=call(captain,stale);
+        check(!pending(desk,job) && box.getInventoryItemCount(2582,-1)==0 && box.getInventoryItemCount(74,-1)==3,
+            "old receipt cannot consume even an identical replacement");
+        job=improvement(desk,captain,"Обмін на дуали",Map.of(74,2,1458,954,57,620100));
+        String approved=command(desk,"improve "+job+" 1");
+        call(captain,approved);call(captain,approved);
+        stored(1458,0);stored(57,0);stored(2582,1);stored(74,1);
+        check(box.getItemByObjectId(sharp.getObjectId())==sharp && box.getItemByObjectId(one.getObjectId())==null
+            && box.getItemByObjectId(replacement.getObjectId())==null && qty(captain,2582)==0,"one exchange consumed only the two plain swords");
+        pass("approved dual exchange used two distinct +0 Katanas, exact adena and crystals, preserved +1 and left the pair in storage");
+    }
+
+    private static void armorAndScrolls() throws Exception {
+        var bag=captain.getInventory();
+        for(int id:new int[]{356,886}){
+            var piece=give(captain,id,1);
+            bag.equipItem(piece);
+            supply(952,1);
+            var desk=focus(captain,"Заточка","plan-enchant-"+id);
+            int job=improvement(desk,captain,"Заточка",Map.of(952,1));
+            call(captain,command(desk,"improve "+job+" 1"));
+            check(piece.isEquipped() && piece.getEnchantLevel()==1 && !pending(job),"enchant equipped captain item "+id);
+            stored(952,0);
+            bag.unEquipItemInSlot(piece.getLocationSlot());
+        }
+        pass("separate armor scroll approvals improved the captain's Full Plate Armor and Ring of Seal");
+
+        var bot=AiBotManager.getInstance().getBot(smith.getName());
+        var helm=give(captain,47,1);
+        bag.equipItem(helm);
+        var own=give(smith,47,1);
+        smith.getInventory().equipItem(own);
+        give(smith,956,1);give(smith,955,1);
+        autoMode(2);
+        check(AiStoreHunt.items(captain).containsKey(956) && !AiStoreHunt.items(captain).containsKey(955),"only a D armor scroll is needed");
+        AiStoreAuto.pack(captain,bot,smith);
+        check(qty(smith,956)==1 && stock(956)==0,"scroll used by own equipment stays with the smith");
+        smith.getInventory().unEquipItemInSlot(own.getLocationSlot());
+        autoMode(1);
+        AiStoreAuto.pack(captain,bot,smith);
+        check(qty(smith,956)==1 && stock(956)==0,"resources-only policy protects even surplus scrolls");
+        autoMode(2);
+        AiStoreAuto.pack(captain,bot,smith);
+        check(qty(smith,955)==1 && qty(smith,956)==0 && stock(955)==0 && stock(956)==1,"only the planned surplus scroll was deposited");
+        check(helm.getEnchantLevel()==0,"deposit is not approval");
+        act(captain,"take "+oid(956)+" 1 "+id(smith));
+        AiStoreAuto.pack(captain,bot,smith);
+        check(qty(smith,956)==1 && stock(956)==0,"owner-issued scroll is not returned to stock");
+        pass("automatic gathering deposited only a needed spare D scroll, respecting policy, the bot's own equipment and the captain's grants");
+    }
+
     static void saveForRestart() throws Exception {
         int pending=ask(member,ORE,5,"Перевірка після перезапуску");save("pending",pending);
         int ring=add(RING,1).getObjectId();
@@ -773,5 +1044,9 @@ final class StoreChecks {
         automaticClan();
         townTick();
         smithPlanning();
+        mixedParty();
+        upgrades();
+        armorAndScrolls();
+        duals();
     }
 }

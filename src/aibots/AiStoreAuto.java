@@ -106,6 +106,12 @@ final class AiStoreAuto
 		return reserved;
 	}
 
+	static boolean upgradeMaterial(Item item)
+	{
+		final int id = item.getId();
+		return AiBag.isLifeStone(id) || AiBazaarBot.isEnchantScroll(item.getTemplate()) || (AiData.getCrystal(id) != null);
+	}
+
 	private static void deposit(Player owner, AiBot bot, Player p, boolean pack, AiStoreBox box, AiStoreLedger ledger, Set<Integer> reserved)
 	{
 		final var profile = AiSocial.profile(p);
@@ -121,7 +127,7 @@ final class AiStoreAuto
 		final var priority = AiStoreHunt.items(owner);
 		if (!priority.isEmpty())
 		{
-			// When space runs out, keep the next bow ahead of lower-priority stock.
+			// When space runs out, keep the next weapon ahead of lower-priority stock.
 			candidates.sort(Comparator.comparingInt(i -> priority.getOrDefault(i.getId(), Integer.MAX_VALUE)));
 		}
 		final Map<Integer, Integer> surplus = AiMarket.surplusOf(bot);
@@ -133,26 +139,46 @@ final class AiStoreAuto
 			// Even in resources-only mode, keep issued equipment out of the merchant's list.
 			p.getInventory().getItems().stream().filter(i -> ledger.reserved(i) > 0).forEach(i -> reserved.add(i.getObjectId()));
 		}
+		Map<Integer, Integer> shortages = null;
 		for (Item item : candidates)
 		{
 			final int id = item.getId();
 			final int obj = item.getObjectId();
-			final boolean material = item.isStackable() && AiClanStock.pooled(id);
+			// Only true surplus from the pack's sale/trade lists, never the keeper's own scrolls or stones.
+			final boolean extra = upgradeMaterial(item);
+			if (extra && (!pack || (ledger.auto != AiStoreLedger.ALL) || !priority.containsKey(id)))
+			{
+				continue;
+			}
+			final boolean material = !extra && item.isStackable() && AiClanStock.pooled(id);
 			final var gear = AiData.getGear(id);
-			if (!material && ((ledger.auto != AiStoreLedger.ALL) || (gear == null)))
+			if (!material && !extra && ((ledger.auto != AiStoreLedger.ALL) || (gear == null)))
 			{
 				continue;
 			}
 			reserved.add(obj);
 			if (wish.contains(id) || promised.contains(id) || AiRaid.reservedLoot(bot, item) || AiBag.expensive(id)
-				|| AiBag.isLifeStone(id) || AiBazaarBot.isEnchantScroll(item.getTemplate()) || AiCrewGearDesk.kept(item)
+				|| AiCrewGearDesk.kept(item)
 				|| item.isEquipped() || item.isQuestItem() || item.isHeroItem() || item.isShadowItem() || !item.isTradeable()
 				|| item.isAugmented() || (item.getEnchantLevel() != 0) || item.isTimeLimitedItem())
 			{
 				continue;
 			}
 			final int n;
-			if (material)
+			if (extra)
+			{
+				if (AiBazaarBot.isEnchantScroll(item.getTemplate()) && AiEnchant.usableScroll(p, item))
+				{
+					continue;
+				}
+				if (shortages == null)
+				{
+					// The cached hunting order may predate another deposit or a roster change.
+					shortages = new AiStorePlan(new AiStoreAccess(owner, owner.getObjectId()), box, ledger).upgradeNeeds();
+				}
+				n = Math.min(item.getCount() - ledger.reserved(item), shortages.getOrDefault(id, 0));
+			}
+			else if (material)
 			{
 				if ((ledger.auto == AiStoreLedger.MATERIALS) && "recipe".equals(AiData.getGood(id).cls()))
 				{
@@ -176,7 +202,11 @@ final class AiStoreAuto
 			if ((n > 0) && allowed(owner, bot, p, pack) && box.put(p, obj, n))
 			{
 				ledger.record(p.getName() + " → склад · авто · " + AiStore.title(item, n));
-				if (material)
+				if (extra)
+				{
+					shortages.merge(id, -n, Integer::sum);
+				}
+				else if (material)
 				{
 					surplus.remove(id);
 				}

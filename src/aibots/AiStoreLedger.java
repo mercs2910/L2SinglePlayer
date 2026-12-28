@@ -41,8 +41,17 @@ final class AiStoreLedger
 	record Job(int id, int who, String name, String reason, int n, int object, int type, int enchant,
 		long augmentation, int recipe, int scrap, int smith, String terms, int recipient, int goal)
 	{
+		boolean service()
+		{
+			return (recipe >= AiStoreWork.DUAL) && (recipe <= AiStoreWork.AUGMENT);
+		}
+
 		String key()
 		{
+			if (service())
+			{
+				return "service/" + recipient + "/" + type + "/" + goal + "/" + recipe;
+			}
 			return object > 0 ? who + "/" + type : "craft/" + recipe + "/" + scrap;
 		}
 
@@ -146,7 +155,7 @@ final class AiStoreLedger
 	 * amount may come back automatically, including after a restart. */
 	void issued(Player p, Item item, int count)
 	{
-		if ((item != null) && AiBotManager.getInstance().isBot(p) && (item.isEquipable() || AiClanStock.pooled(item.getId())))
+		if ((item != null) && AiBotManager.getInstance().isBot(p) && (item.isEquipable() || AiClanStock.pooled(item.getId()) || AiStoreAuto.upgradeMaterial(item)))
 		{
 			final int total = (int) Math.min(item.getCount(), (long) reserved(item) + count);
 			grants.put(item.getObjectId(), new Grant(p.getObjectId(), item.getId(), total));

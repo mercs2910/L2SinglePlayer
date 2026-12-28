@@ -15,7 +15,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
 import org.l2jmobius.commons.database.DatabaseFactory;
+import org.l2jmobius.gameserver.aibots.AiStoreUpgrade.Kind;
+import org.l2jmobius.gameserver.aibots.AiStoreUpgrade.Offer;
 import org.l2jmobius.gameserver.config.PlayerConfig;
+import org.l2jmobius.gameserver.data.AugmentationData;
 import org.l2jmobius.gameserver.data.xml.ItemData;
 import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Creature;
@@ -29,6 +32,7 @@ import org.l2jmobius.gameserver.entity.itemcontainer.ItemContainer;
 import org.l2jmobius.gameserver.entity.zone.ZoneId;
 import org.l2jmobius.gameserver.managers.IdManager;
 import org.l2jmobius.gameserver.managers.ItemManager;
+import org.l2jmobius.gameserver.mechanics.options.Augmentation;
 import org.l2jmobius.gameserver.network.serverpackets.StatusUpdate;
 
 /**
@@ -406,14 +410,173 @@ final class AiStoreBox extends ItemContainer
 		return (slots <= CAPACITY) && commit(ItemProcessType.CRAFT, smith, deltas, fresh);
 	}
 
-	private record Output(ItemTemplate template, int count, Player to)
+	private record Output(ItemTemplate template, int count, Player to, int enchant)
 	{
+		Output(ItemTemplate template, int count, Player to)
+		{
+			this(template, count, to, template.getDefaultEnchantLevel());
+		}
+	}
+
+	/** Exact ingredients are bound by the job. Even a different +0 sword requires a new confirmation. */
+	synchronized boolean improve(Player smith, AiStoreWork work)
+	{
+		if (blocked || !ready(smith) || !work.issue(smith).isEmpty() || work.payment().isEmpty())
+		{
+			return false;
+		}
+		final Map<Item, Integer> deltas = new HashMap<>();
+		for (var line : work.payment().entrySet())
+		{
+			final Item i = line.getKey();
+			final int n = line.getValue();
+			if (!stored(i) || !AiStoreWork.plain(i) || (n <= 0) || (n > i.getCount()))
+			{
+				return false;
+			}
+			deltas.put(i, -n);
+		}
+		final Offer offer = work.offer();
+		if (offer == null)
+		{
+			// The two separate base swords always release more slots than the pair takes.
+			final ItemTemplate dual = ItemData.getInstance().getTemplate(work.goal().item());
+			return canMake(dual) && !dual.isStackable() && (deltas.keySet().stream().filter(Item::isWeapon).count() == 2)
+				&& commit(ItemProcessType.CRAFT, smith, deltas, List.of(new Output(dual, 1, null)));
+		}
+		final Item target = offer.item();
+		final Player p = offer.who();
+		final var bag = p.getInventory();
+		synchronized (target)
+		{
+			synchronized (bag)
+			{
+				if ((offer.kind() == Kind.MAMMON) || !ready(p) || !work.issue(smith).isEmpty()
+					|| (target.getOwnerId() != p.getObjectId()) || (target.getItemLocation() != ItemLocation.PAPERDOLL)
+					|| (bag.getPaperdollItem(target.getLocationSlot()) != target) || (bag.getItemByObjectId(target.getObjectId()) != target)
+					|| (World.findObject(target.getObjectId()) != target) || (target.getCount() != 1)
+					|| !bag.canManipulateWithItemId(target.getId())
+					|| !work.terms().equals(AiStoreWork.bind(work.goal(), offer, work.payment()).terms()))
+				{
+					return false;
+				}
+				final List<Output> fresh = new ArrayList<>();
+				Augmentation aug = null;
+				if (offer.kind() == Kind.SA)
+				{
+					final ItemTemplate result = ItemData.getInstance().getTemplate(offer.product());
+					if (target.isAugmented() || (result == null) || (result.getBodyPart() != target.getTemplate().getBodyPart())
+						|| !result.checkCondition(p, p, false) || !bag.validateWeight(Math.max(0, result.getWeight() - target.getTemplate().getWeight())))
+					{
+						return false;
+					}
+					fresh.add(new Output(result, 1, p, target.getEnchantLevel()));
+				}
+				else if (offer.kind() == Kind.AUGMENT)
+				{
+					if (target.isAugmented())
+					{
+						return false;
+					}
+					final int stone = offer.stone();
+					aug = AugmentationData.getInstance().generateRandomAugmentation(AiBag.stoneLevel(stone), AiBag.stoneGrade(stone),
+						target.getTemplate().getBodyPart(), stone, target);
+					if (aug == null)
+					{
+						return false;
+					}
+				}
+				target.updateDatabase(true);
+				if (!commit(ItemProcessType.CRAFT, p, deltas, fresh, new Improvement(offer, aug)))
+				{
+					return false;
+				}
+			}
+		}
+		refresh(p);
+		p.broadcastUserInfo();
+		return true;
+	}
+
+	private record Improvement(Offer offer, Augmentation roll)
+	{
+		/** The resource debit and the equipped item must either both change or neither change. */
+		void write(Connection con) throws SQLException
+		{
+			final Item target = offer.item();
+			try (var ps = con.prepareStatement("SELECT item_id,enchant_level,loc_data FROM items WHERE object_id=? AND owner_id=? AND loc='PAPERDOLL' AND count=1 FOR UPDATE"))
+			{
+				ps.setInt(1, target.getObjectId());
+				ps.setInt(2, offer.who().getObjectId());
+				try (var rs = ps.executeQuery())
+				{
+					if (!rs.next() || (rs.getInt(1) != target.getId()) || (rs.getInt(2) != target.getEnchantLevel()) || (rs.getInt(3) != target.getLocationSlot()))
+					{
+						throw new SQLException("Equipped item changed before improvement");
+					}
+				}
+			}
+			if (offer.kind() == Kind.SA)
+			{
+				change(con, target, 1, 0);
+				return;
+			}
+			final String sql = roll == null ? "UPDATE items SET enchant_level=? WHERE object_id=?"
+				: "INSERT INTO item_attributes (augAttributes,itemId) VALUES (?,?)";
+			try (var ps = con.prepareStatement(sql))
+			{
+				ps.setInt(1, roll == null ? target.getEnchantLevel() + 1 : roll.getAugmentationId());
+				ps.setInt(2, target.getObjectId());
+				if (ps.executeUpdate() != 1)
+				{
+					throw new SQLException("Improvement did not apply");
+				}
+			}
+		}
+
+		void publish(List<Item> added)
+		{
+			final Player p = offer.who();
+			final var bag = p.getInventory();
+			final Item original = offer.item();
+			final int slot = original.getLocationSlot();
+			if (offer.kind() == Kind.ENCHANT)
+			{
+				original.setEnchantLevel(original.getEnchantLevel() + 1);
+			}
+			bag.unEquipItemInSlot(slot);
+			Item result = original;
+			if (offer.kind() == Kind.SA)
+			{
+				if (bag.destroyItem(ItemProcessType.CRAFT, original, 1, p, this) != original)
+				{
+					throw new IllegalStateException("SA base no longer in inventory");
+				}
+				result = added.getFirst();
+			}
+			else if ((roll != null) && !original.setAugmentation(roll))
+			{
+				throw new IllegalStateException("Equipment already augmented");
+			}
+			AiCrewGearDesk.protect(p.getObjectId(), List.of(result), System.currentTimeMillis());
+			bag.setPaperdollItem(slot, result);
+			result.updateDatabase(true);
+			if ((roll != null) && AiBotManager.getInstance().isBot(p))
+			{
+				AiReflex.refreshAutoBuffs(p);
+			}
+		}
 	}
 
 	// Item.updateDatabase opens one connection per item and catches its own errors.
 	// Use a single transaction for stack movement and crafting, then publish
 	// only committed objects into the running world.
 	private boolean commit(ItemProcessType process, Player actor, Map<Item, Integer> deltas, List<Output> fresh)
+	{
+		return commit(process, actor, deltas, fresh, null);
+	}
+
+	private boolean commit(ItemProcessType process, Player actor, Map<Item, Integer> deltas, List<Output> fresh, Improvement improvement)
 	{
 		final List<Integer> ids = new ArrayList<>();
 		final List<Item> added = new ArrayList<>();
@@ -436,6 +599,10 @@ final class AiStoreBox extends ItemContainer
 					{
 						change(con, item, before, after);
 					}
+				}
+				if (improvement != null)
+				{
+					improvement.write(con);
 				}
 				for (Output out : fresh)
 				{
@@ -507,6 +674,10 @@ final class AiStoreBox extends ItemContainer
 				to.getInventory().addItem(process, item, to, this);
 			}
 		}
+		if (improvement != null)
+		{
+			improvement.publish(added);
+		}
 		blocked = false;
 		return true;
 	}
@@ -556,7 +727,7 @@ final class AiStoreBox extends ItemContainer
 			ps.setInt(3, out.template().getId());
 			ps.setInt(4, out.count());
 			ps.setString(5, location);
-			ps.setInt(6, out.template().getDefaultEnchantLevel());
+			ps.setInt(6, out.enchant());
 			ps.executeUpdate();
 		}
 		try (PreparedStatement ps = con.prepareStatement(SELECT + " AND object_id=?"))

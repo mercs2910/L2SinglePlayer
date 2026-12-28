@@ -12,6 +12,7 @@ import java.util.Set;
 
 import org.l2jmobius.gameserver.aibots.AiStoreGoals.Goal;
 import org.l2jmobius.gameserver.aibots.AiStoreLedger.Job;
+import org.l2jmobius.gameserver.aibots.AiStoreUpgrade.Offer;
 import org.l2jmobius.gameserver.aibots.AiStoreWorkshop.Formula;
 import org.l2jmobius.gameserver.data.xml.ItemData;
 import org.l2jmobius.gameserver.entity.actor.Player;
@@ -26,6 +27,8 @@ final class AiStorePlan
 	private final Map<Integer, Integer> left = new HashMap<>();
 	private final Map<Integer, Integer> hunt = new LinkedHashMap<>();
 	private final Map<Integer, ArrayDeque<Item>> equipment = new HashMap<>();
+	private final Map<Integer, ArrayDeque<Item>> ingredients = new HashMap<>();
+	private final Set<Item> allocated = new HashSet<>();
 	private final List<Row> rows = new ArrayList<>();
 	private final AiStoreLedger ledger;
 	private Row next;
@@ -39,6 +42,8 @@ final class AiStorePlan
 		final Map<Integer, Integer> gather = new LinkedHashMap<>();
 		Item owned;
 		Step step;
+		AiStoreWork work;
+		Offer upgrade;
 		boolean blocked;
 		String state = "Збираємо матеріали";
 
@@ -49,8 +54,12 @@ final class AiStorePlan
 
 		boolean matches(Job j, Player smith)
 		{
-			return (j.recipient() == goal.who().getObjectId()) && (j.goal() == goal.item()) && (step != null)
-				&& (j.recipe() == step.recipe()) && (j.smith() == smith.getObjectId()) && (j.n() == step.batches());
+			if ((smith == null) || (j.recipient() != goal.who().getObjectId()) || (j.goal() != goal.item()) || (j.smith() != smith.getObjectId()))
+			{
+				return false;
+			}
+			return j.service() ? (work != null) && (j.recipe() == work.operation()) && j.terms().equals(work.terms())
+				: (step != null) && (j.recipe() == step.recipe()) && (j.n() == step.batches());
 		}
 
 		String proposal()
@@ -73,15 +82,25 @@ final class AiStorePlan
 				.thenComparingInt(p -> -p.getObjectId())).orElse(null);
 		// An archer pack may only have a spoiler. Keep the shopping list when the smith is on the bench.
 		products = AiStoreWorkshop.products();
-		for (Item item : box.getItems())
+		final var pending = new HashSet<Integer>();
+		for (Job job : ledger.jobs.values())
 		{
-			if (item.isStackable())
+			if ((job.object() > 0) && (job.goal() == 0))
 			{
-				left.put(item.getId(), item.getCount());
+				pending.add(job.object());
 			}
-			else if (item.isEquipable() && !ledger.scrap.containsKey(item.getObjectId()))
+		}
+		// Life stones, crystals and swords may be separate instances of the same template.
+		for (Item item : box.getItems().stream().sorted(Comparator.comparingInt(Item::getObjectId)).toList())
+		{
+			if (item.isEquipable() && !ledger.scrap.containsKey(item.getObjectId()))
 			{
 				equipment.computeIfAbsent(item.getId(), k -> new ArrayDeque<>()).add(item);
+			}
+			if (!ledger.scrap.containsKey(item.getObjectId()) && !pending.contains(item.getObjectId()) && AiStoreWork.plain(item))
+			{
+				ingredients.computeIfAbsent(item.getId(), k -> new ArrayDeque<>()).add(item);
+				left.merge(item.getId(), item.getCount(), Math::addExact);
 			}
 		}
 		final Map<Integer, Integer> copiesLeft = new HashMap<>();
@@ -99,7 +118,21 @@ final class AiStorePlan
 				}
 			}
 		});
-		for (Goal goal : AiStoreGoals.goals(pack, products.keySet(), copiesLeft, ready, skilled))
+		final var duals = AiStoreDual.recipes(left);
+		final var options = new HashSet<>(products.keySet());
+		options.addAll(duals.keySet());
+		if (smith != null)
+		{
+			duals.forEach((id, cost) ->
+			{
+				skilled.add(id);
+				if (canPair(cost))
+				{
+					ready.add(id);
+				}
+			});
+		}
+		for (Goal goal : AiStoreGoals.goals(pack, options, copiesLeft, ready, skilled))
 		{
 			final Row row = new Row(goal);
 			rows.add(row);
@@ -108,7 +141,18 @@ final class AiStorePlan
 			if ((copies != null) && !copies.isEmpty())
 			{
 				row.owned = copies.removeFirst();
+				allocated.add(row.owned);
+				final var plain = ingredients.get(goal.item());
+				if ((plain != null) && plain.remove(row.owned))
+				{
+					left.merge(goal.item(), -1, Integer::sum);
+				}
 				row.state = "Є на складі · можна видати";
+				continue;
+			}
+			if (duals.containsKey(goal.item()))
+			{
+				service(row, duals.get(goal.item()), "Обмін на дуали");
 				continue;
 			}
 			if (f == null)
@@ -136,12 +180,144 @@ final class AiStorePlan
 					row.state = "Пропозицію відкладено";
 					row.step = null;
 				}
-				else if ((next == null) || ((next.goal.tier() == goal.tier()) && (next.step.item() != next.goal.item()) && (row.step.item() == goal.item())))
+				else if ((next == null) || ((next.goal.tier() == goal.tier()) && (next.step != null)
+					&& (next.step.item() != next.goal.item()) && (row.step.item() == goal.item())))
 				{
 					next = row;
 				}
 			}
 		}
+		for (Player p : pack)
+		{
+			for (Offer offer : AiStoreUpgrade.offers(p, left))
+			{
+				final Row row = new Row(new Goal(6, p, offer.item().getId()));
+				row.upgrade = offer;
+				rows.add(row);
+				service(row, offer.cost(), offer.action());
+			}
+		}
+	}
+
+	/** Reserve only the still-free balance. Bind every non-stackable by ID, including identical swords. */
+	private void service(Row row, Map<Integer, Integer> cost, String action)
+	{
+		final Map<Item, Integer> payment = new LinkedHashMap<>();
+		for (var line : cost.entrySet())
+		{
+			final int id = line.getKey();
+			final int n = line.getValue();
+			final int used = Math.min(n, left.getOrDefault(id, 0));
+			left.merge(id, -used, Integer::sum);
+			row.cost.add(List.of(id, n, used));
+			if (used < n)
+			{
+				row.gather.put(id, n - used);
+				if (id != 57)
+				{
+					hunt.putIfAbsent(id, hunt.size() + 1);
+				}
+			}
+			for (int unpaid = used; unpaid > 0;)
+			{
+				final var pool = ingredients.get(id);
+				final Item i = pool.getFirst();
+				final int take = Math.min(unpaid, i.getCount());
+				payment.put(i, take);
+				unpaid -= take;
+				if (!i.isStackable())
+				{
+					pool.removeFirst();
+					allocated.add(i);
+					if (i.isEquipable())
+					{
+						equipment.get(id).remove(i);
+					}
+				}
+			}
+		}
+		row.state = action;
+		if (!row.gather.isEmpty())
+		{
+			if (row.upgrade == null)
+			{
+				// The exchange fee is reserved first. Expand only what is still missing, including a second identical blade.
+				for (var part : new LinkedHashMap<>(row.gather).entrySet())
+				{
+					final Formula recipe = products.get(part.getKey());
+					if (recipe != null)
+					{
+						row.gather.remove(part.getKey());
+						allocate(row, recipe, Math.ceilDiv(part.getValue(), recipe.recipe().getCount()), new HashSet<>(Set.of(row.goal.item())));
+					}
+				}
+			}
+			if (row.step == null)
+			{
+				row.state += " · бракує матеріалів";
+			}
+			else if (ledger.snoozed.getOrDefault("craft/" + row.step.recipe() + "/0", 0L) > System.currentTimeMillis())
+			{
+				row.state += " · відкладено";
+				row.step = null;
+			}
+			else
+			{
+				row.state += " · спочатку виготовимо складник";
+				if (next == null)
+				{
+					next = row;
+				}
+			}
+			return;
+		}
+		if ((row.upgrade != null) && (row.upgrade.kind() == AiStoreUpgrade.Kind.MAMMON))
+		{
+			return;
+		}
+		if (smith == null)
+		{
+			row.state += " · потрібен коваль";
+			return;
+		}
+		final AiStoreWork work = AiStoreWork.bind(row.goal, row.upgrade, payment);
+		if (ledger.snoozed.getOrDefault(work.job(0, smith).key(), 0L) > System.currentTimeMillis())
+		{
+			row.state += " · відкладено";
+			return;
+		}
+		final String issue = work.issue(smith);
+		if (!issue.isEmpty())
+		{
+			row.state += " · " + issue;
+			return;
+		}
+		row.work = work;
+		if (next == null)
+		{
+			next = row;
+		}
+	}
+
+	/** A complete bill for the missing blades also makes this pair attainable. */
+	private boolean canPair(Map<Integer, Integer> cost)
+	{
+		final Map<Integer, Integer> total = new HashMap<>();
+		for (var part : cost.entrySet())
+		{
+			final int id = part.getKey();
+			final int missing = part.getValue() - left.getOrDefault(id, 0);
+			final Formula f = products.get(id);
+			if ((missing > 0) && (f != null) && f.gear() && canMake(f))
+			{
+				f.bill().cost().forEach((k, n) -> total.merge(k, Math.multiplyExact(missing, n), Math::addExact));
+			}
+			else
+			{
+				total.merge(id, part.getValue(), Math::addExact);
+			}
+		}
+		return total.entrySet().stream().allMatch(c -> left.getOrDefault(c.getKey(), 0) >= c.getValue());
 	}
 
 	private boolean canMake(Formula f)
@@ -180,7 +356,7 @@ final class AiStorePlan
 		if ((possible > 0) && (row.step == null) && canMake(formula))
 		{
 			final int max = bill.mp() > 0 ? Math.max(1, (int) smith.getCurrentMp() / bill.mp()) : possible;
-			int amount = Math.min(max, possible);
+			int amount = formula.gear() ? 1 : Math.min(max, possible);
 			for (Job job : ledger.jobs.values())
 			{
 				if ((job.recipient() == row.goal.who().getObjectId()) && (job.goal() == row.goal.item())
@@ -233,9 +409,14 @@ final class AiStorePlan
 		{
 			return;
 		}
+		if (next.work != null)
+		{
+			queue(next.work.job(ledger.next(), smith));
+			return;
+		}
 		final Step step = next.step;
 		final int by = smith.getObjectId();
-		final var quote = AiStoreWorkshop.quote(box, access.workers(), ledger.scrap.keySet(), step.recipe(), step.batches(), 0, by);
+		final var quote = AiStoreWorkshop.quote(box, access.workers(), ledger.scrap.keySet(), step.recipe(), step.batches(), 0, by, next.goal.item());
 		if (!"".equals(quote.get("issue")))
 		{
 			next.blocked = true;
@@ -244,6 +425,11 @@ final class AiStorePlan
 		}
 		final Job job = new Job(ledger.next(), by, smith.getName(), next.proposal(), step.batches(), 0, 0, 0, 0, step.recipe(), 0,
 			by, AiStore.terms(quote), next.goal.who().getObjectId(), next.goal.item());
+		queue(job);
+	}
+
+	private void queue(Job job)
+	{
 		if (ledger.add(job, true))
 		{
 			ledger.record("№" + job.id() + " · " + smith.getName() + " · " + job.reason());
@@ -281,9 +467,22 @@ final class AiStorePlan
 		}
 	}
 
+	Map<Integer, Integer> upgradeNeeds()
+	{
+		final Map<Integer, Integer> wanted = new HashMap<>();
+		for (Row row : rows)
+		{
+			if (row.upgrade != null)
+			{
+				row.gather.forEach((id, n) -> wanted.merge(id, n, Math::addExact));
+			}
+		}
+		return wanted;
+	}
+
 	boolean assigned(Item item)
 	{
-		return equipment.containsKey(item.getId()) && rows.stream().anyMatch(r -> r.owned == item);
+		return allocated.contains(item);
 	}
 
 	/** A suggested consumable should not consume ingredients assigned to equipment. */
@@ -305,21 +504,57 @@ final class AiStorePlan
 		return true;
 	}
 
-	Map<String, Object> show()
+	AiStoreWork work(Job job)
+	{
+		return job.service() && current(job) ? next.work : null;
+	}
+
+	/** Large parties keep their entire navigation index. Only details close to the requested card need to travel. */
+	Map<String, Object> show(int focus, int radius)
 	{
 		final var data = new ArrayList<Map<String, Object>>();
+		final Map<Goal, Integer> copies = new HashMap<>();
+		final int center = Math.clamp(focus, 0, Math.max(rows.size() - 1, 0));
 		for (Row row : rows)
 		{
 			final Goal g = row.goal;
+			final String key = row.upgrade == null ? g.who().getObjectId() + "/" + g.item() + "/" + copies.merge(g, 1, Integer::sum)
+				: row.upgrade.item().getObjectId() + "/" + row.upgrade.kind().name();
+			final Map<String, Object> card = new LinkedHashMap<>();
+			card.put("tier", g.tier());
+			card.put("key", key);
+			card.put("item", g.item());
+			card.put("who", g.who().getName());
+			final boolean deferred = Math.abs(data.size() - center) > radius;
+			data.add(card);
 			final int job = ledger.jobs.values().stream().filter(j -> (row.owned != null)
 				? (j.object() == row.owned.getObjectId()) && (j.who() == g.who().getObjectId())
-				: row.matches(j, smith)).mapToInt(Job::id).findFirst().orElse(0);
+				: (row == next) && row.matches(j, smith)).mapToInt(Job::id).findFirst().orElse(0);
+			if (deferred)
+			{
+				card.put("deferred", true);
+				if (job > 0)
+				{
+					card.put("job", job);
+				}
+				continue;
+			}
 			final String state = AiData.getGear(g.item()).sealed() ? row.state + " · печатку знімає коваль окремо" : row.state;
-			data.add(Map.of("tier", g.tier(), "item", g.item(), "who", g.who().getName(), "state", state,
-				"cost", row.cost, "gather", row.gather.entrySet().stream().map(e -> List.of(e.getKey(), e.getValue())).toList(),
-				"step", row.step == null ? 0 : row.step.item(), "job", job, "ready", (row.step != null) && !row.blocked, "owned", row.owned != null));
+			if (row.upgrade != null)
+			{
+				final Item current = row.upgrade.item();
+				card.put("label", current.getTemplate().getName() + " +" + current.getEnchantLevel());
+			}
+			card.put("state", state);
+			card.put("cost", row.cost);
+			card.put("gather", row.gather.entrySet().stream().map(e -> List.of(e.getKey(), e.getValue())).toList());
+			card.put("step", row.step == null ? 0 : row.step.item());
+			card.put("job", job);
+			card.put("ready", ((row.step != null) || (row.work != null)) && !row.blocked);
+			card.put("owned", row.owned != null);
 		}
-		final String note = smith == null ? "Збираємо матеріали. Для крафту додай коваля в загін або клан." : rows.isEmpty() ? "Доступних покращень для загону немає."
+		final String note = rows.isEmpty() ? "Доступних покращень для загону немає."
+			: smith == null ? "Для крафту додай коваля в загін або клан." + (ledger.auto == AiStoreLedger.OFF ? " Збір вручну." : "")
 			: ledger.auto == AiStoreLedger.OFF ? "Автовнески вимкнено. Збір вручну." : "Матеріали розподілено за пріоритетом.";
 		return Map.of("by", smith == null ? "" : smith.getName(), "note", note, "rows", data);
 	}

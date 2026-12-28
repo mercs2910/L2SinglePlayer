@@ -79,6 +79,7 @@ final class AiStore
 			final AiStoreBox box = AiStoreBox.of(id);
 			final Job offer;
 			final Player smith;
+			final String proposal;
 			synchronized (box)
 			{
 				final AiStore desk = new AiStore(owner, box, 0, 0, 0, 0);
@@ -87,13 +88,14 @@ final class AiStore
 				desk.ledger.save();
 				offer = plan.pending();
 				smith = plan.smith();
+				proposal = (offer != null) && offer.service() ? plan.work(offer).action() + " · " : "";
 			}
 			final Notice last = NOTIFIED.get(id);
 			if ((offer != null) && !smith.isInCombat() && !owner.isInCombat() && owner.isOnline()
 				&& ((last == null) || ((last.job != offer.id()) && (now - last.at >= 120_000L))))
 			{
 				NOTIFIED.put(id, new Notice(offer.id(), now));
-				AiSocial.whisperModel(smith, owner, offer.reason() + " Заявка №" + offer.id() + " у штабі.");
+				AiSocial.whisperModel(smith, owner, proposal + offer.reason() + " Заявка №" + offer.id() + " у штабі.");
 			}
 		}
 		catch (RuntimeException | SQLException e)
@@ -143,9 +145,14 @@ final class AiStore
 				final AiStore desk = new AiStore(actor, box, source, filter, page, craftPage);
 				desk.prune();
 				String note = "";
+				int focus = 0;
 				if (source != desk.source)
 				{
 					note = DENIED;
+				}
+				else if (args[6].startsWith("view "))
+				{
+					focus = Integer.parseInt(args[6].substring(5));
 				}
 				else if (!args[6].equals("view"))
 				{
@@ -155,7 +162,7 @@ final class AiStore
 					desk.prune();
 					desk.ledger.save();
 				}
-				return desk.view(note);
+				return desk.view(note, focus);
 			}
 		}
 		catch (NumberFormatException e)
@@ -278,7 +285,7 @@ final class AiStore
 			}
 			return order(actor, id, n, scrap, smith, "Замовлення майстерні", false);
 		}
-		if ((a[0].equals("no") && (a.length == 2)) || ((a[0].equals("yes") || a[0].equals("break")) && (a.length == 3)))
+		if ((a[0].equals("no") && (a.length == 2)) || ((a[0].equals("yes") || a[0].equals("break") || a[0].equals("improve")) && (a.length == 3)))
 		{
 			return ticket.jobs.contains(id) ? decide(a[0], ledger.jobs.get(id), n) : STALE;
 		}
@@ -381,7 +388,12 @@ final class AiStore
 
 	private Map<String, Object> quote(int recipe, int n, int scrap, int smith)
 	{
-		return AiStoreWorkshop.quote(box, workers, ledger.scrap.keySet(), recipe, n, scrap, smith);
+		return AiStoreWorkshop.quote(box, workers, ledger.scrap.keySet(), recipe, n, scrap, smith, 0);
+	}
+
+	private Map<String, Object> quote(Job job)
+	{
+		return AiStoreWorkshop.quote(box, workers, ledger.scrap.keySet(), job.recipe(), job.n(), job.scrap(), job.smith(), job.goal());
 	}
 
 	/** The available balance and current MP may change. The recipe, exact object,
@@ -443,14 +455,31 @@ final class AiStore
 		{
 			return DENIED;
 		}
-		if ((job.goal() > 0) && !new AiStorePlan(access, box, ledger).current(job))
+		if (job.service() != action.equals("improve"))
+		{
+			return DENIED;
+		}
+		final AiStorePlan current = job.goal() > 0 ? new AiStorePlan(access, box, ledger) : null;
+		if ((current != null) && !current.current(job))
 		{
 			ledger.retire(job);
 			return "Потреби загону змінилися. Переглянь оновлений план.";
 		}
 		final String detail;
 		final boolean done;
-		if (job.object() > 0)
+		if (job.service())
+		{
+			final AiStoreWork work = current == null ? null : current.work(job);
+			if ((work == null) || (n != 1))
+			{
+				return STALE;
+			}
+			final var quote = work.quote(current.smith());
+			detail = work.action() + " · " + work.subject() + " · " + goods(quote.get("cost"));
+			ledger.begin(job);
+			done = box.improve(current.smith(), work);
+		}
+		else if (job.object() > 0)
 		{
 			final Player p = access.members.get(job.who());
 			final Item item = requested(job);
@@ -468,7 +497,7 @@ final class AiStore
 			{
 				return STALE;
 			}
-			final var quote = quote(job.recipe(), n, job.scrap(), job.smith());
+			final var quote = quote(job);
 			final String issue = problem(job, quote);
 			if (!issue.isEmpty())
 			{
@@ -476,7 +505,7 @@ final class AiStore
 			}
 			detail = quote.get("by") + " · " + goods(quote.get("cost")) + " → " + goods(quote.get("gain"));
 			ledger.begin(job);
-			done = AiStoreWorkshop.execute(box, workers, ledger.scrap.keySet(), job.recipe(), n, job.scrap(), job.smith());
+			done = AiStoreWorkshop.execute(box, workers, ledger.scrap.keySet(), job.recipe(), n, job.scrap(), job.smith(), job.goal());
 		}
 		if (!done)
 		{
@@ -489,24 +518,38 @@ final class AiStore
 		}
 		ledger.scrap.remove(job.scrap());
 		ledger.record("№" + job.id() + " · " + detail);
-		return job.object() > 0 ? detail : "Готово. Результат на складі.";
+		return (job.service() || (job.object() > 0)) ? detail : "Готово. Результат на складі.";
 	}
 
-	private Map<String, Object> describe(Job job)
+	private Map<String, Object> describe(Job job, AiStorePlan plan)
 	{
 		final Map<String, Object> out = new LinkedHashMap<>();
 		out.put("id", job.id());
 		out.put("who", job.name());
 		out.put("reason", job.reason());
 		out.put("n", job.n());
-		if (job.object() > 0)
+		if (job.service())
+		{
+			final var work = plan == null ? null : plan.work(job);
+			if (work == null)
+			{
+				out.put("issue", STALE);
+			}
+			else
+			{
+				final var quote = work.quote(plan.smith());
+				out.put("craft", quote);
+				out.put("issue", quote.get("issue"));
+			}
+		}
+		else if (job.object() > 0)
 		{
 			out.put("item", row(requested(job)));
 			out.put("issue", access.members.containsKey(job.who()) ? "" : "Персонаж зараз поза грою.");
 		}
 		else
 		{
-			final var quote = quote(job.recipe(), job.n(), job.scrap(), job.smith());
+			final var quote = quote(job);
 			out.put("craft", quote);
 			out.put("issue", problem(job, quote));
 		}
@@ -561,7 +604,7 @@ final class AiStore
 		return 3;
 	}
 
-	private Map<String, Object> view(String note) throws SQLException
+	private Map<String, Object> view(String note, int focus) throws SQLException
 	{
 		final var recipes = AiStoreWorkshop.recipes(box, workers, ledger.scrap.keySet());
 		final AiStorePlan plan = access.owns() ? plan() : null;
@@ -575,7 +618,7 @@ final class AiStore
 		if (access.owns())
 		{
 			out.put("auto", ledger.auto);
-			out.put("plan", plan.show());
+			out.put("plan", plan.show(focus, Integer.MAX_VALUE));
 		}
 		final var inventory = bag == null ? box.getItems() : bag.getInventory().getItems();
 		final var items = inventory.stream().filter(i -> ((filter == 0) || (category(i) == filter)) && ((bag == null) || AiStoreBox.canPut(bag, i)))
@@ -603,11 +646,16 @@ final class AiStore
 		out.put("recipes", shown);
 		out.put("breaks", breaks);
 		out.put("craftIndex", recipes.products());
-		out.put("jobs", jobs.stream().map(this::describe).toList());
+		out.put("jobs", jobs.stream().map(j -> describe(j, plan)).toList());
 		out.put("log", ledger.log);
 		out.put("note", note);
 		// A CreatureSay frame is at most 65535 bytes including UTF-16 text.
-		// Shed optional cross-page links first, never the approval details.
+		// Keep the full navigation list, plus the selected goal and its neighbors.
+		if ((plan != null) && (AiConsole.json(out).length() > 32000))
+		{
+			out.put("plan", plan.show(focus, 4));
+		}
+		// Shed optional cross-page links next, never the approval details.
 		if (AiConsole.json(out).length() > 32000)
 		{
 			out.put("breaks", breaks.stream().filter(link -> rows.stream().anyMatch(r -> r.getFirst().equals(link.getFirst()))).toList());
@@ -617,8 +665,15 @@ final class AiStore
 				out.remove("index");
 				if ((plan != null) && (AiConsole.json(out).length() > 32000))
 				{
-					// Keep the approval data complete even for a full warehouse and a large party.
-					out.put("plan", Map.of("by", "", "rows", List.of(), "note", "Забагато заявок. Спершу переглянь чергу."));
+					out.put("plan", plan.show(focus, 0));
+					if (AiConsole.json(out).length() > 32000)
+					{
+						out.put("log", List.of());
+						if (AiConsole.json(out).length() > 32000)
+						{
+							out.put("plan", Map.of("by", "", "rows", List.of(), "note", "Забагато заявок. Спершу переглянь чергу."));
+						}
+					}
 				}
 			}
 		}

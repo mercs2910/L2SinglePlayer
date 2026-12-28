@@ -29,10 +29,14 @@ final class AiStoreWorkshop
 	private final Map<Integer, Integer> stock = new HashMap<>();
 	private final List<Maker> makers = new ArrayList<>();
 	private final List<Player> members;
+	private final boolean pairing;
 
-	private AiStoreWorkshop(AiStoreBox box, List<Player> members)
+	private AiStoreWorkshop(AiStoreBox box, List<Player> members, int goal)
 	{
 		this.members = members;
+		final var target = goal > 0 ? AiData.getGear(goal) : null;
+		// Only a validated dual-sword plan may order a second copy of its base sword.
+		pairing = (target != null) && "DUAL".equals(target.kind());
 		for (Item item : box.getItems())
 		{
 			stock.merge(item.getId(), item.getCount(), Math::addExact);
@@ -300,7 +304,7 @@ final class AiStoreWorkshop
 		{
 			issue = "Ця річ покращить спорядження учасника.";
 		}
-		else if (gear && stock.containsKey(recipe.getItemId()))
+		else if (gear && !pairing && stock.containsKey(recipe.getItemId()))
 		{
 			issue = "Таке спорядження вже є на складі.";
 		}
@@ -338,7 +342,7 @@ final class AiStoreWorkshop
 
 	static Catalog recipes(AiStoreBox box, List<Player> members, Set<Integer> marked)
 	{
-		final AiStoreWorkshop w = new AiStoreWorkshop(box, members);
+		final AiStoreWorkshop w = new AiStoreWorkshop(box, members, 0);
 		final List<Order> rows = new ArrayList<>();
 		final List<Formula> shots = new ArrayList<>();
 		for (Formula f : book().values())
@@ -437,17 +441,17 @@ final class AiStoreWorkshop
 		}
 	}
 
-	static Map<String, Object> quote(AiStoreBox box, List<Player> members, Set<Integer> marked, int id, int n, int breakId, int smithId)
+	static Map<String, Object> quote(AiStoreBox box, List<Player> members, Set<Integer> marked, int id, int n, int breakId, int smithId, int goal)
 	{
-		final AiStoreWorkshop w = new AiStoreWorkshop(box, members);
+		final AiStoreWorkshop w = new AiStoreWorkshop(box, members, goal);
 		final Order order = w.resolve(box, marked, id, n, breakId, smithId);
 		return order != null ? order.show(w.stock) : Map.of("id", id, "breakId", breakId, "smith", smithId, "by", "", "max", 0,
 			"mp", 0, "cost", List.of(), "gain", List.of(), "issue", "Перевір майстра, рецепт, кількість і дозвіл на розбір.");
 	}
 
-	static boolean execute(AiStoreBox box, List<Player> members, Set<Integer> marked, int id, int n, int breakId, int smithId)
+	static boolean execute(AiStoreBox box, List<Player> members, Set<Integer> marked, int id, int n, int breakId, int smithId, int goal)
 	{
-		final Order order = new AiStoreWorkshop(box, members).resolve(box, marked, id, n, breakId, smithId);
+		final Order order = new AiStoreWorkshop(box, members, goal).resolve(box, marked, id, n, breakId, smithId);
 		if ((order == null) || !order.issue().isEmpty())
 		{
 			return false;
