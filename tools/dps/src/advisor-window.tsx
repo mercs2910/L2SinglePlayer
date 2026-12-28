@@ -79,6 +79,7 @@ function resolveForm(b: Build, roster: Supporter[], form: Form, value: string): 
 type Props = {
   b: Build
   roster: Supporter[]
+  group?: SavedSet[]
   partyOpen: boolean
   closeParty: () => void
   apply: (selection: ChatBuild, preview: LevelPreview | null) => void
@@ -92,6 +93,7 @@ export function AdvisorWindow({
   chat: linked,
   selectChat,
   partyOpen,
+  group,
   closeParty,
 }: Props) {
   const [open, show] = useState(false)
@@ -138,16 +140,27 @@ export function AdvisorWindow({
       warn('Не вдалося прочитати набори. Підбір працює без збереження.')
     }
   }
-  function start(group = false) {
+  function newForm(party: boolean): Form {
+    if (!party || !group) return startingForm(b, roster, party)
+    return {
+      r: {
+        members: group.map(({ build: { job, level } }) => ({ job, level })),
+        mode: 'fixed',
+        keep: true,
+      },
+      gear: group,
+    }
+  }
+  function start(asParty = !!group && group.length > 1) {
     clear()
     if (
-      group ||
+      asParty ||
       !last.current ||
       last.current.b !== b ||
       last.current.roster !== roster ||
       found === linked?.report
     ) {
-      setForm(startingForm(b, roster, group))
+      setForm(newForm(asParty))
       write('')
       reset()
     }
@@ -388,7 +401,7 @@ export function AdvisorWindow({
                       label="Для кого підібрати"
                       value={party ? 'party' : 'solo'}
                       onChange={(v) => {
-                        setForm(startingForm(b, roster, v === 'party'))
+                        setForm(newForm(v === 'party'))
                         write('')
                         clear()
                       }}

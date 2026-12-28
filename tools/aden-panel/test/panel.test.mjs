@@ -51,7 +51,7 @@ test('ranking order, clan tie breakers, and non-destructive sorting', () => {
   assert.deepEqual(ordered([clan, other], { key: 'lvl', desc: true }), [other, clan])
 })
 
-async function open(t, failed = false) {
+async function open(t, failed = false, party = null) {
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1190, height: 710 } })
@@ -69,6 +69,10 @@ async function open(t, failed = false) {
     if (u.origin !== 'http://127.0.0.1:8797' || req.method() !== 'GET') {
       requests.push(req.method() + ' ' + u.href)
       return route.abort()
+    }
+    if (party && u.pathname === '/api/party-build') {
+      if (u.search !== '?player=42') requests.push(u.href)
+      return route.fulfill({ json: party })
     }
     if (u.pathname === '/api/rank') {
       if (failed) {
@@ -90,7 +94,7 @@ async function open(t, failed = false) {
     assert.deepEqual(errors, [])
     assert.deepEqual(requests, [])
   })
-  await page.goto('http://127.0.0.1:8797/aden.html')
+  await page.goto('http://127.0.0.1:8797/aden.html' + (party ? '?player=42' : ''))
   const button = (name) => page.getByRole('button', { name, exact: true })
   const click = (name) => button(name).click()
   return { page, button, click }
@@ -156,4 +160,115 @@ test('built calculator calculates effects and survives a round trip through the 
   await click('Калькулятор')
   assert.equal(await output.innerText(), next)
   assert.equal(await buff.getAttribute('aria-pressed'), 'true')
+})
+
+test('Alt+B uses the selected character, keeps separate drafts and sends the actual party to the advisor', async (t) => {
+  const player = {
+    id: 42,
+    name: 'Rose',
+    job: 9,
+    level: 74,
+    tattoos: { STR: 4, DEX: 2, INT: 0, WIT: 0 },
+    night: false,
+    hp: 82,
+    equipment: [{ name: 'Draconic Bow', slot: 'rhand', id: 7577, enchant: 7 }],
+    armor: 57,
+    armorType: 'LIGHT',
+    weaponType: 'BOW',
+    shield: false,
+    shots: true,
+    spellshot: 0,
+    skills: [
+      { id: 239, name: 'Expertise', rank: 5, passive: true },
+      { id: 208, name: 'Bow Mastery', rank: 35, passive: true },
+    ],
+    effects: [{ id: 11004, name: 'Improved Critical Attack', rank: 5, debuff: false }],
+  }
+  const party = {
+    self: 42,
+    members: [
+      player,
+      {
+        ...player,
+        id: 74,
+        name: 'Iris',
+        level: 72,
+        equipment: [{ name: 'Bow', slot: 'rhand', id: 286, enchant: 1 }],
+      },
+      {
+        ...player,
+        id: 13,
+        name: 'Zephyr',
+        job: 34,
+        level: 73,
+        weaponType: 'DUAL',
+        equipment: [{ name: 'Dual', slot: 'rhand', id: 6580, enchant: 4 }],
+        skills: [{ id: 11033, rank: 4, name: 'Rhythm of Critical', passive: false }],
+      },
+    ],
+  }
+  const { page, click } = await open(t, false, party)
+  await page.evaluate(() => localStorage.setItem('aden-dps-1', '{"existing":true}'))
+  await click('Калькулятор')
+  const frame = page.frameLocator('iframe[title="Калькулятор білдів"]')
+  const button = (name) => frame.getByRole('button', { name, exact: true })
+  const wait = (text) => frame.getByText(text).first().waitFor()
+  await wait(/Rose · Hawkeye 74/)
+  await button('Iris · 72').waitFor()
+  assert.equal(await frame.getByLabel('Заточка', { exact: true }).inputValue(), '7')
+  await frame.locator('summary').filter({ hasText: 'З гри' }).click()
+  await wait('Bow Mastery · 35')
+  await wait('Improved Critical Attack · 5')
+  if (process.env.ADEN_QA) await page.screenshot({ path: process.env.ADEN_QA + '/import.png' })
+  await page.setViewportSize({ width: 650, height: 490 })
+  assert.ok(await frame.locator('html').evaluate((element) => element.scrollWidth <= element.clientWidth))
+  await page.setViewportSize({ width: 1190, height: 710 })
+  await button('Iris · 72').click()
+  await wait(/Iris · Hawkeye 72/)
+  assert.equal(await frame.getByLabel('Заточка', { exact: true }).inputValue(), '1')
+  await button('Підібрати білд').click()
+  await wait('Учасники · 3/9')
+  for (const n of ['Rose', 'Iris', 'Zephyr']) await wait(new RegExp('«' + n + '»'))
+  await button('Підібрати').click()
+  await wait('Бафи для пачки')
+  await button('Закрити підбір').click()
+  await button('Rose · 74').click()
+  await button('Зняти Improved Critical Attack').click()
+  await wait('Чернетка · Rose')
+  player.equipment[0].enchant = 13
+  await click('Статистика')
+  await click('Калькулятор')
+  await wait('Чернетка · Rose')
+  await button('Взяти з гри').click()
+  await wait(/Draconic Bow.*\+13/)
+  await button('Зняти Improved Critical Attack').waitFor()
+  await button('Моя чернетка').click()
+  await wait('Чернетка · Rose')
+  assert.equal(await frame.getByLabel('Заточка', { exact: true }).inputValue(), '7')
+  assert.equal(await button('Зняти Improved Critical Attack').count(), 0)
+  assert.equal(await page.evaluate(() => localStorage.getItem('aden-dps-1')), '{"existing":true}')
+  await button('Взяти з гри').click()
+  await button('Iris · 72').click()
+  await wait(/Iris · Hawkeye 72/)
+  party.members = [player]
+  // A party change needs no click. The selected player's absence restores the owner.
+  await frame
+    .getByText(/Rose · Hawkeye 74/)
+    .first()
+    .waitFor({ timeout: 12000 })
+  assert.equal(await button('Iris · 72').count(), 0)
+  party.members = []
+  party.error = 'offline'
+  await button('Оновити').click()
+  await wait(/Персонаж поза грою/)
+  await button('Вручну').click()
+  await wait('Ручний білд')
+  party.members = [player]
+  delete party.error
+  await page.reload()
+  await click('Калькулятор')
+  await wait(/Draconic Bow.*\+13/)
+  await button('Моя чернетка').click()
+  await wait('Чернетка · Rose')
+  assert.equal(await frame.getByLabel('Заточка', { exact: true }).inputValue(), '7')
 })

@@ -67,6 +67,8 @@ import {
 import { Sidebar, ids } from '../controls.tsx'
 import { fmt, signed, description, effectNote, memberText, skillLabel } from '../format.ts'
 import { s } from '../styles.ts'
+import { GameBar, useGameParty, type GameSession } from '../game-sync.tsx'
+import { partyGear } from '../game-party.ts'
 
 const { effects, weapons, monsters, limits } = db
 const examples: Record<string, Partial<Build>> = {
@@ -687,8 +689,10 @@ function Breakdown({ b, r }: { b: Build; r: Result }) {
   )
 }
 
-function Content() {
-  const [state, setState] = useState<State>({ build: initial, pin: null, roster: [] })
+function Content({ game }: { game: GameSession }) {
+  const [manual, setManual] = useState<State>({ build: initial, pin: null, roster: [] })
+  const state = game.state ?? manual
+  const setState = game.state ? game.change : setManual
   const [chat, setChat] = useState<ChatBuild | null>(null)
   const [linkedFile, setLinkedFile] = useState<ChatBuild | null>(null)
   const [levelError, setLevelError] = useState('')
@@ -712,6 +716,10 @@ function Content() {
     return () => window.removeEventListener('hashchange', reopen)
   }, [])
   useEffect(() => {
+    if (game.state) {
+      hydrate(true)
+      return
+    }
     const { hash } = window.location
     if (hash.startsWith(linkPrefix)) {
       wait(true)
@@ -745,13 +753,13 @@ function Content() {
     hydrate(true)
   }, [])
   useEffect(() => {
-    if (ready && !linkedFile && !brokenLink)
+    if (ready && (!game.enabled || game.manual) && !linkedFile && !brokenLink)
       try {
         localStorage.setItem(storageKey, JSON.stringify(state))
       } catch {
         available(false)
       }
-  }, [ready, state, linkedFile, brokenLink])
+  }, [ready, state, game.enabled, game.manual, linkedFile, brokenLink])
   function changeLevels(preview: LevelPreview | null) {
     setLevelError('')
     if (!preview) {
@@ -811,7 +819,11 @@ function Content() {
     }
   }
   const { build: b, pin } = state
-  const current = currentLevels(chat, state, manualSource)
+  const group =
+    game.state && game.party && game.seat && !chat
+      ? partyGear(game.party, game.seat.player.id, b)
+      : undefined
+  const current = currentLevels(chat, group ? { ...state, roster: [] } : state, manualSource)
   const r = calculate(b)
   const ref = pin && calculate(pin)
   function apply(build: Build) {
@@ -845,7 +857,7 @@ function Content() {
       }
       return
     }
-    apply({ ...b, ...change })
+    apply({ ...b, ...change, ...(change.armor !== undefined && { partialArmor: undefined }) })
   }
   function updateMember(index: number, level: number) {
     const levels = current.players.map((m, i) => (i === index ? level : m.level))
@@ -885,6 +897,12 @@ function Content() {
     }
     replace({ ...state, roster }, null, current.equipment[chat?.index ?? 0])
   }
+  if (game.enabled && !game.manual && !game.state)
+    return (
+      <section {...stylex.props(s.root, s.details)}>
+        <GameBar game={game} />
+      </section>
+    )
   return (
     <section {...stylex.props(s.root)}>
       <Layout
@@ -934,6 +952,7 @@ function Content() {
                     <AdvisorWindow
                       b={b}
                       roster={state.roster}
+                      group={group}
                       partyOpen={partyOpen}
                       closeParty={() => openParty(false)}
                       chat={chat ?? linkedFile}
@@ -951,6 +970,7 @@ function Content() {
                   />
                 </HStack>
               </HStack>
+              <GameBar game={game} />
               {opening && <Text>Рахую білд із посилання…</Text>}
               {brokenLink && (
                 <Text xstyle={s.down}>
@@ -1054,11 +1074,13 @@ function Content() {
               </section>
               <Text type="supporting">
                 Mobius Interlude · PvE ·{' '}
-                {linkedFile || brokenLink
-                  ? 'Зміни діють у цій вкладці. Щоб залишити їх, натисни «Зберегти набір».'
-                  : storage
-                    ? 'Збірка зберігається в цьому браузері.'
-                    : 'Сховище браузера недоступне. Збірка діє до закриття сторінки.'}
+                {game.state
+                  ? 'Дані з гри доступні лише для читання. Ручні зміни зберігаються окремо.'
+                  : linkedFile || brokenLink
+                    ? 'Зміни діють у цій вкладці. Щоб залишити їх, натисни «Зберегти набір».'
+                    : storage
+                      ? 'Збірка зберігається в цьому браузері.'
+                      : 'Сховище браузера недоступне. Збірка діє до закриття сторінки.'}
               </Text>
             </VStack>
           </LayoutContent>
@@ -1068,9 +1090,10 @@ function Content() {
   )
 }
 export default function Dashboard() {
+  const game = useGameParty()
   return (
     <Theme theme={themes.gothic} mode="dark">
-      <Content />
+      <Content key={game.key} game={game} />
     </Theme>
   )
 }

@@ -225,6 +225,7 @@ final class AiMap
 				case "/api/zones" -> zones();
 				case "/api/npcs" -> npcs(q.getOrDefault("q", ""));
 				case "/api/bots" -> bots();
+				case "/api/party-build" -> "GET".equals(ex.getRequestMethod()) ? AiMapParty.json(q.get("player")) : null;
 				case "/api/rank" -> AiMapRank.json(); // The page "Rating": all the characters and the clans.
 				case "/api/rank/history" -> AiMapRank.historyJson(); // The totals of every day.
 				case "/api/siege" -> AiSiegeWar.json("1".equals(q.get("all"))); // Core 26.11: castles, gates, flags, squads.

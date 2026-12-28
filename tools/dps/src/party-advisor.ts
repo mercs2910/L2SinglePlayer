@@ -2,6 +2,7 @@ import {
   db,
   supportJobs,
   supportPool,
+  trainingOf,
   learned,
   overlaps,
   removableBerserker,
@@ -81,10 +82,16 @@ const massSpells = new Map(
 )
 function providers(members: Supporter[]) {
   const available = new Map<number, Supporter>()
-  for (const { job, level } of members)
-    if (supportJobs.includes(job) && level > (available.get(job)?.level ?? 0))
-      available.set(job, { job, level })
-  return [...available.values()]
+  const trained: Supporter[] = []
+  for (const member of members) {
+    const { job, level } = member
+    if (!supportJobs.includes(job)) continue
+    const training = trainingOf(member)
+    // Two live casters of one profession can know different spells.
+    if (training) trained.push({ job, level, training })
+    else if (level > (available.get(job)?.level ?? 0)) available.set(job, { job, level })
+  }
+  return [...available.values(), ...trained]
 }
 
 function accepts(seat: Seat, p: Candidate) {
@@ -273,7 +280,7 @@ function planCasts(seats: Seat[], pool: SupportPool, request: Request) {
   // PARTY_OTHER cannot target its caster. Two casters can cover each
   // other, even when they have the same profession.
   function canReceive(seat: Seat, id: number) {
-    return !effects[id].other || seats.some((s) => s !== seat && learned(s.member, 'gives')[id])
+    return !effects[id].other || seats.some((s) => s !== seat && learned(s.actor.hero, 'gives')[id])
   }
   for (const seat of seats)
     seat.single = seat.actor
@@ -526,7 +533,7 @@ export function* partySearch(
   for (const [i, extra] of teams.entries()) {
     if (i) yield { done: i, total: teams.length }
     const all: Member[] = [...members, ...extra]
-    const roster = providers(all)
+    const roster = providers(all.map((m, i) => create(m, i).hero))
     const pool = supportPool(roster) ?? {}
     const seats = all.map((member, i): Seat => {
       const actor = create(member, i)

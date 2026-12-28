@@ -111,6 +111,12 @@ function WindowButtons() {
     </aside>
   )
 }
+function calculatorUrl() {
+  const id = new URLSearchParams(window.location.search).get('player')
+  if (id && /^[1-9]\d{0,9}$/.test(id)) return tools.dps + '?player=' + id
+  // The browser can use the only local player. A demo has no character.
+  return !nativeBridge() && id === null ? tools.dps + '?local=1' : tools.dps
+}
 function Contents() {
   const [bridge, connect] = useState<ReturnType<typeof nativeBridge>>()
   useEffect(() => connect(nativeBridge()), [])
@@ -285,7 +291,7 @@ function Contents() {
         {calculator && (
           <iframe
             {...p(s.frame, page !== 'dps' && s.hidden)}
-            src={tools.dps}
+            src={calculatorUrl()}
             title="Калькулятор білдів"
             allow="clipboard-write"
           />

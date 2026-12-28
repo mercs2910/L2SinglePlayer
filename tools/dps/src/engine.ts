@@ -113,10 +113,39 @@ function readTables(): Catalog {
   return { ...JSON.parse(strFromU8(gunzipSync(bytes))), limits: snapshot.limits, icons: snapshot.icons }
 }
 export const db = readTables()
+// The unarmed template is shared by all professions except for the mystic
+// families' lower base P.Atk, applied in stats(). Never invent a weapon.
+db.weapons[0] = {
+  id: 0,
+  name: 'Без зброї',
+  kind: 'FIST',
+  grade: 'NONE',
+  two: false,
+  reuse: 0,
+  pa: 4,
+  ma: 6,
+  speed: 300,
+  acc: 0,
+  crit: 4,
+  rand: 10,
+  skills: [],
+}
 const { classes, weapons, sets, jewels, effects, magic, servitors, limits, bonus } = db
 export type Side = 'player' | 'target'
 export type Debuff = { id: number; rank: number; side: Side }
+// Exact ranks from a game character apply only at that profession and level.
+// A hypothetical level preview still uses the normal progression tables.
+export type Training = {
+  job: number
+  level: number
+  actual: number
+  learn: Ranks
+  gives: Ranks
+  inflicts: Ranks
+}
 export type Build = {
+  training?: Training
+  partialArmor?: string
   job: number
   level: number
   weapon: number
@@ -165,10 +194,18 @@ export const grades = ['NONE', 'D', 'C', 'B', 'A', 'S']
 export const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x))
 const at = (a: number[], rank: number) => (a.length === 1 ? a[0] : a[rank - 1])
 
-export type Supporter = Pick<Build, 'job' | 'level'>
+export type Supporter = Pick<Build, 'job' | 'level' | 'training'>
 export type SupportPool = Record<number, { max: number; sources: Ranks }>
 
+export function trainingOf(b: Supporter) {
+  const t = b.training
+  return t && t.job === b.job && t.level === b.level ? t : undefined
+}
+
 export function learned(b: Supporter, tree: 'learn' | 'gives' | 'inflicts' = 'learn') {
+  const trained = trainingOf(b)
+  // supportPool removes superseded skills from its private copy.
+  if (trained) return { ...trained[tree] }
   const ranks: Ranks = {}
   // job remembers the chosen branch. Only the class attained at this level
   // and its ancestors can contribute skills, even for early custom grants.
@@ -196,9 +233,29 @@ export function restoreSupporters(saved: Supporter[] = []) {
   const roster: Supporter[] = []
   if (!Array.isArray(saved)) return roster
   for (const member of saved) {
-    if (!supportJobs.includes(member?.job) || roster.some((s) => s.job === member.job)) continue
+    if (!supportJobs.includes(member?.job)) continue
     const level = Number.isInteger(member.level) ? member.level : limits.MaximumPlayerLevel
-    roster.push({ job: member.job, level: clamp(level, 1, limits.MaximumPlayerLevel) })
+    const training = trainingOf(member)
+    const prior = roster.find((s) => s.job === member.job)
+    if (prior) {
+      // The filter has one row per profession, but live casters of the same
+      // class can know different skills. Keep the best rank of each spell.
+      if (training && prior.training) {
+        const combined = structuredClone(prior.level > level ? prior.training : training)
+        for (const tree of ['gives', 'inflicts'] as const)
+          for (const source of [prior.training, training])
+            for (const [id, rank] of Object.entries(source[tree]))
+              combined[tree][+id] = Math.max(combined[tree][+id] ?? 0, rank)
+        prior.training = combined
+        prior.level = combined.level
+      }
+      continue
+    }
+    roster.push({
+      job: member.job,
+      level: clamp(level, 1, limits.MaximumPlayerLevel),
+      ...(training && { training }),
+    })
   }
   return roster
 }
@@ -380,6 +437,8 @@ export function fitSupport(b: Build, pool: SupportPool | null) {
 }
 
 export function actualClass(b: Supporter) {
+  const trained = trainingOf(b)
+  if (trained && classes[trained.actual]) return trained.actual
   const path = lineage(b.job)
   return path[Math.min(path.length - 1, b.level >= 76 ? 3 : b.level >= 40 ? 2 : b.level >= 20 ? 1 : 0)]
 }
@@ -428,7 +487,9 @@ export function meets(b: Build, c: Condition, side: Side = 'player') {
     kind
       .split(',')
       .some(
-        (k) => k === w.kind || (!pet && (k === sets[b.armor]?.kind || (k === 'SHIELD' && hasShield(b)))),
+        (k) =>
+          k === w.kind ||
+          (!pet && (k === (sets[b.armor]?.kind ?? b.partialArmor) || (k === 'SHIELD' && hasShield(b)))),
       )
   const ok =
     (!c.kind || matches(c.kind)) &&
@@ -657,11 +718,12 @@ export function stats(b: Build) {
   const dex = bonus.DEX[base.DEX],
     wit = bonus.WIT[base.WIT],
     level = (89 + lvl) / 100
-  const plus = enchant(w, pet ? 0 : b.enchant)
+  const plus = enchant(w, pet || !b.weapon ? 0 : b.enchant)
+  const unarmedMystic = !pet && !b.weapon && [10, 25, 38, 49].includes(lineage(b.job)[0])
   // DocumentItem sets weapon values at order 0, base functions run at 1,
   // StatFunction applies multipliers at 20 and flat bonuses at 30.
   const a: Record<string, number> = {
-    pAtk: (w.pa + plus.p) * bonus.STR[base.STR] * level,
+    pAtk: ((unarmedMystic ? 3 : w.pa) + plus.p) * bonus.STR[base.STR] * level,
     pAtkSpd: w.speed * dex,
     mAtk: (w.ma + plus.m) * bonus.INT[base.INT] ** 2 * level ** 2,
     mAtkSpd: 333 * wit,

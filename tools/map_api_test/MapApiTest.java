@@ -276,6 +276,12 @@ public class MapApiTest
 		check((keep > 0) && (def > keep) && (apiCall > def) && (console > apiCall), "AiMap: AiMapApi.handle stands in the default of the dispatch, before AiConsole");
 		check(dispatch.indexOf("AiMapApi.handle") == dispatch.lastIndexOf("AiMapApi.handle"), "AiMap: one call of AiMapApi.handle");
 		check(dispatch.contains("api != null ? api :"), "AiMap: null from AiMapApi goes on as before");
+		check(dispatch.contains("case \"/api/party-build\" -> \"GET\".equals(ex.getRequestMethod()) ? AiMapParty.json(q.get(\"player\")) : null;"), "AiMap: party snapshot only reads GET and passes the selected character ID");
+		for (String id : new String[] { null, "", "-1", "0", "42", "2147483648", "99999999999", "not-a-player" })
+		{
+			final Object snapshot = parse(AiMapParty.json(id));
+			check((snapshot instanceof Map<?, ?> result) && "offline".equals(result.get("error")) && List.of().equals(result.get("members")), "AiMapParty: no fallback to sample characters for " + id);
+		}
 		final int header = dispatch.indexOf("X-AiMap");
 		check((header > 0) && (header < def), "AiMap: the X-AiMap check stays before the dispatch");
 

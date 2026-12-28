@@ -205,7 +205,7 @@ function GroupEditor({
                     job.value === String(m.job)
                       ? {
                           ...job,
-                          label: currentProfession(m),
+                          label: currentProfession({ ...m, training: selected?.build.training }),
                           description: profession(m.job) + ' → ' + db.classes[m.job].name,
                         }
                       : job,
@@ -256,7 +256,7 @@ function GroupEditor({
               trigger={
                 <Text size="sm" type="supporting" xstyle={s.tiny}>
                   {selected
-                    ? 'З набору «' + selected.name + '»'
+                    ? (selected.build.training ? 'З гри · «' : 'З набору «') + selected.name + '»'
                     : i === 0 && m.job === b.job
                       ? 'Поточне спорядження'
                       : 'Приклад спорядження'}
