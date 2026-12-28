@@ -659,7 +659,8 @@ final class AiGroup
 	boolean leadsHunt()
 	{
 		final Player p = _bot.getPlayer();
-		return _managed && (p != null) && p.isInParty() && p.getParty().isLeader(p);
+		final Party party = p == null ? null : p.getParty();
+		return _managed && (party != null) && party.isLeader(p);
 	}
 
 	/** A buffer / healer member of a managed party: no melee in ASSIST, heals and buffs only. */
@@ -961,10 +962,22 @@ final class AiGroup
 	private volatile long _awayUntil;
 	private long _nextSupplies;
 	private long _nextMarket;
+	private volatile boolean _earnFare;
+
+	boolean earnFare()
+	{
+		return _earnFare;
+	}
+
+	boolean needsEscort(Player p)
+	{
+		return AiArtisanRoute.needsEscort(p.getPlayerClass().level(), p.getDeathPenaltyBuffLevel(), p.getAdena())
+			&& AiArtisans.worker(_bot);
+	}
 
 	boolean artisanAway(long now)
 	{
-		return (now < _awayUntil) || _bot.getGoals().isOnTrip() || _bot.getQuest().artisanShotsAway(now)
+		return _earnFare || (now < _awayUntil) || _bot.getGoals().isOnTrip() || _bot.getQuest().artisanShotsAway(now)
 			|| _bot.getQuest().professionActive();
 	}
 
@@ -974,7 +987,24 @@ final class AiGroup
 		{
 			return;
 		}
-		if (_bot.getQuest().professionFocus() || (AiQuest.professionLate(p) && _bot.getQuest().prefersQuest()))
+		final var party = p.getParty();
+		final var leader = party == null ? null : party.getLeader();
+		final boolean far = (leader == null) || ((leader != p) && (p.calculateDistance3D(leader) > 4500));
+		_earnFare = !needsEscort(p) && AiArtisanRoute.recoverLocally(_earnFare, p.getPlayerClass().level(), p.getAdena(), far);
+		if (_earnFare)
+		{
+			if (_managed)
+			{
+				leave("сначала заработаю на дорогу", false);
+			}
+			return;
+		}
+		if (_managed && leadsHunt() && _bot.getQuest().isPartyQuest() && _bot.getQuest().pilgrimRun(p, now))
+		{
+			return; // The group agreed to escort this worker through the temple.
+		}
+		if (!_bot.getQuest().savingForProof(p, now)
+			&& (_bot.getQuest().professionFocus() || (AiQuest.professionLate(p) && _bot.getQuest().prefersQuest())))
 		{
 			_awayUntil = now + 2 * SLOW_GAP_MS;
 			if (_managed)
@@ -1001,7 +1031,7 @@ final class AiGroup
 		{
 			_nextMarket = now + Rnd.get(900_000, 1_500_000);
 		}
-		if ((need != null) || ((now >= _nextMarket) && !AiSupplyShare.partyInDanger(_bot, p)))
+		if ((need != null) || ((now >= _nextMarket) && !needsEscort(p) && !AiSupplyShare.partyInDanger(_bot, p)))
 		{
 			_awayUntil = now + 2 * SLOW_GAP_MS;
 			_nextSupplies = now + 300_000L;
@@ -1367,6 +1397,15 @@ final class AiGroup
 			return;
 		}
 		Player best = party.getLeader();
+		if (best == null)
+		{
+			return;
+		}
+		final AiBot guide = AiBotManager.getInstance().getBot(best.getName());
+		if (AiArtisans.worker(guide) && guide.getQuest().isPartyQuest())
+		{
+			return; // A helper leaving must not take the route away from the pilgrim.
+		}
 		for (Player m : party.getMembers())
 		{
 			if (!AiBotManager.getInstance().isBot(m))
@@ -1424,8 +1463,13 @@ final class AiGroup
 	 */
 	private String urgentAffairs(Player p)
 	{
-		final AiSupply.Rates rates = _bot.getSupply().rates();
+		final AiSupply.Rates rates = AiShotMarket.tripRates(_bot, p, _bot.getSupply().rates());
 		AiBrain.Snapshot s = AiSocial.snapshot(p, 0, Set.of());
+		if (AiArtisans.worker(_bot) && (AiBrain.recoveryAffordable(s) > 0)
+			&& p.isInParty() && (humanIn(p.getParty()) == null) && !AiSupplyShare.partyInDanger(_bot, p))
+		{
+			return "снять штраф смерти";
+		}
 		AiSupply.Line low = AiSupply.needed(s, rates, Math.max(0, s.adena() - s.travelReserve()), s.bank());
 		if (low != null)
 		{
@@ -1439,6 +1483,10 @@ final class AiGroup
 					low = AiSupply.needed(s, rates, Math.max(0, s.adena() - s.travelReserve()), s.bank());
 				}
 			}
+		}
+		if ((low != null) && needsEscort(p))
+		{
+			low = null; // Stay with the party until the first scroll is affordable.
 		}
 		if ((low != null) && p.isInParty() && (humanIn(p.getParty()) == null)) // Core 05.12: with a live player (it helps him) - asking only.
 		{
@@ -2005,8 +2053,9 @@ final class AiGroup
 	void leave(String why, boolean supplies)
 	{
 		final Player p = _bot.getPlayer();
-		final String leader = (p != null) && p.isInParty() && (p.getParty().getLeader() != null) ? p.getParty().getLeader().getName() : null;
-		final Party party = (p != null) && p.isInParty() ? p.getParty() : null;
+		final Party party = p == null ? null : p.getParty();
+		final Player guide = party == null ? null : party.getLeader();
+		final String leader = guide == null ? null : guide.getName();
 		if (p != null)
 		{
 			if (p.isInParty())

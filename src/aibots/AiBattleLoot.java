@@ -40,9 +40,12 @@ final class AiBattleLoot
 	static void loot(Player p, long now)
 	{
 		CLAIMS.entrySet().removeIf(e -> e.getValue().until <= now || !e.getKey().isSpawned());
-		if (!p.isInParty() || !AiBotManager.getInstance().isBot(p) || !AiBattleSkills.ready(p) || p.isAttackingNow() || p.isMovementDisabled()
+		final var group = p.getParty();
+		if ((group == null) || !AiBotManager.getInstance().isBot(p) || !AiBattleSkills.ready(p) || p.isAttackingNow() || p.isMovementDisabled()
 			|| AiBag.lowRoom(p) || !p.isInventoryUnder90(false)) return;
-		List<Player> party = p.getParty().getMembers();
+		List<Player> party = group.getMembers();
+		final Player leader = group.getLeader();
+		if ((leader == null) || (p.getParty() != group)) return;
 		boolean bard = AiBattleLine.bard(p);
 		if (!collects(bard, AiGroup.isSupport(p), party.stream().anyMatch(m -> AiBattleLine.bard(m) && !m.isAlikeDead()
 			&& AiBotManager.getInstance().isBot(m) && m.calculateDistance3D(p) < 1500))) return;
@@ -63,7 +66,7 @@ final class AiBattleLoot
 		// Never ahead of the tank and never near a monster that has not joined the fight yet.
 		Player front = null;
 		for (Player m : party) if (AiGroup.isTank(m) && !m.isAlikeDead() && m.calculateDistance3D(p) < 1500) front = m;
-		if (front == null) front = p.getParty().getLeader();
+		if (front == null) front = leader;
 		List<Monster> quiet = new ArrayList<>();
 		for (Monster m : World.getVisibleObjectsInRange(p, Monster.class, FAR + 600))
 			if (!m.isAlikeDead() && m.isAggressive() && !threats.contains(m)) quiet.add(m);
@@ -71,7 +74,6 @@ final class AiBattleLoot
 		final var drops = World.getVisibleObjectsInRange(p, Item.class, reach);
 		if (drops.isEmpty()) return;
 		final AiBot bot = AiBotManager.getInstance().getBot(p.getName());
-		final Player leader = p.getParty().getLeader();
 		final var ranks = AiStoreHunt.items(AiSpoilTrip.follows(bot, leader) ? leader : AiCrew.captain(bot));
 		int bestRank = Integer.MAX_VALUE;
 		int distance = reach;

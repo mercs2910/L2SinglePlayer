@@ -1333,6 +1333,12 @@ public final class AiBrain
 	 */
 	public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold)
 	{
+		return planTrip(s, saveShare, rates, weaponUnsold, false);
+	}
+
+	/** A worker with a death penalty pays for the missing scrolls before a multi-hour stock of shots. */
+	static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold, boolean recoveryFirst)
+	{
 		final Profile p = s.profile();
 		final Map<Integer, Integer> buy = new LinkedHashMap<>();
 		// 0. Money for the road first (R1): the gatekeeper to the next hunting zone is never spent on supplies.
@@ -1343,12 +1349,21 @@ public final class AiBrain
 		// ADR-0074 (owner quiz 16.12: "enough for a weapon of its grade - it goes to town at once and buys"): the price of that weapon is kept from
 		// the consumables and the scrolls, they are paid from the rest (0 - no weapon is bought now).
 		final long money = (long) cash0 + bank0;
-		final int hold = weaponUnsold ? 0 : (int) Math.min(Math.min(money, Integer.MAX_VALUE), AiGearDeal.weaponHold(s));
-		final int supplyCash = (int) Math.min(cash0, money - hold);
-		final int supplyBank = (int) Math.min(bank0, money - hold - supplyCash);
+		final int recoveryId = recoveryFor(s.level());
+		final AiData.Supply recovery = AiData.getSupply(recoveryId);
+		final int first = recoveryFirst ? recoveryAffordable(s) : 0;
+		final int cost = first == 0 ? 0 : first * recovery.price();
+		final int hold = weaponUnsold ? 0 : (int) Math.min(Math.min(money - cost, Integer.MAX_VALUE), AiGearDeal.weaponHold(s));
+		final int supplyCash = (int) Math.min(Math.max(0, cash0 - cost), money - cost - hold);
+		final int supplyBank = (int) Math.min(bank0, money - cost - hold - supplyCash);
 		final int supplyMoney = (int) Math.min(Integer.MAX_VALUE, money - hold);
-		int budget = supplyMoney;
+		int budget = supplyMoney - cost;
 		final StringBuilder why = new StringBuilder();
+		if (first > 0)
+		{
+			buy.put(recoveryId, first);
+			why.append(' ').append(recovery.name()).append(" x").append(first).append(" (death penalty ").append(s.deathPenalty()).append(')');
+		}
 		final Map<Integer, Integer> counts = new HashMap<>(s.bag());
 		s.wh().forEach((k, v) -> counts.merge(k, v, Integer::sum));
 		// 1. Core 05.12 (user quiz 05.12): the consumables - HP / CP potions, the weapon's shots, the bow's arrows, the pet's supplies, the
@@ -1371,10 +1386,8 @@ public final class AiBrain
 		// penalty at a death was 7-10 on average - P. Atk x0.41-0.47, P. Def x0.53-0.59, 410 trips "штраф смерти" bought 10 scrolls in
 		// all: at most 3 a trip from a sixth of the bag money, a B / A scroll costs 28 000 / 48 000): the whole penalty is an essential
 		// now - one scroll per level, from the bag and the bank, up to 80% of what is left after potions, shots and escape scrolls.
-		final int recoveryId = recoveryFor(s.level());
-		final AiData.Supply recovery = AiData.getSupply(recoveryId);
 		final int scrolls = s.deathPenalty() - s.bag().getOrDefault(recoveryId, 0);
-		if ((scrolls > 0) && buyable(recovery))
+		if (!recoveryFirst && (scrolls > 0) && buyable(recovery))
 		{
 			final int n = Math.min(scrolls, ((budget * 4) / 5) / Math.max(1, recovery.price()));
 			if (n > 0)

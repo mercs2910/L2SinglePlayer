@@ -1061,6 +1061,16 @@ final class StoreChecks {
         away.setLong(runner.getGroup(),System.currentTimeMillis()+60000);
         AiArtisans.sync(captain);
         check(!runner.getPlayer().isInParty() && noSmith.get(55).getPlayer().isInParty(),"an artisan on a supply trip is free to travel alone");
+        var solo = runner.getPlayer();
+        var colleague = noSmith.get(43).getPlayer();
+        AiSocial.leaveParty(colleague);
+        check(!colleague.isInParty() && !solo.isInParty(), "both workers are on separate errands");
+        check(AiRival.sameSide(solo, colleague) && AiRival.sameSide(colleague, solo)
+            && AiCombat.own(solo, colleague) && AiCombat.own(colleague, solo),
+            "workers of the same captain share a camp and never target each other during solo errands");
+        check(!AiRival.sameSide(solo, outsider) && !AiCombat.own(solo, outsider)
+            && !AiRival.sameSide(captain, outsider) && !AiCombat.own(captain, outsider),
+            "a missing workshop owner does not make strangers allies");
         away.setLong(runner.getGroup(),0L);
         artisanParty(1,Set.of(55,17,43,34),null);
         pass("artisan can run a solo errand and rejoin the same independent party");
@@ -1096,7 +1106,50 @@ final class StoreChecks {
         check(qty(p,IRON)==0 && stock(IRON)==7 && qty(p,1804)==1,"surplus to the right store, shot scroll retained");
         AiNotices.tick(captain,System.currentTimeMillis());
         ArtisanQuestChecks.verify(second);
+        GuildsmanChecks.verify();
+        ProsperityChecks.verify();
+        FateChecks.verify();
+        MaestroChecks.verify();
+        TrialSummonsChecks.verify();
+        ChallengerChecks.verify();
+        check(AiQuest.requiredLevel(211, 8) == 36 && AiQuest.requiredLevel(215, 12) == 36
+            && AiQuest.requiredLevel(217, 11) == 38 && AiQuest.requiredLevel(219, 14) == 38
+            && AiQuest.requiredLevel(221, 3) == 38 && AiQuest.requiredLevel(215, 2) == 0, "intermediate quest levels");
+        check(AiHunt.requiredSpell(27099) == 1031 && AiHunt.requiredSpell(27131) == 1177
+            && AiHunt.requiredSpell(27130) == 0, "only two Reformer encounters restrict attacks");
+        check(AiBattleSkills.closeGuard(42,13,62,true) && !AiBattleSkills.closeGuard(42,13,62,false)
+            && !AiBattleSkills.closeGuard(42,13,180,true) && !AiBattleSkills.closeGuard(42,35,62,true),
+            "only a nearby low-level attacker interrupts the journey");
+        pass("second class trials, summons, level gates and spells");
+        check(AiPilgrimQuest.landing(-53001,191425,-3576) && !AiPilgrimQuest.landing(-53001,191425,-4808)
+            && !AiPilgrimQuest.landing(-60816,182384,-4821), "wait for help on the temple landing only");
         ArtisanGearChecks.verify(captain,List.copyOf(second.values()));
+        // Exercise the same kill-credit rule as both the battle director and autoplay.
+        var pilgrim=second.get(17);
+        var priest=pilgrim.getPlayer();
+        var escort=second.get(55).getPlayer();
+        var group=priest.getParty();
+        var originalLeader=group.getLeader();
+        var active=AiQuest.class.getDeclaredField("_active");
+        var cond=AiQuest.class.getDeclaredField("_cond");
+        active.setAccessible(true);
+        cond.setAccessible(true);
+        var journal=pilgrim.getQuest();
+        var originalPlan=active.get(journal);
+        int originalCond=cond.getInt(journal);
+        priest.getStat().setLevel((byte)37);
+        priest.setPlayerClass(15);
+        AiSocial.setLeader(group,priest);
+        active.set(journal,AiQuestPlan.get(215));
+        cond.setInt(journal,3);
+        check(AiPilgrimQuest.letPilgrimFinish(escort,27116) && !AiPilgrimQuest.letPilgrimFinish(priest,27116)
+            && !AiPilgrimQuest.letPilgrimFinish(escort,20228), "protect only the pilgrim's Lava Salamander");
+        cond.setInt(journal,4);
+        check(!AiPilgrimQuest.letPilgrimFinish(escort,27116),"normal combat after receiving the Essence");
+        active.set(journal,originalPlan);
+        cond.setInt(journal,originalCond);
+        AiSocial.setLeader(group,originalLeader);
+        pass("temple escort, personal quest kill and normal combat after the drop");
         // Advance only the second fixture to exercise AI spell selection after the class change.
         for(var entry:second.entrySet()){
             var worker=entry.getValue().getPlayer();

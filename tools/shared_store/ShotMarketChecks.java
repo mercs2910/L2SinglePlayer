@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.l2jmobius.gameserver.data.xml.RecipeData;
+import org.l2jmobius.gameserver.data.xml.SkillData;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
 import org.l2jmobius.gameserver.entity.zone.ZoneId;
@@ -60,8 +61,39 @@ final class ShotMarketChecks {
         return AiBazaar.lotsOf(id(p)).stream().filter(l->l.lines.stream().anyMatch(x->x.itemId==D)).findFirst().orElseThrow();
     }
 
+    private static void personalSupply() throws Exception {
+        var p=player("SupplyForge",56,false);
+        var bot=registerBot(p);
+        p.getStat().setLevel((byte)22);
+        p.addSkill(SkillData.getInstance().getSkill(172,2),false);
+        p.getInventory().equipItem(give(p,158,1));
+        p.setInsideZone(ZoneId.PEACE,true);
+        p.fullRestore();
+        give(p,57,24000);
+        check(AiSocial.weaponGrade(p)==1 && bot.getBazaar().budget(p)==0,"first profession, no speculative market funds");
+        check(AiShotMarket.planSupply(bot,p,D,1350)==null,"no personal craft without a recipe");
+        give(p,SCROLL,1);
+        check(AiShotMarket.learn(bot,p,RecipeData.getInstance().getRecipeByItemId(SCROLL)),"artisan learns the D scroll");
+        var order=AiShotMarket.planSupply(bot,p,D,1350);
+        check(order!=null && order.count()>=156 && order.count()%156==0,"realistic low-level shopping plan "+order);
+        int batches=order.count()/156;
+        check(order.parts().equals(java.util.Map.of(CRYSTAL,batches,ORE,3*batches)),"only crystals and ore go to merchants "+order);
+        give(p,ORE,3*batches);
+        int money=p.getAdena();
+        check(AiShotMarket.finishSupply(bot,p,order)==0 && qty(p,ORE)==3*batches,"no fake crystals on an incomplete trip");
+        give(p,CRYSTAL,batches);
+        var stocked=AiShotMarket.planSupply(bot,p,D,1350);
+        check(stocked!=null && stocked.parts().isEmpty(),"no repurchase of held materials");
+        double mp=p.getCurrentMp();
+        check(AiShotMarket.finishSupply(bot,p,order)==order.count() && qty(p,D)==order.count(),"known recipe crafted personally");
+        check(qty(p,ORE)==0 && qty(p,CRYSTAL)==0 && p.getCurrentMp()<=mp-40*batches+1,"personal inputs and MP charged");
+        check(p.getAdena()==money && AiShotMarket.lots(p)==0 && AiShotMarket.finishSupply(bot,p,order)==0,"no NPC fee, double craft or sale of own supply");
+        pass("level 22 smith uses learned D recipe and real materials despite having no speculative market budget");
+    }
+
     static void seed() throws Exception {
         catalog();
+        personalSupply();
         var first=player("MarketAnvil",57,false);
         var second=player("MarketForge",57,false);
         var buyer=player("MarketBuyer",9,false);

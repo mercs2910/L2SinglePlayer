@@ -203,7 +203,20 @@ final class AiRival
 
 	// ---------------------------------------------------------------- sides
 
-	/** Party, clan or alliance - never rivals. */
+	private static int workerOwner(Player p)
+	{
+		final AiBot bot = botOf(p);
+		return ((bot != null) && (bot.getPlayer() == p)) ? AiArtisans.ownerId(bot) : 0;
+	}
+
+	/** Workers leave the party for individual class trials, often in the same camp. */
+	private static boolean sameWorkshop(Player a, Player b)
+	{
+		final int owner = workerOwner(a);
+		return (owner > 0) && (owner == workerOwner(b));
+	}
+
+	/** Party, clan, alliance or workers of the same captain - never rivals. */
 	static boolean sameSide(Player a, Player b)
 	{
 		if ((a.getParty() != null) && (a.getParty() == b.getParty()))
@@ -214,7 +227,7 @@ final class AiRival
 		{
 			return true;
 		}
-		return (a.getAllyId() > 0) && (a.getAllyId() == b.getAllyId());
+		return ((a.getAllyId() > 0) && (a.getAllyId() == b.getAllyId())) || sameWorkshop(a, b);
 	}
 
 	/** The player and his party members (lower-case names). */
@@ -354,7 +367,8 @@ final class AiRival
 
 	private static boolean quarrel(Player me, Player other)
 	{
-		return quarrelHere(me.isInsideZone(ZoneId.PEACE), other.isInsideZone(ZoneId.PEACE)) && dividesPlace(me.getLevel(), other.getLevel());
+		return quarrelHere(me.isInsideZone(ZoneId.PEACE), other.isInsideZone(ZoneId.PEACE)) && dividesPlace(me.getLevel(), other.getLevel())
+			&& !sameWorkshop(me, other);
 	}
 
 	private void onSteal(Player killer, Attackable mob)

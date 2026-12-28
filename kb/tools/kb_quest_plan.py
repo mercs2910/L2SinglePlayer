@@ -183,7 +183,7 @@ class Builder:
 		self.log.append(f"  quest {qid}: hunt step from the script - {name} ({item}) of {len(mobs)} monsters with spawns (onKill drop, no journal count)")
 
 	# ------------------------------------------------------------ script events
-	def action_events(self, src):
+	def action_events(self, src, qid=None):
 		"""onEvent labels whose branch changes the quest (accept, give, take, finish)."""
 		m = re.search(r"\bonEvent\s*\([^)]*\)\s*\{", src)
 		if not m:
@@ -197,11 +197,13 @@ class Builder:
 		actions, alls = [], []
 		for i, (pos, label) in enumerate(labels):
 			nxt = labels[i + 1][0] if i + 1 < len(labels) else len(body)
+			# Raldo and Valkon accept either answer. A shared case label has no body of its own.
+			if qid in (211, 216) and re.fullmatch(r'case\s+"[^"]+"\s*:\s*', body[pos:nxt]):
+				nxt = labels[i + 2][0] if i + 2 < len(labels) else len(body)
 			chunk = body[pos:nxt]
 			alls.append(label)
 			if ACTION_CALLS.search(chunk):
 				actions.append(label)
-		# Labels sharing one block (case "a": case "b": { ... }) - the action belongs to all of them.
 		return sorted(set(actions)), sorted(set(alls))
 
 	# ------------------------------------------------------------ class change
@@ -384,6 +386,41 @@ class Builder:
 				break
 		return [list(p) for p in out]
 
+	@staticmethod
+	def fixed_spawns(src):
+		"""Coordinates of addSpawn calls using literal x, y, z in the trial scripts."""
+		ids = dict(re.findall(r"\b([A-Z_][A-Z0-9_]*)\s*=\s*(\d+)\s*;", src))
+		calls = re.findall(r"addSpawn\(\s*(\w+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,", src)
+		return {int(ids[name]): [int(x), int(y), int(z)] for name, x, y, z in calls if name in ids}
+
+	def profession_target(self, qid, cond, fixed):
+		"""Targets missing from the client journal. Script spawns need an anchor even without a static NPC."""
+		# Martankus is inside the cave. Dorf advances the trial without buying Gerald's optional book.
+		# Lockirin and Balanki start the first of the parallel errands in their respective trials.
+		npc = {(215, 2): 30649, (215, 7): 30651, (221, 1): 30531, (231, 1): 30533}.get((qid, cond))
+		if npc:
+			pos = spawns_of(self.npcs[npc])[0][:3]
+		elif qid == 211 and cond in (7, 10):
+			# Raldo appears where Baraham / Succubus Queen died.
+			npc = 30646
+			pos = spawns_of(self.npcs[27113 if cond == 7 else 27114])[0][:3]
+		elif (qid, cond) == (219, 10):
+			npc, pos = 30613, spawns_of(self.npcs[30476])[0][:3]  # Spirit at Kaira
+		elif (qid, cond) in ((225, 17), (227, 7)):
+			npc = 30628 if qid == 225 else 30732  # Treasure chest / rescued pilgrim.
+			pos = fixed[npc]
+		if npc:
+			return {"do": "talk", "npc": npc, "npc_name": self.npcs[npc]["name"], "xyz": list(pos)}
+		if qid == 227 and cond in (2, 6, 8, 12, 15):
+			# Aruraune appears at the seventh Revenant. The other monsters have fixed addSpawn locations.
+			if cond == 2:
+				mob, spots = 27128, self.spots_for([27099], None)
+			else:
+				mob = {6: 27129, 8: 27130, 12: 27131, 15: 27132}[cond]
+				spots = [fixed[mob] + [1]]
+			return {"do": "kill", "mobs": [mob], "spots": spots, "mob_levels": [self.npcs[mob]["level"]] * 2, "quest_spawned": True}
+		return None
+
 	def build_quest(self, qid):
 		q, j = self.quests.get(qid), self.journal.get(qid)
 		if not q or not j or not j.get("on_server"):
@@ -400,9 +437,20 @@ class Builder:
 		qitems = {i["id"] for i in q.get("quest_items", [])}
 		kill_ids = [k["id"] for k in q.get("kill_npcs", [])]
 		steps, problems = [], []
+		src = self.java_of(q["script"])
+		fixed = self.fixed_spawns(src) if qid in (225, 227) else {}
 		jsteps = sorted(j["steps"], key=lambda s: s["cond"])
 		for s in jsteps:
 			step = {"cond": s["cond"]}
+			target = self.profession_target(qid, s["cond"], fixed)
+			if target:
+				steps.append(dict(step, **target, title=s["title"]))
+				continue
+			# onKill grants these items, but the journal describes the fights in prose only.
+			drop = {(215, 10): (2729, 1), (215, 13): (2732, 1), (227, 1): (2831, 7)}.get((qid, s["cond"]))
+			if drop:
+				item, count = drop
+				s = dict(s, items=[{"id": item, "name": self.items[item]["name"], "count": count}])
 			if qid == 417 and s["cond"] in (4, 6, 8):
 				# The journal repeats the collected jars / beads on return. Toma moves every 30 minutes,
 				# so the quest engine resolves his position at each visit instead of using a static spawn.
@@ -418,6 +466,9 @@ class Builder:
 			hunted = self.hunted_names(text, xyz)
 			items = []
 			for it in s.get("items") or []:
+				if (qid, s["cond"], it["id"]) == (221, 7, 1458):
+					# D crystals are a crafting cost for the key at cond 8. No quest monster drops them.
+					continue
 				c = collect.get(it["id"])
 				mobs = (c or {}).get("from_npcs") or hunted
 				if qid == 413 and it["id"] in (1264, 1268):
@@ -447,7 +498,11 @@ class Builder:
 						spawners = [m for m in spawners if m in hunted]
 					if spawners:
 						for i in items:
-							i["mobs"] = sorted(set(i["mobs"]) | set(spawners))
+							sources = spawners
+							if qid == 217 and s["cond"] == 2:
+								# Lireins summon Luell for Breath of Winds, dryads summon Actea for Seed of Verdure.
+								sources = [20036, 20044] if i["id"] == 2746 else [20013, 20019]
+							i["mobs"] = sorted(set(i["mobs"]) | set(sources))
 						step["spawned_by"] = spawners
 						step["spots"] = self.spots_for(spawners, xyz)
 						self.log.append(f"  quest {qid} cond {s['cond']}: {spawned} spawned by killing {spawners}")
@@ -477,7 +532,6 @@ class Builder:
 			problems.append("too many steps without a known target")
 		if not steps or problems:
 			return None, "; ".join(problems) or "no steps"
-		src = self.java_of(q["script"])
 		# Core 16.11: a hunt step where each monster counts only with its own order item in the bag (Q105) - "picks" for the engine.
 		picks = self.kill_picks(src)
 		if picks:
@@ -487,7 +541,7 @@ class Builder:
 					st["picks"] = [{"have": picks[mm], "mobs": [mm], "spots": self.spots_for([mm], None)} for mm in mobs]
 					self.log.append(f"  quest {qid} cond {st['cond']}: monster by item {{{', '.join(f'{picks[mm]}: {mm}' for mm in mobs)}}}")
 		self.script_fixes(qid, q, src, steps)
-		actions, all_events = self.action_events(src)
+		actions, all_events = self.action_events(src, qid)
 		sp = start["spawns"][0]
 		# Time estimate (minutes) and value (adena equivalent) for choosing.
 		minutes = 0.0

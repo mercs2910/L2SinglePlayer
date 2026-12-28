@@ -29,7 +29,42 @@ final class AiArtisanRoute
 	 * Keep the low-level resource window open and do not oscillate on every small drop. */
 	static boolean earnFirst(boolean earning, int level, long adena)
 	{
-		return (level >= 12) && (level < 20) && (adena < (earning ? 2500 : 1100));
+		return (level >= 12) && (level < 40) && (adena < (earning ? 2500 : 1100));
+	}
+
+	/** Do not keep sending a broke worker across the continent on foot after death. */
+	static boolean recoverLocally(boolean earning, int tier, long adena, boolean separated)
+	{
+		return (tier == 1) && separated && (adena < (earning ? 3500 : 1100));
+	}
+
+	// With a severe death penalty a penniless apprentice cannot even earn a fare alone.
+	static boolean needsEscort(int tier, int penalty, int cash)
+	{
+		return (tier == 1) && (penalty >= 3) && (cash < 9000);
+	}
+
+	static boolean injured(Player p)
+	{
+		return (p.getPlayerClass().level() == 1) && ((p.getLevel() < 20) || (p.getDeathPenaltyBuffLevel() >= 3));
+	}
+
+	static boolean needsRecovery(Player p)
+	{
+		final var party = p.getParty();
+		final Player leader = party == null ? null : party.getLeader();
+		return injured(p) || ((p.getPlayerClass().level() == 1) && (leader != null)
+			&& (leader.getLevel() - p.getLevel() > AiGroup.BAND_MYSTIC));
+	}
+
+	static boolean needsRest(int tier, int penalty, double hp)
+	{
+		return (tier == 1) && (penalty >= 3) && (hp < 0.80);
+	}
+
+	static boolean canPayClass(int cash, int fee)
+	{
+		return ((long) cash - fee) >= 4000 + AiJourney.RESERVE;
 	}
 
 	static int recoveryLevel(int level, int work, long adena, int penalty, int failures)
@@ -53,6 +88,34 @@ final class AiArtisanRoute
 		return (camp.lvlMedian() <= level - 2) && (camp.lvlMax() <= level + 1);
 	}
 
+	// The party cap starts at the most experienced member plus group bonuses.
+	// A level 22 collector with a level 24 companion was sent against level 27
+	// suppliers, surrounded by level 30-34 orcs, even with no shots for the new weapon.
+	static int recipeCap(int cap, int leader, boolean equipped, boolean recovering)
+	{
+		if ((leader < 20) || (leader >= 40))
+		{
+			return cap;
+		}
+		return Math.min(cap, leader + (recovering ? 0 : equipped ? 3 : 1));
+	}
+
+	private static int recipeCap(Player lead, int cap)
+	{
+		final int level = lead.getLevel();
+		if ((level < 20) || (level >= 40))
+		{
+			return cap;
+		}
+		final int grade = AiSocial.weaponGrade(lead);
+		final boolean equipped = (grade >= AiBrain.gradeForLevel(level)) && (AiHunt.gearLag(lead) == 0)
+			&& (lead.getInventory().getInventoryItemCount(AiBrain.shotFor(AiSocial.profile(lead), grade), -1) > 0);
+		final AiBot bot = AiBotManager.getInstance().getBot(lead.getName());
+		final boolean recovering = (lead.getDeathPenaltyBuffLevel() > 0)
+			|| ((bot != null) && (bot.getHunt().recentDeaths() > 0));
+		return recipeCap(cap, level, equipped, recovering);
+	}
+
 	AiFarm.Target choose(Player lead, int level, int cap, IntSupplier work, Supplier<Set<Integer>> excluded, long adena, long now)
 	{
 		final var party = lead.getParty();
@@ -62,11 +125,18 @@ final class AiArtisanRoute
 		}
 		final var wanted = AiStoreHunt.items(lead);
 		_earning = earnFirst(_earning, level, lead.getAdena());
-		if (wanted.isEmpty() || _earning)
+		if (wanted.isEmpty() || _earning || party.getMembers().stream().anyMatch(AiArtisanRoute::needsRecovery))
 		{
 			_target = null;
 			_wanted = Map.of();
 			return null;
+		}
+		cap = recipeCap(lead, cap);
+		if ((level >= 20) && (level < 40))
+		{
+			final int weakest = party.getMembers().stream().filter(p -> p.isOnline() && !p.isAlikeDead())
+				.mapToInt(Player::getLevel).min().orElse(level);
+			cap = Math.min(cap, weakest + 3);
 		}
 		final boolean spoil = party.getMembers().stream().anyMatch(p -> p.isOnline() && !p.isAlikeDead()
 			&& (p.getInstanceId() == lead.getInstanceId()) && AiSpoiler.is(p)
@@ -140,7 +210,8 @@ final class AiArtisanRoute
 		for (Source source : choices)
 		{
 			final var zone = AiData.getZone(source.mob().zoneId());
-			if ((zone == null) || (zone.lvlMedian() < AiHunt.zoneFloor(level)) || !reachable.test(zone))
+			if ((zone == null) || (zone.lvlMedian() < AiHunt.zoneFloor(level))
+				|| ((level >= 20) && (level < 40) && (zone.lvlMax() > cap + 1)) || !reachable.test(zone))
 			{
 				continue;
 			}

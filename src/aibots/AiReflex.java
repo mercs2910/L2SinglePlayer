@@ -129,6 +129,20 @@ final class AiReflex
 	{
 		final List<Integer> autoSkills = player.getAutoUseSettings().getAutoSkills();
 		final List<Integer> want = AiTactics.autoSkills(player);
+		final AiBot bot = AiBotManager.getInstance().getBot(player.getName());
+		final int spell = ((bot != null) && (bot.getPlayer() == player)) ? bot.getHunt().trialSpell() : 0;
+		if (spell > 0)
+		{
+			want.clear();
+			want.add(spell);
+		}
+		else if ((bot != null) && AiArtisans.worker(bot) && (player.getPlayerClass().level() == 1)
+			&& (want.size() == 1) && want.contains(1031) && (player.getKnownSkill(1177) != null))
+		{
+			// Disrupt Undead alone leaves both healers defenceless against living guards.
+			// The core checks the target of each spell and skips the unusable one.
+			want.add(1177);
+		}
 		want.removeIf(id -> AiBattleKit.off(player, id));
 		if (!autoSkills.equals(want))
 		{
@@ -898,11 +912,19 @@ final class AiReflex
 			return; // Local 24.12: the crew pays together in a town (AiCrewProf) or earns it by the class quests.
 		}
 		final int fee = AiBrain.professionFee(tier);
-		if ((fee < 0) || (player.getLevel() < AiBrain.professionLevel(tier)) || (player.getAdena() < fee) || _bot.getQuest().prefersQuest())
+		if ((fee < 0) || (player.getLevel() < AiBrain.professionLevel(tier)) || !canPayOwnFee(player, tier, fee) || _bot.getQuest().prefersQuest())
 		{
 			return;
 		}
 		buyProfession(player, current, fee, 0);
+	}
+
+	// A worker paying from its own bag still needs to get back to the party.
+	// Owner-approved tuition is accounted for separately, with its exact split.
+	private boolean canPayOwnFee(Player p, int tier, int fee)
+	{
+		return ((tier == 1) && AiArtisans.worker(_bot)) ? AiArtisanRoute.canPayClass(AiTrip.spendable(p), fee)
+			: p.getAdena() >= fee;
 	}
 
 	/** The captain's share, if any, has already been debited by AiTuition. Keep the full price in the event. */
@@ -1091,7 +1113,7 @@ final class AiReflex
 					dbg("LEVEL", "profession due, earned by the class quests instead of buying (AiQuest)");
 				}
 			}
-			else if (due && (player.getAdena() < fee))
+			else if (due && !canPayOwnFee(player, tier, fee))
 			{
 				LOGGER.info("AiBot: " + _bot.getName() + " wants the next profession but has " + player.getAdena() + "/" + fee + " adena.");
 			}

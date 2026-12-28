@@ -1,5 +1,6 @@
 package org.l2jmobius.gameserver.aibots;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -122,6 +123,105 @@ final class AiArtisanRecipes
 			&& (from.calculateDistance3D(p) <= 2000);
 	}
 
+	/** The smith shops separately from the group. Look up the actual equipment of the assigned workers. */
+	static int spiritNeeded(AiBot smith, Player p, int grade)
+	{
+		final var owner = AiArtisans.owner(smith);
+		if ((owner == null) || (AiArtisans.smith(owner) != smith))
+		{
+			return 0;
+		}
+		final int plain = AiBrain.plainSpiritshotFor(grade);
+		final int blessed = AiBrain.shotOf(true, grade);
+		if ((AiShotMarket.unlisted(p, plain) > 0) || (AiShotMarket.unlisted(p, blessed) > 0))
+		{
+			return 0;
+		}
+		for (AiBot worker : AiArtisans.members(owner))
+		{
+			final Player mage = worker.getPlayer();
+			if ((mage != null) && (AiSocial.weaponGrade(mage) == grade) && (emptyFor(p, mage) == plain))
+			{
+				// A normal batch costs less. A learned blessed recipe is also usable when the normal scroll is still missing.
+				final var f = AiShotMarket.formulas().get(plain);
+				return (f != null) && AiShotMarket.known(p, f.recipe()) ? plain : blessed;
+			}
+		}
+		return 0;
+	}
+
+	/** One leftover shot may be too few for a weapon charge. Plain spiritshots also work until blessed ones arrive. */
+	private static int emptyFor(Player smith, Player to)
+	{
+		final int grade = AiSocial.weaponGrade(to);
+		final var profile = AiSocial.profile(to);
+		final var weapon = to.getActiveWeaponItem();
+		if ((grade < 1) || (profile == null) || (weapon == null))
+		{
+			return 0;
+		}
+		final int shot = AiBrain.shotFor(profile, grade);
+		final int plain = AiBrain.plainSpiritshotFor(grade);
+		final int charge = profile.mage() ? weapon.getSpiritShotCount() : weapon.getSoulShotCount();
+		if ((charge <= 0) || (to.getInventory().getInventoryItemCount(shot, -1) >= charge)
+			|| (profile.mage() && (to.getInventory().getInventoryItemCount(plain, -1) >= charge)))
+		{
+			return 0;
+		}
+		return profile.mage() && (smith.getInventory().getItemByItemId(shot) == null) ? plain : shot;
+	}
+
+	/** Split a small first batch between nearby workers on their return from town. Never take a sale, a warehouse stack or raid loot. */
+	private static void shareShots(AiBot smith, Player p, List<AiBot> party)
+	{
+		final Map<Integer, List<AiBot>> needs = new HashMap<>();
+		for (AiBot other : party)
+		{
+			final Player to = other.getPlayer();
+			if ((to == p) || !together(p, to) || (AiArtisans.ownerId(other) != AiArtisans.ownerId(smith)))
+			{
+				continue;
+			}
+			final int shot = emptyFor(p, to);
+			if ((shot > 0) && (p.getInventory().getItemByItemId(shot) != null))
+			{
+				needs.computeIfAbsent(shot, k -> new ArrayList<>()).add(other);
+			}
+		}
+		for (var entry : needs.entrySet())
+		{
+			final int shot = entry.getKey();
+			final var f = AiShotMarket.formulas().get(shot);
+			if ((f == null) || !AiShotMarket.known(p, f.recipe()))
+			{
+				continue;
+			}
+			final int keep = AiBrain.shotOf(false, AiSocial.weaponGrade(p)) == shot ? 1 : 0;
+			int left = entry.getValue().size() + keep;
+			for (AiBot other : entry.getValue())
+			{
+				final Player to = other.getPlayer();
+				synchronized (AiBazaar.LOCK)
+				{
+					final var stack = p.getInventory().getItemByItemId(shot);
+					if ((stack == null) || !stack.isTradeable() || AiRaid.reservedLoot(smith, stack) || (smithOf(other) != smith)
+						|| !ready(p) || !together(p, to) || (emptyFor(p, to) != shot))
+					{
+						continue;
+					}
+					final int free = Math.min(stack.getCount(), AiShotMarket.unlisted(p, shot));
+					final int n = Math.min(f.recipe().getCount(), free / left--);
+					if ((n <= 0) || !AiBag.roomFor(to, shot) || !to.getInventory().validateWeight((long) n * stack.getTemplate().getWeight())
+						|| (AiSocial.handOverStack(p, to, shot, n) <= 0))
+					{
+						continue;
+					}
+				}
+				AiBot.refreshSupplies(to);
+			}
+		}
+	}
+
 	/** Early scrolls stay with the finder until the smith can read them. No warehouse withdrawals or purchases. */
 	static void collect(AiBot smith, List<AiBot> party)
 	{
@@ -130,6 +230,7 @@ final class AiArtisanRecipes
 		{
 			return;
 		}
+		shareShots(smith, p, party);
 		final var recipes = catalog();
 		for (AiBot donor : party)
 		{

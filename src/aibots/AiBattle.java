@@ -183,7 +183,7 @@ final class AiBattle
 		var battle = current(p);
 		if (battle == null || battle.view.spread || !coordinated(p)) return null;
 		Monster m = battle.view.focus;
-		return normal(m) && !AiCrewFight.slept(m) && m.isAutoAttackable(p) && p.calculateDistance3D(m) < 1500
+		return normal(m) && !AiPilgrimQuest.letPilgrimFinish(p, m.getId()) && !AiCrewFight.slept(m) && m.isAutoAttackable(p) && p.calculateDistance3D(m) < 1500
 			&& Math.abs(p.getZ() - m.getZ()) < 350 && GeoEngine.getInstance().canSeeTarget(p, m) ? m : null;
 	}
 
@@ -192,7 +192,8 @@ final class AiBattle
 		if (choice instanceof Monster m && normal(m) && blocked(p, m)) choice = null;
 		// The tank does not run to the monster nearest to him when another stands beside the archers.
 		Creature led = choice == null || AiGroup.isTank(p) && choice instanceof Monster m && AiBattleLead.quiet(m) ? AiBattleLead.next(p) : null;
-		return led == null ? choice : led;
+		final Creature target = led == null ? choice : led;
+		return target instanceof Monster mob && AiPilgrimQuest.letPilgrimFinish(p, mob.getId()) ? null : target;
 	}
 
 	static boolean groupMoving(Player p)
@@ -205,7 +206,7 @@ final class AiBattle
 	{
 		var battle = current(p);
 		long now = System.currentTimeMillis();
-		return AiCrewFight.slept(m) || AiBattleLoot.busy(p, now) || AiBattleLead.waits(p, m, now)
+		return AiPilgrimQuest.letPilgrimFinish(p, m.getId()) || AiCrewFight.slept(m) || AiBattleLoot.busy(p, now) || AiBattleLead.waits(p, m, now)
 			|| (battle != null && coordinated(p) && battle.avoid(m, now) && !AiBattleLead.takes(battle, p, m, now));
 	}
 
@@ -688,7 +689,8 @@ final class AiBattle
 		}
 		if (p.isInParty() && (AiGroup.isTank(p) || AiBattleLine.bard(p))) main = AiBattleLead.front(this, p, main, now);
 		if (main == null || !normal(main) || !main.isAutoAttackable(p) || p.calculateDistance3D(main) > 1500) return;
-		if (AiBattleLead.waits(p, main, now))
+		if (AiPilgrimQuest.letPilgrimFinish(p, main.getId()) || AiBattleLead.waits(p, main, now)
+			|| (w.bot != null && w.bot.getHunt().recovering(p) && !main.isRaid() && !main.isRaidMinion() && AiBattleLead.quiet(main)))
 		{
 			stop(p, main);
 			AiBattleKnot.gather(p, view, stepped, now);

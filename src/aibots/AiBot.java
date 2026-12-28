@@ -1272,7 +1272,7 @@ public class AiBot
 		final long party = p.isInParty() ? ((p.getParty().getLeaderObjectId() * 8L) + p.getParty().getMemberCount()) : 0;
 		final boolean partyChanged = party != _wdParty;
 		_wdParty = party;
-		if (!watched || partyChanged || (_wdSince == 0) || (exp > _wdExp) || (away > WATCH_MOVE) || _group.isGathering())
+		if (!watched || partyChanged || (_wdSince == 0) || (exp > _wdExp) || _quest.clearedTrialPath(_wdSince) || (away > WATCH_MOVE) || _group.isGathering())
 		{
 			_wdX = p.getX();
 			_wdY = p.getY();
@@ -1286,6 +1286,10 @@ public class AiBot
 		_wdExp = Math.min(_wdExp, exp); // A death costs exp: not progress, and the next gain still counts.
 		_wdAway = Math.max(_wdAway, away);
 		final long elapsed = now - _wdSince;
+		if ((elapsed > 12_000) && (elapsed < WATCH_GROUP_MS) && AiArtisans.worker(this) && _hunt.clearGuard(p))
+		{
+			return true;
+		}
 		if ((_wdStage == 0) && botLed && (p.isInParty() || (_goals.getMode() != AiGoals.Mode.HUNT)) && (elapsed > WATCH_GROUP_MS))
 		{
 			// Core 07.11: no exp for 5 min in a party of bots / assisting a bot - the group is broken (deadlock, a leader on a trip,

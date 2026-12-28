@@ -380,7 +380,7 @@ final class AiCombat
 
 	/**
 	 * Core 26.11c (user quiz 26.11 "свои": "a party member, a clanmate, an ally - never a target, a duel is the exception"): the two are of
-	 * one side - the same party, clan or alliance - and not in one duel, the Olympiad or an event with each other.
+	 * one side (including workers of one captain) and not in one duel, the Olympiad or an event with each other.
 	 */
 	static boolean own(Player a, Player b)
 	{
@@ -392,7 +392,7 @@ final class AiCombat
 		{
 			return false;
 		}
-		return (a.isInParty() && (a.getParty() == b.getParty())) || ((a.getClanId() > 0) && (a.getClanId() == b.getClanId())) || ((a.getAllyId() > 0) && (a.getAllyId() == b.getAllyId()));
+		return AiRival.sameSide(a, b);
 	}
 
 	/** Core 26.11c: one of its own side hits it - no fight back, no help call; a word, and away when it gets dangerous. */
@@ -1385,7 +1385,7 @@ final class AiCombat
 	}
 
 	/** Core 16.11: not waiting after refusals by the core, and the skill's conditions (the weapon it needs) hold for this target. */
-	private boolean usable(Player me, Creature target, Skill s)
+	boolean usable(Player me, Creature target, Skill s)
 	{
 		final long[] r = _refused.get(s.getId());
 		if ((r != null) && (System.currentTimeMillis() < r[1]))

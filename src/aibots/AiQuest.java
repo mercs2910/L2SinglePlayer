@@ -136,6 +136,7 @@ final class AiQuest
 	private volatile AiQuestPlan.Plan _active; // ADR-0059: volatile - the GM's force / status read it from another thread.
 	private long _activeSince;
 	private volatile int _cond = -1;
+	private int _mineStage = -1;
 	private long _condSince;
 	private boolean _started;
 	private boolean _openHandIn; // Core 06.11: on the way to hand in an open hunt step.
@@ -153,6 +154,7 @@ final class AiQuest
 	private int _lastAsked;
 	private long _handInHave;
 	private int _reasks;
+	private volatile long _pilgrimKillAt;
 	private volatile int _lastKillMob;
 	private volatile long _lastKillAt;
 	/** ADR-0056: an NPC gave / took a quest item with the cond unchanged - the other NPCs are asked again, at most this many times a cond. */
@@ -164,6 +166,7 @@ final class AiQuest
 	private long _artisanRetry;
 	private int _artisanFare;
 	private volatile int _proofFare;
+	private volatile int _materialCost;
 	private int[][] _artisanSpots;
 	private static final int GALLINT_WAND = 748;
 	private volatile long _nextChoose; // ADR-0059: the GM's thread writes it too (force, unforce, resetBans).
@@ -442,6 +445,16 @@ final class AiQuest
 		_partyAsked = null;
 	}
 
+	/** The pilgrim must earn the kill personally. Let the others cover the temple approach. */
+	boolean pilgrimRun(Player p, long now)
+	{
+		final var plan = _active;
+		return (plan != null) && (plan.id() == 215) && (_cond == 3) && !strictOn(plan)
+			&& (p.getPlayerClass().level() == 1) && (p.getLevel() >= 35) && !p.isAlikeDead()
+			&& !_bot.getGoals().isOnTrip() && !_bot.getGroup().earnFare() && !savingForProof(p, now)
+			&& !_bot.getRescue().holds();
+	}
+
 	boolean isPartyQuest()
 	{
 		return _partyQuest;
@@ -520,7 +533,7 @@ final class AiQuest
 			// travel-only quest place): the party hunts a real zone; the quest place comes back when the bot is on its own.
 			_bot.getHunt().setQuestTarget(null, null, false);
 		}
-		if ((player == null) || player.isDead() || player.isTeleporting() || (player.isInParty() && !_partyQuest) || AiQuestPlan.all().isEmpty() || (player.getKarma() > 0))
+		if ((player == null) || player.isDead() || player.isTeleporting() || ((_active == null) && (_bot.getGroup().earnFare() || _bot.getGroup().needsEscort(player)) && (_forced <= 0)) || (player.isInParty() && !_partyQuest) || !AiKb.isReady() || AiQuestPlan.all().isEmpty() || (player.getKarma() > 0))
 		{
 			return false; // Core 16.11: no quest (no profession run, no new quest) with a red name.
 		}
@@ -528,7 +541,17 @@ final class AiQuest
 		{
 			if (_bot.isUnderAttack())
 			{
-				return false; // Fight first (AiHunt).
+				// Talk only within reach. Do not delay a defensive action or walk through attackers.
+				final AiQuestPlan.Plan trial = _active;
+				if ((trial != null) && (trial.id() == AiChallengerQuest.QUEST))
+				{
+					final Npc raldo = AiChallengerQuest.nearbyRaldo(player, trial, NPC_INTERACT);
+					if (raldo != null)
+					{
+						dialog(player, trial, raldo, "Raldo");
+					}
+				}
+				return false; // AiHunt still handles combat and escape on this tick.
 			}
 			// A distant master sets a travel target and hands movement to AiHunt.
 			// A side quest in the same tick would overwrite that destination.
@@ -675,11 +698,34 @@ final class AiQuest
 				journal(plan, AiQuestLog.Ev.COND, cond, "", "cond " + _cond + " -> " + cond);
 			}
 			_cond = cond;
+			_mineStage = -1;
+			_materialCost = 0;
 			_condSince = now;
+			if (plan.kinds().contains("prof2"))
+			{
+				_activeSince = now;
+			}
 			_asked.clear();
 			_probe.reset();
 			_reasks = 0;
 			scriptOver();
+		}
+		if ((plan.id() == AiChallengerQuest.QUEST) && ((cond == 9) || (cond == 10)))
+		{
+			// The spiral is longer than a normal hunting leg. Fights and backtracking
+			// do not extend the timer, only first reaching a deeper section does.
+			final int stage = AiChallengerQuest.mineStage(player.getX(), player.getY(), player.getZ());
+			if (stage > _mineStage)
+			{
+				_mineStage = stage;
+				_condSince = now;
+			}
+		}
+		// The script only rolls for the killing player (one in five). A real
+		// attempt at the drop extends the idle timer, never the overall limit.
+		if ((plan.id() == 215) && (cond == 3) && (_pilgrimKillAt > _condSince))
+		{
+			_condSince = _pilgrimKillAt;
 		}
 		progress(player, plan, now, qs);
 		if (AiQuestWork.timedOut(now - _condSince, now - _activeSince, STEP_TIMEOUT_MS, QUEST_TIMEOUT_MS))
@@ -712,6 +758,25 @@ final class AiQuest
 		if ((plan.id() == AiClericQuest.QUEST) && (cond == 1) && (fix == null))
 		{
 			step = AiClericQuest.step(player, plan, step, _asked);
+		}
+		if (fix == null)
+		{
+			step = switch (plan.id())
+			{
+				case 211, 225, 227 -> AiTrialSummons.step(player, plan, step, _asked);
+				case AiGuildsmanQuest.QUEST -> AiGuildsmanQuest.step(player, plan, step, _asked);
+				case AiProsperityQuest.QUEST -> AiProsperityQuest.step(player, plan, step, _asked);
+				case AiFateQuest.QUEST -> cond == 17 ? AiFateQuest.step(player, plan, step, _asked) : step;
+				case AiMaestroQuest.QUEST -> cond == 1 ? AiMaestroQuest.step(player, plan, step, _asked) : step;
+				default -> step;
+			};
+		}
+		final int required = step.kind().equals("level") ? 36 : requiredLevel(plan.id(), cond);
+		if ((player.getLevel() < required) && !strictOn(plan))
+		{
+			pause(now + 30 * 60_000L, required);
+			_bot.getHunt().setQuestTarget(null, null, false);
+			return false;
 		}
 		if (_probe.mob() != 0)
 		{
@@ -849,6 +914,12 @@ final class AiQuest
 
 	// ---------------------------------------------------------------- ADR-0056: progress, passes, the probe of the script's monsters
 
+	/** Low-level guards on a trial route still cost time even if they award no experience. */
+	boolean clearedTrialPath(long since)
+	{
+		return professionPlan(_active) && (_lastKillAt > since);
+	}
+
 	/** A monster this bot killed (AiBot.onKill): the kills by kind and the kill that explains the next quest item. */
 	void onKill(int npcId)
 	{
@@ -857,6 +928,10 @@ final class AiQuest
 			_killsById.merge(npcId, 1, Integer::sum);
 			_lastKillMob = npcId;
 			_lastKillAt = System.currentTimeMillis();
+			if (npcId == 27116)
+			{
+				_pilgrimKillAt = _lastKillAt;
+			}
 		}
 	}
 
@@ -878,6 +953,10 @@ final class AiQuest
 				{
 					ids.add(n.id());
 				}
+			}
+			if (plan.id() == AiProsperityQuest.QUEST)
+			{
+				ids.addAll(List.of(1867, 3023, 3030)); // Ordinary hides, key recipe and key are progress too.
 			}
 			_sigItems = List.copyOf(ids);
 			_sigQuest = plan.id();
@@ -928,6 +1007,12 @@ final class AiQuest
 		if (_itemSigSet)
 		{
 			_condSince = now;
+			if (plan.kinds().contains("prof2") && gained)
+			{
+				// A single trial can contain several long hunts. Keep the idle timeout,
+				// but do not abandon a productive collection after 90 minutes.
+				_activeSince = now;
+			}
 			if (!afterKill && (_probe.mob() == 0) && !_asked.isEmpty() && (_reasks < REASKS_PER_COND))
 			{
 				_reasks++;
@@ -1238,9 +1323,9 @@ final class AiQuest
 				}
 			}
 		}
-		// The mine entrance and the upper floor overlap on the map. Stay on the entrance
-		// floor after the teleport instead of walking through the entire mine to get upstairs.
-		if (((plan.id() == 418) && (step.cond() == 1) && (player.getZ() < -1000))
+		// The mine floors overlap. Stick to the entry floor even when a fight takes us
+		// up the incline. Selecting by the current Z sent the apprentice back and forth.
+		if (((plan.id() == 418) && (step.cond() == 1))
 			|| ((_artisanUntil != 0) && (plan.id() == 106) && mobs.contains(27070)))
 		{
 			final int[][] local = apprenticeSpots(plan.id(), mobs);
@@ -1277,7 +1362,7 @@ final class AiQuest
 		AiQuestWork.noteHunting(plan.id(), _bot.getName(), System.currentTimeMillis());
 		final int[] c = spots[0];
 		_bot.getHunt().setQuestTarget(new AiData.Zone(zoneId, "квест «" + plan.name() + "» (" + step.title() + ")", c[0], c[1], c[2], 2000, Math.max(1, player.getLevel() - 5), player.getLevel() + 5, player.getLevel(), 0, 0, "", spots), mobs, false);
-		return false;
+		return (plan.id() == AiChallengerQuest.QUEST) && AiChallengerQuest.approach(_bot, player, step, _mineStage);
 	}
 
 	/**
@@ -1412,7 +1497,8 @@ final class AiQuest
 		{
 			_nearNpc = npcDistance <= NEAR_NPC ? npcId : 0;
 		}
-		if ((npcDistance > NEAR_NPC) && !keepNear)
+		final boolean tower = (plan.id() == AiProsperityQuest.QUEST) && AiProsperityQuest.walkInside(player, npcId);
+		if ((npcDistance > NEAR_NPC) && !keepNear && !tower)
 		{
 			// Core 06.11b (Bezique): a learned way to this NPC (a player showed it to some bot) - travel to where it begins (road,
 			// gatekeeper), then walk it; such an NPC is never "no way".
@@ -1467,7 +1553,7 @@ final class AiQuest
 			hunt.setQuestTarget(new AiData.Zone(-500_000 - npcId, "NPC " + npcId + " (квест «" + plan.name() + "»)", xyz[0], xyz[1], xyz[2], 500, 1, 99, 1, 0, 0, "", null), Set.of(), true);
 			return false; // AiHunt travels.
 		}
-		final Npc npc = AiSocial.findNpc(player, NEAR_NPC + 1500, n -> n.getId() == npcId);
+		final Npc npc = AiSocial.findNpc(player, tower ? 9000 : NEAR_NPC + 1500, n -> n.getId() == npcId);
 		if (npc == null)
 		{
 			if (npcId == TOMA)
@@ -1503,6 +1589,29 @@ final class AiQuest
 			return true;
 		}
 		_bot.getMove().reset();
+		// Some proof steps are trades or crafting at the counter, without a quest link.
+		final int cost = switch (plan.id())
+		{
+			case AiGuildsmanQuest.QUEST -> AiGuildsmanQuest.atNpc(_bot, player, npc, _cond);
+			case AiProsperityQuest.QUEST -> AiProsperityQuest.atNpc(_bot, player, npc, _cond);
+			default -> 0;
+		};
+		if (cost > 0)
+		{
+			if (AiArtisans.worker(_bot) && !strictOn(plan))
+			{
+				_materialCost = cost;
+			}
+			final String reason = "на материалы для профессии нужно " + cost + " адены";
+			needHelp(plan, reason, xyz, npc.getName(), cost, false);
+			rescueOrDrop(AiRescue.Kind.NO_MONEY, reason, "proof costs " + cost, AiQuestLog.CODE_NO_MONEY);
+			return false;
+		}
+		if (cost < 0)
+		{
+			_materialCost = 0;
+			return true;
+		}
 		dialog(player, plan, npc, why);
 		return true;
 	}
@@ -1794,6 +1903,10 @@ final class AiQuest
 		{
 			return "30556-06b.htm"; // Toma's nearby friend Yasheni.
 		}
+		if ((plan.id() == AiMaestroQuest.QUEST) && candidates.contains("30556-04.htm"))
+		{
+			return "30556-04.htm"; // Toma's other button does not test the teleporter.
+		}
 		for (String e : candidates)
 		{
 			if (plan.events().contains(e) || plan.events().stream().anyMatch(x -> x.endsWith("*") && e.startsWith(x.substring(0, x.length() - 1))))
@@ -1829,18 +1942,71 @@ final class AiQuest
 		return null;
 	}
 
+	private static boolean professionPlan(AiQuestPlan.Plan plan)
+	{
+		return (plan != null) && (plan.kinds().contains("prof1") || plan.kinds().contains("prof2"));
+	}
+
+	// The journal does not necessarily advance when the master asks for another level.
+	static int requiredLevel(int quest, int cond)
+	{
+		return switch (quest)
+		{
+			case 211 -> cond == 8 ? 36 : 0;
+			case 215 -> cond == 12 ? 36 : 0;
+			case 217 -> ((cond == 10) || (cond == 11)) ? 38 : 0;
+			case 219 -> ((cond == 13) || (cond == 14)) ? 38 : 0;
+			case 221 -> ((cond == 2) || (cond == 3)) ? 38 : 0;
+			default -> 0;
+		};
+	}
+
+	// Called by the party leader too. Only the worker's own quest tick resumes a paused quest.
+	boolean savingForProof(Player player, long now)
+	{
+		return savingForClass(player) || _bot.getGroup().needsEscort(player) || (professionPlan(_active) && (now < _pausedUntil) && (player.getLevel() < _pausedLevel)
+			&& ((_proofFare <= 0) || (AiJourney.budget(player.getAdena()) < _proofFare)));
+	}
+
+	// The fee fallback has taken over. Do not keep travelling to an unfinished
+	// proof instead of earning the fee with the team. The script stays in the journal.
+	private boolean savingForClass(Player player)
+	{
+		return (_profTier == 1) && Boolean.FALSE.equals(_profByQuest) && (player.getPlayerClass().level() == 1)
+			&& professionLate(player) && AiArtisans.worker(_bot);
+	}
+
+	// Keep saving between visits to the crystal dealer, leaving part of each drop for supplies.
+	static int materialReserve(int cash, int price)
+	{
+		return price <= 0 ? 0 : (int) Math.min((long) price + 2000 + AiJourney.RESERVE, cash - cash / 10);
+	}
+
 	/** Supplies must not consume the fare between earning it and reaching the gatekeeper. */
 	int travelReserve(int normal)
 	{
 		final var plan = _active;
-		if ((plan == null) || !plan.kinds().contains("prof1") || !AiArtisans.worker(_bot))
+		final Player player = _bot.getPlayer();
+		if ((player == null) || !AiArtisans.worker(_bot))
 		{
 			return normal;
 		}
-		final Player player = _bot.getPlayer();
+		// Supplies in town used to leave a worker with 100 adena and a long, deadly
+		// walk back. Keep three local trips and a small emergency allowance.
+		if (player.getPlayerClass().level() == 1)
+		{
+			// At a heavy penalty keep one return trip but spend the extra allowance
+			// on recovery first. A level 19 worker can then use a 2,000-adena scroll.
+			final int road = player.getDeathPenaltyBuffLevel() >= 3 ? 1000 : 4000;
+			normal = Math.max(normal, Math.min(player.getAdena(), road + AiJourney.RESERVE));
+		}
+		if (!professionPlan(plan))
+		{
+			return normal;
+		}
+		normal = Math.max(normal, materialReserve(player.getAdena(), _materialCost));
 		final int fare = Math.max(1000, _proofFare) + AiJourney.RESERVE;
-		// Do not block emergency supplies while a penniless worker is still earning the fare.
-		return ((player == null) || (player.getAdena() < fare)) ? normal : Math.max(normal, fare);
+		return player.getAdena() < fare ? normal : Math.max(normal, fare);
 	}
 
 	/** Read by the captain's party maintenance. Never plan a quest on another bot's thread. */
@@ -1848,8 +2014,8 @@ final class AiQuest
 	{
 		final var active = _active;
 		final Player player = _bot.getPlayer();
-		return ((active != null) && (active.kinds().contains("prof1") || active.kinds().contains("prof2")))
-			|| ((player != null) && profByQuestNow() && professionLate(player));
+		return (player != null) && !savingForProof(player, System.currentTimeMillis())
+			&& (professionPlan(active) || (profByQuestNow() && professionLate(player)));
 	}
 
 	/** Core 03.12: the bot is busy with its profession quest now (AiGroup: no party for it). */
@@ -1916,7 +2082,7 @@ final class AiQuest
 			return null; // No other quest on the way: he hunts up to the level.
 		}
 		// Leaving the group for an errand must not start a chain of unrelated solo quests.
-		if (AiArtisans.worker(_bot) && (player.getPlayerClass().level() == 0))
+		if (AiArtisans.worker(_bot) && (player.getPlayerClass().level() < 2))
 		{
 			return null;
 		}
@@ -2550,6 +2716,10 @@ final class AiQuest
 
 	private boolean isPaused(Player player)
 	{
+		if (_bot.getGroup().earnFare() || _bot.getGroup().needsEscort(player) || savingForClass(player))
+		{
+			return true;
+		}
 		if (_pausedUntil == 0)
 		{
 			return false;
@@ -2557,7 +2727,7 @@ final class AiQuest
 		if ((System.currentTimeMillis() >= _pausedUntil) || (player.getLevel() >= _pausedLevel)
 			|| ((_proofFare > 0) && (AiJourney.budget(player.getAdena()) >= _proofFare)))
 		{
-			if ((_proofFare > 0) && (AiJourney.budget(player.getAdena()) >= _proofFare))
+			if (professionPlan(_active) || ((_proofFare > 0) && (AiJourney.budget(player.getAdena()) >= _proofFare)))
 			{
 				_condSince = System.currentTimeMillis(); // Back at work on the interrupted leg.
 			}
@@ -2690,14 +2860,15 @@ final class AiQuest
 			return;
 		}
 		final AiQuestPlan.Plan plan = _active;
-		if ((kind == AiRescue.Kind.NO_MONEY) && (plan != null) && plan.kinds().contains("prof1")
+		if ((kind == AiRescue.Kind.NO_MONEY) && professionPlan(plan)
 			&& AiArtisans.worker(_bot) && !strictOn(plan) && (_helpFee > 0))
 		{
 			// A fare shortfall is temporary. Do not ban a partly completed proof or
 			// switch the worker to buying its class while it earns the road money.
 			final Player worker = _bot.getPlayer();
 			pause(System.currentTimeMillis() + 30 * 60_000L, worker.getLevel() + 2);
-			_proofFare = _helpFee;
+			// Material runs need a gatekeeper fare to reach the shop as well.
+			_proofFare = _materialCost > 0 ? (int) Math.min(Integer.MAX_VALUE, (long) _helpFee + 2000) : _helpFee;
 			_bot.getHunt().setQuestTarget(null, null, false);
 			journal(plan, AiQuestLog.Ev.PROBLEM, _cond, code, why);
 			return;
@@ -3007,6 +3178,7 @@ final class AiQuest
 
 	private void end()
 	{
+		_materialCost = 0;
 		_proofFare = 0;
 		if (_artisanUntil != 0)
 		{
@@ -3036,6 +3208,13 @@ final class AiQuest
 	/** Forget decisions after a class change (the next tier decides again). */
 	void onClassChanged()
 	{
+		final var plan = _active;
+		if (professionPlan(plan) && !strictOn(plan))
+		{
+			_bot.getRescue().questEnded(plan.id());
+			end();
+			_pausedUntil = 0;
+		}
 		_profByQuest = null;
 		_profTier = -1;
 	}

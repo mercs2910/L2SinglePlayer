@@ -54,7 +54,7 @@ final class AiManorTown
 	static AiSigns.Job pick(AiBot bot, Player me)
 	{
 		final long now = System.currentTimeMillis();
-		if ((now < NEXT_JOB.getOrDefault(me.getName(), 0L)) || !me.isInsideZone(ZoneId.PEACE))
+		if ((now < NEXT_JOB.getOrDefault(me.getName(), 0L)) || !me.isInsideZone(ZoneId.PEACE) || (AiManor.workerAllowance(bot, me) == 0))
 		{
 			return null;
 		}
@@ -81,7 +81,7 @@ final class AiManorTown
 		if (!take.isEmpty())
 		{
 			// ADR-0058: the own ones out of the warehouse first (crops this castle buys, needed seeds, the Harvesters), then the manager.
-			j.stops.add(new AiSigns.Stop("Warehouse Keeper", Npc::isWarehouse, (p, npc) -> takeOut(p, npc, castle)));
+			j.stops.add(new AiSigns.Stop("Warehouse Keeper", Npc::isWarehouse, (p, npc) -> AiManor.workerAllowance(bot, p) > 0 ? takeOut(p, npc, castle) : null));
 		}
 		final int managerId = manager.getId();
 		j.stops.add(new AiSigns.Stop("Manor Manager", n -> n.getId() == managerId, (p, npc) -> managerVisit(bot, p, npc, castle)));
@@ -241,6 +241,16 @@ final class AiManorTown
 		{
 			return 0;
 		}
+		if (AiArtisans.worker(bot))
+		{
+			// Exact market lines protect the remaining allowance when a seller reprices or repeats a seed.
+			final int n = AiSupplyShare.buyOnMarket(bot, me, seedId, count, (int) Math.min(Integer.MAX_VALUE, castleUnit + 1), budget);
+			if (n > 0)
+			{
+				done.add("куплено насіння " + AiMultisell.name(seedId) + " × " + n + " на ринку");
+			}
+			return n;
+		}
 		final List<AiBazaar.Lot> lots = new ArrayList<>();
 		for (AiBazaar.Lot lot : AiBazaar.lotsFor(bot.getName()))
 		{
@@ -308,6 +318,12 @@ final class AiManorTown
 			}
 		}
 		return Long.MAX_VALUE;
+	}
+
+	/** Every seed and the Harvester draw on the same visit allowance. Non-workers retain the per-purchase rule. */
+	static int seedMoney(Player me, int floor)
+	{
+		return floor < 0 ? me.getAdena() / 4 : Math.max(0, me.getAdena() - floor);
 	}
 
 	/**
@@ -381,11 +397,14 @@ final class AiManorTown
 		}
 		// A Harvester, then the seeds - ADR-0058: the bag and the warehouse counted; the Market's seeds before the castle's.
 		final Map<Integer, Integer> wh = AiSocial.warehouseCounts(me);
+		final int allowance = AiManor.workerAllowance(bot, me);
+		final int floor = allowance == Integer.MAX_VALUE ? -1 : me.getAdena() - allowance;
 		final List<Seed> seeds = seedsToBuy(me, castleId, wh);
 		if (AiManor.harvesterToBuy(!seeds.isEmpty() || AiManor.sows(me), AiManor.harvesters(me), wh.getOrDefault(AiManor.HARVESTER, 0)))
 		{
 			final ItemTemplate h = ItemData.getInstance().getTemplate(AiManor.HARVESTER);
-			if ((h != null) && AiSocial.buyFromNpc(me, AiManor.HARVESTER, 1, Math.max(1, h.getReferencePrice()), npc))
+			if ((h != null) && ((floor < 0) || (Math.max(1, h.getReferencePrice()) <= seedMoney(me, floor)))
+				&& AiSocial.buyFromNpc(me, AiManor.HARVESTER, 1, Math.max(1, h.getReferencePrice()), npc))
 			{
 				done.add("купил Harvester");
 			}
@@ -402,10 +421,10 @@ final class AiManorTown
 			{
 				continue;
 			}
-			final int fromMarket = seedsFromMarket(bot, me, s.getSeedId(), want, sp.getPrice(), me.getAdena() / 4, done);
+			final int fromMarket = seedsFromMarket(bot, me, s.getSeedId(), want, sp.getPrice(), seedMoney(me, floor), done);
 			final int n = want - fromMarket;
 			final long price = (long) sp.getPrice() * n;
-			if ((n <= 0) || (price > (me.getAdena() / 4)))
+			if ((n <= 0) || (price > seedMoney(me, floor)))
 			{
 				continue;
 			}

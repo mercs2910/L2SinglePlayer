@@ -155,6 +155,7 @@ final class AiTrip
 	private static final long IN_TOWN_TRIP_MS = 15 * 60_000;
 	private long _lastKarmaLog; // R4: "no trips with karma" debug line at most every 5 min.
 	private final Map<Integer, Integer> _toBuy = new HashMap<>();
+	private AiShotMarket.Supply _smithSupply;
 	private final List<Integer> _toCraft = new ArrayList<>();
 	private volatile AiBrain.Wish _wish = new AiBrain.Wish(Map.of(), List.of());
 	private volatile Set<Integer> _wishZones = Set.of();
@@ -163,6 +164,7 @@ final class AiTrip
 	private int _recoveryTown = -1;
 	private long _recoveryRead;
 	private int _recoveryFails;
+	private int _workerRoad = -1;
 	/** Core 14.11: the bot sale of this trip (AiMeet) - null before it starts / after it ended. */
 	private AiMeet.Meeting _sale;
 	private AiMarket.Offer _saleOffer;
@@ -458,8 +460,11 @@ final class AiTrip
 			}
 			AiGearDeal.noteSaving(_bot.getName(), snap); // ADR-0074 (second pass 16.12): the Market knows of the weapon the bot saves for.
 			// Core 05.12: the meter of the consumables (use per hour, income per hour) - Core 06.12: read by AiBot over the hours of fighting.
-			final AiSupply.Rates rates = _bot.getSupply().rates();
-			AiBrain.TripPlan plan = _gear.unpaused(AiBrain.planTrip(snap, _bot.getCareer().saveShare(), rates, _gear.weaponUnsold())); // G1b: no gear nobody here sold.
+			final AiSupply.Rates rates = AiShotMarket.tripRates(_bot, me, _bot.getSupply().rates());
+			final boolean recovery = AiArtisans.worker(_bot) && (AiBrain.recoveryAffordable(snap) > 0);
+			AiBrain.TripPlan plan = _gear.unpaused(recovery
+				? AiBrain.planTrip(snap, _bot.getCareer().saveShare(), rates, _gear.weaponUnsold(), true)
+				: AiBrain.planTrip(snap, _bot.getCareer().saveShare(), rates, _gear.weaponUnsold())); // G1b: no gear nobody here sold.
 			// Core 14.11: the craft goal ready to be made, a blacksmith job, a bot that sells missing goal items.
 			final int readyCost = AiCraftChain.readyCost(snap, wish);
 			final boolean craftReady = (readyCost >= 0) && !AiGearDeal.jewelWaits(snap, wish.item(), readyCost); // ADR-0074 (owner quiz 16.12): a jewel waits for the weapon.
@@ -489,7 +494,7 @@ final class AiTrip
 			}
 			// R4-fix P3: own trips only by need (supplies running out, full bag); gear, crafts, bank and market go along.
 			// R4-fix2: also gear for an empty slot / a much better weapon, and the death penalty (AiBrain.tripNeed / gearNeed).
-			String need = _forced ? "попросили" : AiBrain.tripNeed(snap, rates);
+			String need = recovery ? "штраф смерти " + snap.deathPenalty() + " ур." : _forced ? "попросили" : AiBrain.tripNeed(snap, rates);
 			// Core 05.12 (user quiz 05.12, round 3): a trip for the consumables is a decision point - the code goes; a model may answer later.
 			final AiSupply.Line low = _forced ? null : AiSupply.needed(snap, rates, Math.max(0, snap.adena() - snap.travelReserve()), snap.bank());
 			if ((need != null) && (low != null) && need.equals(AiSupply.words(low)))
@@ -553,7 +558,7 @@ final class AiTrip
 			// Core 28.11b: a burnt piece (enchant) or a bare weapon / body slot - its replacement does not wait for the hourly trip.
 			// Core 01.12c (bug report 01.12 #1): a bag at 80 %+ of its slots - the unload does not wait for the hourly pause (AiBag.unloadNow).
 			final boolean bagUrgent = AiBag.unloadNow(AiBag.stacks(me), me.getInventoryLimit(), now, _fullIgnoredUntil);
-			final boolean urgent = bagUrgent || AiClanLife.errandUrgent(_bot) || AiBrain.tripUrgent(snap, rates) || _bot.getHunt().diedWithoutSupplies() || (_bot.getHunt().diedUndergeared() && (AiBrain.gearNeed(snap, plan) != null)) || ((_bot.getEnchant().burntRecently() || AiSocial.bareSlot(me)) && (!whGear.isEmpty() || (AiBrain.gearNeed(snap, plan) != null)));
+			final boolean urgent = recovery || bagUrgent || AiClanLife.errandUrgent(_bot) || AiBrain.tripUrgent(snap, rates) || _bot.getHunt().diedWithoutSupplies() || (_bot.getHunt().diedUndergeared() && (AiBrain.gearNeed(snap, plan) != null)) || ((_bot.getEnchant().burntRecently() || AiSocial.bareSlot(me)) && (!whGear.isEmpty() || (AiBrain.gearNeed(snap, plan) != null)));
 			final boolean weaponDue = AiGearDeal.weaponTripDue(snap, plan.gmGear(), sinceLast); // ADR-0074 (owner quiz 16.12): the money for the weapon is there - at once.
 			final boolean tooSoon = !plan.isEmpty() && !_forced && !cheap && !urgent && !weaponDue && (_lastTripStart > 0) && (sinceLast < TRIP_MIN_INTERVAL_MS);
 			if ((snap.level() >= 40) && (snap.level() < 52) && dbg())
@@ -603,8 +608,10 @@ final class AiTrip
 			_gear.reset();
 			_bot.getMove().reset();
 			_trip = plan;
+			_workerRoad = AiArtisans.worker(_bot) ? Math.min(snap.adena(), snap.travelReserve()) : -1;
 			_toBuy.clear();
 			_toBuy.putAll(plan.supplies());
+			_smithSupply = null;
 			_toCraft.clear();
 			_toCraft.addAll(plan.crafts());
 			_sale = null;
@@ -1116,6 +1123,21 @@ final class AiTrip
 	private void nextStep()
 	{
 		final TripStep from = _tripStep;
+		if ((from == TripStep.SHOP) && (_smithSupply != null))
+		{
+			final Player me = _bot.getPlayer();
+			final int made = AiShotMarket.finishSupply(_bot, me, _smithSupply);
+			final int shot = _smithSupply.shot();
+			if ((made == 0) && (me != null) && (AiShotMarket.buy(me, shot, _smithSupply.count(), AiShotMarket.allowance(_bot, me)) == 0))
+			{
+				markUnsold(me, Set.of(shot), "missing ingredients or MP and no affordable market lot");
+			}
+			if (dbg())
+			{
+				dbg("SHOTS", "Personal craft: " + AiSupply.name(shot) + " x" + made + " of " + _smithSupply.count());
+			}
+			_smithSupply = null;
+		}
 		final List<TripStep> skipped = new ArrayList<>();
 		TripStep next = TripStep.values()[Math.min(_tripStep.ordinal() + 1, TripStep.DONE.ordinal())];
 		while (next != TripStep.DONE)
@@ -1431,6 +1453,29 @@ final class AiTrip
 		return m;
 	}
 
+	private int shopMoney(Player me, int id)
+	{
+		if ((_workerRoad >= 0) && (me.getDeathPenaltyBuffLevel() > 0))
+		{
+			// Keep the trip's original road reserve even when SUPPLY_BANK had to fund the scroll.
+			final int free = Math.max(0, spendable(me) - _workerRoad);
+			final int scroll = AiBrain.recoveryFor(me.getLevel());
+			if (id == scroll)
+			{
+				return free;
+			}
+			final int missing = me.getDeathPenaltyBuffLevel() - me.getInventory().getInventoryItemCount(scroll, -1);
+			final int n = Math.min(missing, _trip.supplies().getOrDefault(scroll, 0));
+			if (n > 0)
+			{
+				return Math.max(0, free - n * AiData.getSupply(scroll).price());
+			}
+		}
+		return (AiShotTrade.craftOnly(id) || ((_smithSupply != null) && _smithSupply.parts().containsKey(id))
+			|| (AiArtisans.worker(_bot) && (AiPet.isPetShot(id) || (id == AiBrain.SPIRIT_ORE))))
+			? AiShotMarket.spendingMoney(_bot, me) : spendable(me);
+	}
+
 	/**
 	 * Core 05.12 (user quiz 05.12): the consumables of the list on the Market first - per-unit adena lots cheaper than the town's best
 	 * price, from the bag's adena (AiSupplyShare.buyOnMarket); once a trip, before the merchants. Core 07.12 (user quiz 07.12): an item
@@ -1440,15 +1485,17 @@ final class AiTrip
 	{
 		for (Map.Entry<Integer, Integer> e : new ArrayList<>(_toBuy.entrySet()))
 		{
-			final int here = bestPrice(me, e.getKey());
+			final boolean graded = AiShotTrade.craftOnly(e.getKey());
+			final int here = graded ? 0 : bestPrice(me, e.getKey());
 			final int price = here < 0 ? AiShotKit.marketPrice(e.getKey()) : here; // bestPrice -1 - nobody here (S: a kit's shots - up to their craft cost); 0 / 1 - nothing is cheaper on the Market.
-			if ((price <= 1) && !AiShotTrade.craftOnly(e.getKey()))
+			if ((price <= 1) && !graded)
 			{
 				continue;
 			}
-			final int got = AiShotTrade.craftOnly(e.getKey())
-				? AiShotMarket.buy(me, e.getKey(), e.getValue(), spendable(me))
-				: AiSupplyShare.buyOnMarket(_bot, me, e.getKey(), e.getValue(), price, spendable(me));
+			final int money = shopMoney(me, e.getKey());
+			final int got = graded
+				? AiShotMarket.buy(me, e.getKey(), e.getValue(), money)
+				: AiSupplyShare.buyOnMarket(_bot, me, e.getKey(), e.getValue(), price, money);
 			if (got > 0)
 			{
 				LOGGER.info("AiBot: " + _bot.getName() + " bought " + AiSupply.name(e.getKey()) + " x" + got + " on the Market.");
@@ -1473,12 +1520,43 @@ final class AiTrip
 		if (!_marketTried)
 		{
 			_marketTried = true;
+			final int shot = AiBrain.shotFor(AiSocial.profile(me), AiSocial.weaponGrade(me));
+			_smithSupply = AiShotMarket.planSupply(_bot, me, shot, _toBuy.getOrDefault(shot, 0));
+			AiShotMarket.limitSupplies(_bot, me, shot, _smithSupply, _toBuy);
+			if (_smithSupply != null)
+			{
+				_toBuy.remove(shot);
+				_smithSupply.parts().forEach((id, n) -> _toBuy.merge(id, n, Integer::sum));
+				if (dbg())
+				{
+					dbg("SHOTS", "Personal craft: " + AiSupply.name(shot) + " x" + _smithSupply.count() + ", buy " + describe(_smithSupply.parts()));
+				}
+			}
 			marketSupplies(me);
-			final AiData.Recipe shots = AiBrain.shotRecipe(AiBrain.shotFor(AiSocial.profile(me), AiSocial.weaponGrade(me)));
+			final AiData.Recipe shots = AiBrain.shotRecipe(shot);
 			if (AiShotKit.applies(shots, _toBuy, _trip.giran(), id -> sellerOf(me, id) != null)) // S (owner quiz 14.12): the shots nobody sells - a kit for the Supply Crafter.
 			{
 				_kit = AiShotKit.swap(_bot.getName(), _toBuy, shots, AiSocial.bagCounts(me), AiSocial.junkCrystals(me, AiShotKit.crystalOf(shots), _wish.items()));
 				marketSupplies(me); // The kit's crystals and ore: own junk (CRYSTALLIZE) first, the Market, then the counter / a merchant.
+			}
+			// No NPC sells graded shots. Missing market stock must not start a merchant search or a flight.
+			final Set<Integer> missing = new HashSet<>();
+			for (int id : _toBuy.keySet())
+			{
+				if (AiShotTrade.craftOnly(id))
+				{
+					missing.add(id);
+				}
+			}
+			if (!missing.isEmpty())
+			{
+				markUnsold(me, missing, "no affordable market lot");
+				_toBuy.keySet().removeAll(missing);
+			}
+			if (_toBuy.isEmpty() && (_trip.sellJunk() == 0))
+			{
+				nextStep();
+				return;
 			}
 		}
 		standIns(me);
@@ -1580,7 +1658,8 @@ final class AiTrip
 				continue; // Bought from another NPC of this town (cheaper / the only one) - the next visit.
 			}
 			final int price = (npcId == AiTraders.counterNpc()) && (AiTraders.counterPrice(e.getKey()) > 0) ? AiTraders.counterPrice(e.getKey()) : AiBrain.botPrice(e.getKey(), AiKb.shopPrice(npcId, e.getKey()));
-			final int n = Math.min(Math.min(e.getValue(), AiTraders.luxuryAt(npcId) ? AiTraders.MAX_COUNT : Integer.MAX_VALUE), spendable(me) / Math.max(1, price));
+			final int money = shopMoney(me, e.getKey());
+			final int n = Math.min(Math.min(e.getValue(), AiTraders.luxuryAt(npcId) ? AiTraders.MAX_COUNT : Integer.MAX_VALUE), money / Math.max(1, price));
 			if (dbg() && (n < e.getValue()))
 			{
 				dbg("SHOP", "wants " + AiSupply.name(e.getKey()) + " x" + e.getValue() + " at " + price + " but can afford " + n + " (adena " + me.getAdena() + ")");
@@ -1725,7 +1804,9 @@ final class AiTrip
 	 */
 	private boolean travelForSupplies(Player me)
 	{
-		final int here = AiRoutes.nearestTown(me.getX(), me.getY());
+		// Gludin's Rogen can be outside the 6000-unit gatekeeper radius. Price the route from the town
+		// while still in its peace zone. hopTowards will actually walk to the gatekeeper first.
+		final int here = me.isInsideZone(ZoneId.PEACE) ? AiRoutes.nearestTownAnyDistance(me.getX(), me.getY()) : AiRoutes.nearestTown(me.getX(), me.getY());
 		if (_shopTown < 0)
 		{
 			if (_shopTravelled || (here < 0))
@@ -1767,7 +1848,7 @@ final class AiTrip
 					offers.add(new TownOffer(c.getKey(), route.stream().mapToInt(AiData.Hop::fee).sum(), route.size(), covers.get(c.getKey()), c.getValue()));
 				}
 			}
-			final long money = (long) spendable(me) - AiRoutes.travelReserve(me.getLevel(), me.getX(), me.getY(), me.getAdena());
+			final long money = AiShotMarket.spendingMoney(_bot, me);
 			final int pick = sellerTown(offers, money);
 			if (pick < 0)
 			{
@@ -1804,11 +1885,16 @@ final class AiTrip
 	 */
 	private void markUnsold(Player me, String why)
 	{
+		markUnsold(me, _toBuy.keySet(), why);
+	}
+
+	private void markUnsold(Player me, Set<Integer> items, String why)
+	{
 		final int recovery = AiBrain.recoveryFor(me.getLevel());
 		final long until = System.currentTimeMillis() + AiSupply.UNSOLD_PAUSE_MS;
 		final Set<Integer> paused = _bot.getSupply().rates().unsold();
 		final List<String> names = new ArrayList<>();
-		for (int itemId : _toBuy.keySet())
+		for (int itemId : items)
 		{
 			if ((itemId == recovery) || paused.contains(itemId))
 			{
@@ -1876,6 +1962,12 @@ final class AiTrip
 			_stepStarted = now; // Reading 15 scrolls takes ~2.5 min.
 			return;
 		}
+		if ((_workerRoad >= 0) && (shopMoney(me, id) < sup.price()))
+		{
+			// The planned withdrawal has already happened. No repeated purchase from the fare.
+			nextStep();
+			return;
+		}
 		final int planned = _trip.supplies().getOrDefault(id, 0);
 		final int want = Math.min(penalty, Math.max(1, planned));
 		final Npc seller = find(me, n -> sup.sellers().contains(n.getId()));
@@ -1900,7 +1992,7 @@ final class AiTrip
 					return; // Back to the merchant next tick.
 				}
 			}
-			final int n = Math.min(want, spendable(me) / Math.max(1, sup.price()));
+			final int n = Math.min(want, shopMoney(me, id) / Math.max(1, sup.price()));
 			if ((n > 0) && AiSocial.buyFromNpc(me, id, n, sup.price(), seller))
 			{
 				LOGGER.info("AiBot: " + _bot.getName() + " bought " + sup.name() + " x" + n + " (death penalty " + penalty + ").");

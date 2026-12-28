@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
+import java.util.function.IntUnaryOperator;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -51,6 +52,7 @@ final class AiMarket
 	/** Surplus of every bot is counted again after this. */
 	private static final long SURPLUS_MS = 60_000;
 	private static final Set<String> CLASSES = Set.of("material", "part", "recipe", "crystal");
+	private static final Set<Integer> PROOF_MATERIALS = Set.of(AiPet.CRYSTAL_D, AiProsperityQuest.SKIN);
 
 	private static volatile long _surplusAt;
 	private static volatile Map<String, Map<Integer, Integer>> _surplus = Map.of();
@@ -115,7 +117,30 @@ final class AiMarket
 			luxuryKept(p).forEach((id, n) -> out.computeIfPresent(id, (k, v) -> v > n ? v - n : null));
 		}
 		AiCrystal.owedBy(p.getName()).forEach((id, n) -> out.computeIfPresent(id, (k, v) -> v > n ? v - n : null)); // Review 23.12: a live player's crystals.
+		keepForProofs(out, id -> questReserve(p, id));
 		return out;
+	}
+
+	static void keepForProofs(Map<Integer, Integer> surplus, IntUnaryOperator reserve)
+	{
+		for (int id : PROOF_MATERIALS)
+		{
+			if (surplus.containsKey(id))
+			{
+				final int keep = reserve.applyAsInt(id);
+				surplus.computeIfPresent(id, (k, v) -> v > keep ? v - keep : null);
+			}
+		}
+	}
+
+	/** Personal class proofs take priority over new market lots, stock deposits and shot production. */
+	static int questReserve(Player p, int id)
+	{
+		if (!PROOF_MATERIALS.contains(id))
+		{
+			return 0;
+		}
+		return AiGuildsmanQuest.reserve(p, id) + AiProsperityQuest.reserve(p, id);
 	}
 
 	/** ADR-0076: the crystals (id -> count) this bot keeps for its next piece of the Luxury Shop (AiGearDeal.luxuryKeep); empty - none. */

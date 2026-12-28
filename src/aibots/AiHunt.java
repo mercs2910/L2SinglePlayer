@@ -168,6 +168,7 @@ final class AiHunt
 	private int _frozenX;
 	private int _frozenY;
 	private boolean _resting;
+	private long _templeWait;
 
 	boolean standingUp(Player player)
 	{
@@ -185,6 +186,7 @@ final class AiHunt
 	/** ADR-0075 (owner quiz 16.12): the working level, the zone floor and the time of the last choice of {@link #_zone}. */
 	private int _chosenWork;
 	private int _chosenFloor;
+	private boolean _chosenEscort;
 	private long _chosenAt;
 	/** ADR-0075 (owner quiz 16.12): the hunting time without exp in the zone by level. */
 	private final NoExp _noExp = new NoExp();
@@ -303,8 +305,10 @@ final class AiHunt
 			_questTravelOnly = false;
 			return;
 		}
-		// R4-fix3: the quest engine makes a new Zone object every tick - the same place (id) keeps its spots, failures and retries.
-		if ((zone == null) || (old == null) || (zone.id() != old.id()))
+		// A proof can send the bot to several different camps without changing the journal
+		// condition or zone id. Preserve retries only for the same actual hunting grounds.
+		if ((zone == null) || (old == null) || (zone.id() != old.id()) || (travelOnly != _questTravelOnly)
+			|| (!travelOnly && !java.util.Arrays.deepEquals(zone.spots(), old.spots())))
 		{
 			_spot = null;
 			_failedSpots.clear();
@@ -319,6 +323,10 @@ final class AiHunt
 			{
 				dbg("QUEST", zone == null ? "quest place cleared" : "quest place " + zone.name() + " (" + zone.spots().length + " spot(s), " + (travelOnly ? "travel only" : "hunt " + mobs) + ")");
 			}
+		}
+		if ((_trialSpell != 0) && (_bot.getPlayer() != null) && ((mobs == null) || !mobs.equals(_questMobs)))
+		{
+			trialSpell(_bot.getPlayer(), 0);
 		}
 		_questZone = zone;
 		_questMobs = mobs == null ? Set.of() : mobs;
@@ -355,7 +363,7 @@ final class AiHunt
 	{
 		final String name = _bot.getName();
 		final boolean inParty = player.isInParty();
-		final String blocker = farmBlocker(player, name, inParty);
+		final String blocker = _bot.getGroup().earnFare() ? "saving for travel" : farmBlocker(player, name, inParty);
 		final long now = System.currentTimeMillis();
 		AiFarm.Target target = AiFarm.tick(new AiFarm.Facts(_bot, player.getLevel(), blocker.isEmpty(), inParty, _reflex.sweeping(), () -> workLevel(player), () -> capLevel(player.getLevel(), new int[0], false) + levelAbove(player) + _bot.getGroup().levelBonus(), () -> player.getKnownSkill(AiFarm.SPOIL_SKILL) != null, player.getX(), player.getY(), player.getZ(), now < _noGkUntil ? 0 : player.getAdena(), this::excludedZones, id -> player.getInventory().getInventoryItemCount(id, -1), now, blocker));
 		if (inParty && AiArtisans.worker(_bot) && _bot.getGroup().leadsHunt() && !AiSpoilTrip.traveling(_bot)
@@ -567,7 +575,14 @@ final class AiHunt
 	boolean atQuestPlace(Player player)
 	{
 		final AiData.Zone zone = _questZone;
-		return (zone != null) && zone.near(player.getX(), player.getY(), player.getZ(), AiRoutes.IN_SPOT);
+		return (zone != null) && reachedSpot(player, zone, AiRoutes.IN_SPOT);
+	}
+
+	private boolean reachedSpot(Player player, AiData.Zone zone, int radius)
+	{
+		return ((zone == _questZone) && AiPilgrimQuest.temple(zone, _questMobs))
+			? AiPilgrimQuest.inRoom(zone, player.getX(), player.getY(), player.getZ(), player.getInstanceId(), _inZone)
+			: zone.near(player.getX(), player.getY(), player.getZ(), radius);
 	}
 
 	boolean isInZone()
@@ -1303,7 +1318,64 @@ final class AiHunt
 		return null;
 	}
 
+	/** A wounded worker must be able to rest between kills, even in combat stance. */
+	boolean recovering(Player me)
+	{
+		return (me.getDeathPenaltyBuffLevel() >= 3) && (!me.isInParty() || _bot.getGroup().isManaged())
+			&& AiArtisans.worker(_bot) && AiArtisanRoute.needsRest(me.getPlayerClass().level(), me.getDeathPenaltyBuffLevel(),
+				me.getCurrentHp() / Math.max(1, me.getMaxHp()));
+	}
+
 	Creature autoPlayTarget(Player me, Creature core)
+	{
+		final Creature target = chooseAutoPlayTarget(me, core);
+		final int id = target instanceof Monster mob ? mob.getId() : 0;
+		if ((me != null) && (target instanceof Monster m) && recovering(me) && !m.isRaid() && !m.isRaidMinion() && AiBattleLead.quiet(m))
+		{
+			return null;
+		}
+		if ((me != null) && AiPilgrimQuest.letPilgrimFinish(me, id))
+		{
+			return null;
+		}
+		if (me != null)
+		{
+			trialSpell(me, _questMobs.contains(id) ? requiredSpell(id) : 0);
+		}
+		return target;
+	}
+
+	// Q227 checks the last hit on a Revenant and every hit on the werewolf. A different
+	// monster attacking on the road still needs the caster's ordinary skill rotation.
+	static int requiredSpell(int mob)
+	{
+		return switch (mob)
+		{
+			case 27099 -> 1031; // Disrupt Undead
+			case 27131 -> 1177; // Wind Strike
+			default -> 0;
+		};
+	}
+
+	private volatile int _trialSpell;
+
+	int trialSpell()
+	{
+		return _trialSpell;
+	}
+
+	private void trialSpell(Player player, int spell)
+	{
+		final int known = ((spell > 0) && (player.getKnownSkill(spell) != null)) ? spell : 0;
+		if (known != _trialSpell)
+		{
+			_trialSpell = known;
+			AiReflex.refreshAutoSkills(player);
+			syncHand(player);
+		}
+	}
+
+	private Creature chooseAutoPlayTarget(Player me, Creature core)
 	{
 		if ((me == null) || me.isDead() || me.isCursedWeaponEquipped())
 		{
@@ -1828,7 +1900,29 @@ final class AiHunt
 	/** Core 07.12b: may the bot hit monsters by hand now (AiMana.hand; read by AiBot.attack). */
 	boolean handAllowed(Player player)
 	{
-		return AiCrewWolf.errand(_bot) || _bot.getMana().hand(player, AiMana.armed(player));
+		return (_trialSpell == 0) && (AiCrewWolf.errand(_bot) || _bot.getMana().hand(player, AiMana.armed(player))
+			|| ((player.getTarget() instanceof Monster mob) && (AiBattleSkills.soloHealerSpell(player, mob) == 0)));
+	}
+
+	/** Restart a stalled swing on an adjacent attacker, without chasing a new target. */
+	boolean clearGuard(Player p)
+	{
+		if ((_trialSpell != 0) || !p.isAutoPlaying() || p.isMoving() || p.isSitting() || p.isAttackingNow()
+			|| p.isCastingNow() || (p.getQueuedSkill() != null) || !(p.getTarget() instanceof Monster mob)
+			|| mob.isAlikeDead() || mob.isRaid() || !AiBattleSkills.closeGuard(p.getLevel(), mob.getLevel(), p.calculateDistance3D(mob), AiBot.victimOf(mob) == p)
+			|| (AiBattleSkills.soloHealerSpell(p, mob) != 0) || !mob.isAutoAttackable(p) || AiBattle.blocked(p, mob)
+			|| !GeoEngine.getInstance().canSeeTarget(p, mob))
+		{
+			return false;
+		}
+		final var intention = p.getAI().getIntention();
+		if ((intention != Intention.IDLE) && (intention != Intention.ACTIVE) && (intention != Intention.CAST))
+		{
+			return false;
+		}
+		syncHand(p);
+		p.getAI().setIntentionAttack(mob);
+		return true;
 	}
 
 	/** An aggressive monster of about its level (within 10) within 500 - nobody sits in its face (the field rest). */
@@ -1988,7 +2082,7 @@ final class AiHunt
 				// Core 07.12b (user quiz 07.12): a mystic out of mana in somebody's party (a living player's too) sits and regenerates like on
 				// its own hunt - without this it stood with a target and neither cast nor hit (no hand for the mystics). A monster it must
 				// fight keeps it up (rest() refuses and stands it up), the rest of the time it sits until AiMana's stand threshold.
-				if (AiGroup.isMystic(player) && (_resting || lowOnMana(player)) && rest(player, false))
+				if ((_resting || recovering(player) || (AiGroup.isMystic(player) && lowOnMana(player))) && rest(player, false))
 				{
 					_idleTicks = 0;
 					return;
@@ -2017,7 +2111,7 @@ final class AiHunt
 			{
 				return; // Core 01.12b: to the next spot of the dungeon by the geodata, not by the roads (travel).
 			}
-			if ((zone != null) && !zone.near(player.getX(), player.getY(), player.getZ(), _inZone ? AiRoutes.IN_SPOT + 600 : AiRoutes.IN_SPOT))
+			if ((zone != null) && !reachedSpot(player, zone, _inZone ? AiRoutes.IN_SPOT + 600 : AiRoutes.IN_SPOT))
 			{
 				travel(player, zone);
 				return;
@@ -2373,7 +2467,7 @@ final class AiHunt
 		{
 			penalty += 1; // R4-fix2b: AiCoach - the monsters were too strong.
 		}
-		if ((player.getPlayerClass().level() == 0) && AiArtisans.worker(_bot) && !AiSpoilTrip.traveling(_bot))
+		if ((player.getPlayerClass().level() < 2) && AiArtisans.worker(_bot) && !AiSpoilTrip.traveling(_bot))
 		{
 			final int work = base + career - lag - penalty;
 			final int safer = AiArtisanRoute.recoveryLevel(base, work, player.getAdena(), player.getDeathPenaltyBuffLevel(), recentDeaths());
@@ -2610,7 +2704,12 @@ final class AiHunt
 			return farm; // 14.12 (owner quiz 14.12): the farm session's place directly, ahead of the zone by level (the wish zones stay a bonus there).
 		}
 		zone = _zone;
-		final int biased = workLevel(player);
+		final var party = player.getParty();
+		final boolean escort = (party != null) && AiArtisans.worker(_bot) && _bot.getGroup().leadsHunt()
+			&& party.getMembers().stream().anyMatch(AiArtisanRoute::needsRecovery);
+		final int base = levelBase(player);
+		final int floor = zoneFloor(base);
+		final int biased = escort ? floor : workLevel(player);
 		// Core 17.11 (user quiz; 17.11 12:56 Devil's Isle - three casters, no healer, wiped): a party without a healer keeps out of
 		// zones full of aggressive monsters - its leader re-chooses when the zone is mostly aggressive.
 		final double aggroLevels = _bot.getGroup().leadsHunt() && !AiGroup.hasHealer(player.getParty()) ? NO_HEALER_AGGRO_LEVELS : 0;
@@ -2618,26 +2717,30 @@ final class AiHunt
 		{
 			_noHealerZoneTried.clear(); // A healer came (or the party is over): next time the zones are judged again.
 		}
-		final int floor = zoneFloor(levelBase(player)); // ADR-0075 (owner quiz 16.12): no zone whose monsters give no exp.
 		final boolean aggro = (zone != null) && (aggroLevels > 0) && (zone.aggroShare() > NO_HEALER_MAX_AGGRO) && !_noHealerZoneTried.contains(zone.id());
-		if (choosesZone(zone == null, (zone != null) && isBad(zone.id()), aggro, (zone != null) && (zone.lvlMedian() < floor), floor != _chosenFloor, (zone != null) && AiRoutes.fits(zone, biased), biased != _chosenWork, System.currentTimeMillis() - _chosenAt))
+		if ((escort && !_chosenEscort) || choosesZone(zone == null, (zone != null) && isBad(zone.id()), aggro, (zone != null) && (zone.lvlMedian() < floor), floor != _chosenFloor, (zone != null) && AiRoutes.fits(zone, biased), biased != _chosenWork, System.currentTimeMillis() - _chosenAt))
 		{
 			if ((zone != null) && (aggroLevels > 0))
 			{
 				_noHealerZoneTried.add(zone.id()); // Asked once per zone: when no other zone fits, the party stays.
 			}
 			final Set<Integer> excluded = excludedZones(); // Failed lately, banned for every bot (R4-fix P2).
-			if ((level >= 12) && (player.getPlayerClass().level() == 0) && AiArtisans.worker(_bot)
-				&& !player.isInParty() && !AiSpoilTrip.traveling(_bot) && (biased <= level - 4))
+			// A promoted fighter can be escorting a badly hurt junior. Do not
+			// carry the fighter's previous solo destination into the new party.
+			if (escort || ((level >= 12) && (player.getPlayerClass().level() < 2) && AiArtisans.worker(_bot)
+				&& !AiSpoilTrip.traveling(_bot) && !player.isInParty() && (biased <= level - 4)))
 			{
 				// The nearest camp can contain mobs eight levels above the weakest ones.
 				// During recovery avoid that mix, even if it is right beside the gatekeeper.
-				final boolean critical = (player.getDeathPenaltyBuffLevel() >= 3) && (player.getAdena() < 1100)
+				final boolean critical = (escort || _bot.getGroup().earnFare() || ((player.getDeathPenaltyBuffLevel() >= 3) && (player.getAdena() < 1100)))
 					&& AiData.getZones().stream().anyMatch(c -> (c.lvlMedian() >= floor) && !excluded.contains(c.id())
-						&& (AiData.dungeonOf(c.id()) == null) && AiArtisanRoute.recoveryCamp(c, level, true));
+						&& (AiData.dungeonOf(c.id()) == null) && AiArtisanRoute.recoveryCamp(c, escort ? base : level, true));
+				final boolean passive = escort && critical && AiData.getZones().stream().anyMatch(c -> (c.lvlMedian() >= floor)
+					&& (c.aggroShare() == 0) && !excluded.contains(c.id()) && (AiData.dungeonOf(c.id()) == null)
+					&& AiArtisanRoute.recoveryCamp(c, base, true));
 				for (AiData.Zone camp : AiData.getZones())
 				{
-					if (!AiArtisanRoute.recoveryCamp(camp, level, critical))
+					if ((passive && (camp.aggroShare() > 0)) || !AiArtisanRoute.recoveryCamp(camp, escort ? base : level, critical))
 					{
 						excluded.add(camp.id());
 					}
@@ -2678,6 +2781,7 @@ final class AiHunt
 				startTownReplan(player, "no zone has a way from here");
 				return null;
 			}
+			_chosenEscort = escort;
 			_chosenWork = biased;
 			_chosenFloor = floor;
 			_chosenAt = System.currentTimeMillis();
@@ -2740,7 +2844,32 @@ final class AiHunt
 		{
 			return; // R4-fix P3: own loot first, then rest to 80% before the road (30.10: Kalion walked into werewolves with 200/364 HP).
 		}
-		if (_reflex.newbieBuffs(player))
+		final boolean temple = (zone == _questZone) && AiPilgrimQuest.temple(zone, _questMobs);
+		if (temple && _bot.getQuest().isPartyQuest() && AiPilgrimQuest.landing(player.getX(), player.getY(), player.getZ()))
+		{
+			final var group = player.getParty();
+			if ((group != null) && group.isLeader(player) && group.getMembers().stream().noneMatch(m -> (m != player)
+				&& !m.isAlikeDead() && !AiGroup.isMystic(m) && (player.calculateDistance3D(m) < 500)))
+			{
+				// Followers can reach the gatekeeper's landing reliably. Once the leader
+				// is below ground a late follower may be routed to the surface above it.
+				final long now = System.currentTimeMillis();
+				if (_templeWait == 0)
+				{
+					_templeWait = now + 120_000L;
+				}
+				if (now < _templeWait)
+				{
+					_bot.halt();
+					return;
+				}
+			}
+		}
+		else
+		{
+			_templeWait = 0;
+		}
+		if (_reflex.newbieBuffs(player) || (temple && AiPilgrimQuest.prepare(_bot, player)))
 		{
 			return;
 		}
@@ -2802,7 +2931,7 @@ final class AiHunt
 		{
 			return;
 		}
-		final AiMove.Result result = _bot.getMove().go(spot[0], spot[1], spot[2], 600, "идёт на охоту: " + zone.name());
+		final AiMove.Result result = _bot.getMove().go(spot[0], spot[1], spot[2], temple ? AiPilgrimQuest.ARRIVE : 600, "идёт на охоту: " + zone.name());
 		if (result != AiMove.Result.BLOCKED)
 		{
 			return;
@@ -3711,7 +3840,8 @@ final class AiHunt
 		final boolean caster = !player.isCursedWeaponEquipped() && AiSocial.profile(player).mage(); // The road rest (unchanged).
 		final boolean mystic = AiMana.mysticOnMana(player); // Core 07.12b: the field rest for MP (AiMana).
 		final boolean lesson = "1".equals(_bot.getPersona().career("lever.rest", ""));
-		final double until = lesson ? LESSON_REST_UNTIL : ROAD_REST_UNTIL;
+		final boolean hurt = recovering(player);
+		final double until = (lesson || hurt) ? LESSON_REST_UNTIL : ROAD_REST_UNTIL;
 		final double hp = player.getCurrentHp() / Math.max(1, player.getMaxHp());
 		final double mp = player.getCurrentMp() / Math.max(1, player.getMaxMp());
 		if (!road && AiPull.active(_bot) && AiPull.tick(_bot, player))
@@ -3780,13 +3910,15 @@ final class AiHunt
 		// Core 07.12b (user quiz 07.12): a mystic at AiMana.REST_AT of MP that may sit (AiMana.Step.SIT: no monster it must fight, no MP to
 		// finish its own one that somebody else holds) leaves its target and sits even right after a fight (the combat stance).
 		final boolean manaSit = !road && (manaStep(player) == AiMana.Step.SIT);
-		if (!manaSit && (player.getTarget() instanceof Creature c) && !c.isAlikeDead() && c.isMonster())
+		final boolean recoverySit = hurt && !player.isAttackingNow() && !player.isCastingNow()
+			&& (!(player.getTarget() instanceof Monster target) || target.isAlikeDead() || AiBattleLead.quiet(target));
+		if (!manaSit && !recoverySit && (player.getTarget() instanceof Creature c) && !c.isAlikeDead() && c.isMonster())
 		{
 			return false;
 		}
 		// Core 04.12b: not while a monster is on a party mate (the leader sat to wait for the one being beaten). Core 07.12b (user quiz
 		// 07.12): the field rest - only while a monster it must fight is there (AiMana.mustFight); the road rest - as before.
-		if ((!manaSit && player.isInCombat()) || _bot.isUnderAttack() || player.isInsideZone(ZoneId.SIEGE) || (road ? pressed(player) : mustFight(player)))
+		if ((!manaSit && !recoverySit && player.isInCombat()) || _bot.isUnderAttack() || player.isInsideZone(ZoneId.SIEGE) || (road ? pressed(player) : mustFight(player)))
 		{
 			return false;
 		}
@@ -3799,7 +3931,7 @@ final class AiHunt
 		}
 		else
 		{
-			final double below = lesson ? LESSON_FIELD_REST_BELOW_HP : FIELD_REST_BELOW_HP;
+			final double below = recoverySit ? ROAD_REST_UNTIL : lesson ? LESSON_FIELD_REST_BELOW_HP : FIELD_REST_BELOW_HP;
 			final boolean lowMp = AiMana.lowOnMana(player); // Core 07.12b (review 07.12): out of mana - also no MP for any attack skill.
 			final Player member = tiredMember(player);
 			if ((member != null) && (hp >= below) && !lowMp && AiPull.fit(player) && AiPull.tick(_bot, player))
@@ -3817,7 +3949,7 @@ final class AiHunt
 		_restStartedAt = System.currentTimeMillis();
 		_restStartHp = player.getCurrentHp();
 		_roadRest = road;
-		if (manaSit && (player.getTarget() != null))
+		if ((manaSit || (recoverySit && (player.getTarget() instanceof Monster))) && (player.getTarget() != null))
 		{
 			player.setTarget(null); // Core 07.12b: its monster is held by the party - the autoplay must not walk back to it.
 		}

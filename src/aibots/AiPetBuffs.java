@@ -950,7 +950,13 @@ final class AiPetBuffs
 		final Skill main = fighters.get(0);
 		final AiPet.Info i = AiPet.info(main);
 		final NpcTemplate t = NpcData.getInstance().getTemplate(i.id());
-		if (t != null)
+		// A new artisan may spend the entire purse on shots for a golem it cannot call yet.
+		// AiPet.stock still plans the actual summoning reagent first.
+		final Summon pet = p.getSummon();
+		final boolean waiting = (main.getId() == 25) && ((pet == null) || pet.isDead())
+			&& (p.getInventory().getInventoryItemCount(main.getItemConsumeId(), -1) < main.getItemConsumeCount())
+			&& AiArtisans.worker(AiBotManager.getInstance().getBot(p.getName()));
+		if ((t != null) && !waiting)
 		{
 			if (i.type() == AiPet.Type.MAGE)
 			{

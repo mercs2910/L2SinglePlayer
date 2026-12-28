@@ -9,11 +9,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.l2jmobius.gameserver.config.PlayerConfig;
 import org.l2jmobius.gameserver.data.sql.CharInfoTable;
 import org.l2jmobius.gameserver.entity.Location;
 import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
+import org.l2jmobius.gameserver.entity.groups.PartyExpType;
 import org.l2jmobius.gameserver.entity.zone.ZoneId;
 
 /** One independent hunting party per captain. Character IDs live on the captain across pack changes.
@@ -342,16 +344,73 @@ final class AiArtisans
 		return top - level > (apprentice ? 3 : AiGroup.BAND_MYSTIC);
 	}
 
+	static int recoveryTop(int senior, int injured)
+	{
+		return Math.min(senior, injured + AiGroup.BAND_MYSTIC);
+	}
+
+	/** Extend the normal band only far enough to include a usable escort. The core's LEVEL cutoff is inclusive. */
+	static int escortTop(int senior, int low, int cutoff, int woundedTop, List<Integer> escorts)
+	{
+		final int limit = low + Math.max(0, Math.min(senior - low, cutoff));
+		final int normal = Math.min(limit, recoveryTop(senior, low));
+		final int nearest = escorts.stream().mapToInt(Integer::intValue).filter(l -> (l >= low) && (l <= limit)).min().orElse(-1);
+		// A wounded senior is not an escort. If everyone is hurt, keep the
+		// juniors at a camp within their own level band until a helper recovers.
+		return nearest < 0 ? normal : Math.min(limit, Math.max(Math.max(normal, nearest), woundedTop));
+	}
+
+	static int leadRank(int penalty, boolean mystic)
+	{
+		// Even a healer with a single penalty can fight better than a melee worker at penalty 15.
+		return penalty >= 3 ? 2 + penalty : mystic ? 1 : 0;
+	}
+
 	private static void hunt(List<AiBot> party, Player captain)
 	{
 		final long now = System.currentTimeMillis();
 		// A returning level-one reserve cannot gain experience alongside a high-level party.
 		// Let the ordinary solo hunt catch up first. Class errands and shopping have priority.
-		final int top = party.stream().mapToInt(b -> b.getPlayer().getLevel()).max().orElse(0);
+		// During recovery anchor the level band at the injured worker. The senior
+		// member can hunt separately, the worker at penalty 15 cannot.
+		final int senior = party.stream().mapToInt(b -> b.getPlayer().getLevel()).max().orElse(0);
+		final var injured = party.stream().map(AiBot::getPlayer).filter(AiArtisanRoute::injured)
+			.mapToInt(Player::getLevel).summaryStatistics();
+		// A pair of promoted dwarves can outlevel both healers. Keep a viable
+		// catch-up party together rather than stranding its lowest member.
+		final int junior = party.stream().map(AiBot::getPlayer)
+			.filter(p -> (p.getPlayerClass().level() == 1) && (p.getLevel() >= 35))
+			.mapToInt(Player::getLevel).min().orElse(senior);
+		final int low = Math.min(injured.getMin(), junior);
+		final int cutoff = PlayerConfig.PARTY_XP_CUTOFF_METHOD == PartyExpType.LEVEL
+			? PlayerConfig.PARTY_XP_CUTOFF_LEVEL : AiGroup.BAND_MYSTIC;
+		// Two badly injured workers are not a viable party by themselves. Two clerics
+		// between class trials need the closest available fighter, not a distant senior.
+		final var ready = party.stream().filter(b -> !b.getGroup().artisanAway(now)).map(AiBot::getPlayer)
+			.filter(p -> !p.isDead() && !AiArtisanRoute.injured(p) && (p.getPlayerClass().level() > 0)
+				&& (p.getLevel() >= low) && (p.getLevel() - low <= cutoff)).toList();
+		final var fighters = ready.stream().filter(p -> !AiGroup.isMystic(p)).toList();
+		final var escorts = fighters.isEmpty() && (injured.getCount() > 0) ? ready : fighters;
+		final int band = escortTop(senior, low, cutoff, injured.getMax(), escorts.stream().map(Player::getLevel).toList());
+		final int top = ((band < senior) && (party.stream().filter(b -> b.getPlayer().getLevel() <= band).count() >= 2)) ? band : senior;
+		final boolean extended = (top == band) && (top > recoveryTop(senior, low));
+		// Continue the same attempt while it is active. Only its owner leads, every other member assists.
+		final var pilgrim = party.stream().filter(b -> b.getQuest().pilgrimRun(b.getPlayer(), now))
+			.min(java.util.Comparator.comparingInt(b -> b.getQuest().isPartyQuest() ? 0 : b.getPlayer().getLevel())).orElse(null);
+		for (AiBot b : party)
+		{
+			if ((b != pilgrim) && b.getQuest().isPartyQuest())
+			{
+				b.getQuest().setPartyQuest(false);
+			}
+		}
 		party.removeIf(b ->
 		{
 			final Player worker = b.getPlayer();
-			if (catchUp(worker.getLevel(), top, worker.getPlayerClass().level() == 0) || b.getGroup().artisanAway(now))
+			final boolean escort = extended && (worker.getLevel() >= low) && (worker.getPlayerClass().level() > 0);
+			final boolean outside = pilgrim != null ? worker.getLevel() < 35
+				: (worker.getLevel() > top) || (!escort && catchUp(worker.getLevel(), top, worker.getPlayerClass().level() == 0));
+			if ((b != pilgrim) && (outside || b.getGroup().artisanAway(now)))
 			{
 				if (b.getPlayer().isInParty())
 				{
@@ -365,8 +424,18 @@ final class AiArtisans
 		{
 			return;
 		}
+		if (pilgrim != null)
+		{
+			party.remove(pilgrim);
+			party.addFirst(pilgrim);
+		}
+		else if (extended || AiArtisanRoute.injured(party.getFirst().getPlayer()))
+		{
+			party.sort(java.util.Comparator.comparingInt(b -> leadRank(b.getPlayer().getDeathPenaltyBuffLevel(), AiGroup.isMystic(b.getPlayer()))));
+		}
 		final Player lead = party.getFirst().getPlayer();
-		if (lead.isInParty() && (!lead.getParty().isLeader(lead) || lead.getParty().getMembers().stream()
+		final var previous = lead.getParty();
+		if ((previous != null) && (!previous.isLeader(lead) || previous.getMembers().stream()
 			.anyMatch(p -> party.stream().noneMatch(b -> b.getPlayer() == p))))
 		{
 			party.forEach(AiBot::leaveParty);
@@ -392,6 +461,11 @@ final class AiArtisans
 		{
 			AiStoreHunt.update(lead, Map.of());
 			return;
+		}
+		final var formed = lead.getParty();
+		if ((pilgrim != null) && (formed != null) && formed.isLeader(lead))
+		{
+			pilgrim.getQuest().setPartyQuest(true);
 		}
 		AiArtisanGear.share(party);
 		final AiBot smith = smith(captain);

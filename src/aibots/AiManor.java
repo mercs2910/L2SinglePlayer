@@ -258,6 +258,21 @@ final class AiManor
 		return null;
 	}
 
+	/** A worker gets one optional manor allowance per visit, after travel and class-change needs. */
+	static int workerAllowance(AiBot bot, Player me)
+	{
+		if (!AiArtisans.worker(bot))
+		{
+			return Integer.MAX_VALUE; // The ordinary manor rules apply to the rest of the world.
+		}
+		if (bot.getQuest().professionActive() || bot.getQuest().savingForProof(me, System.currentTimeMillis()))
+		{
+			return 0;
+		}
+		final int road = AiRoutes.travelReserve(me.getLevel(), me.getX(), me.getY(), me.getAdena());
+		return Math.max(0, AiTrip.spendable(me) - bot.getQuest().travelReserve(road)) / 4;
+	}
+
 	/**
 	 * User 19.11 ("all who have the seeds of their lands sow and harvest"): a fresh monster the bot attacks itself gets a seed first (the
 	 * seed item - its Sowing skill, like a player). @return {@code true} if the bot sowed this tick
@@ -279,7 +294,7 @@ final class AiManor
 			return false; // One try a monster.
 		}
 		final Item seed = seedFor(me, mob);
-		if (seed == null)
+		if ((seed == null) || (workerAllowance(bot, me) == 0))
 		{
 			return false;
 		}

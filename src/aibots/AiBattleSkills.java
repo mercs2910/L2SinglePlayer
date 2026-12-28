@@ -9,6 +9,7 @@ import java.util.Set;
 import org.l2jmobius.gameserver.aibots.AiBattleRules.Tactic;
 import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.enums.player.PlayerClass;
 import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.item.enums.ShotType;
 import org.l2jmobius.gameserver.geoengine.GeoEngine;
@@ -266,11 +267,41 @@ final class AiBattleSkills
 		return null;
 	}
 
+	static boolean closeGuard(int level, int enemy, double distance, boolean attacked)
+	{
+		return attacked && (level - enemy >= 10) && (distance <= 100);
+	}
+
+	// A solo cleric cannot save every cast for a party that is not here. Wind Strike
+	// caps at magic level 14, so the staff is the only reliable option on living
+	// high-level targets. -1 keeps normal tactics, 0 permits a weapon attack.
+	static int soloHealerSpell(Player p, Monster target)
+	{
+		final PlayerClass job = p.getPlayerClass();
+		if ((job != PlayerClass.CLERIC) && (job != PlayerClass.SHILLIEN_ORACLE)) return -1;
+		final AiBot bot = AiBotManager.getInstance().getBot(p.getName());
+		if (!AiArtisans.worker(bot) || (bot.getPlayer() != p)) return -1;
+		final int required = bot.getHunt().trialSpell();
+		if (required > 0) return required; // Q227 checks the exact skill on hit.
+		// A blocking guard in the caves can sit inside melee range while the
+		// cleric keeps selecting a spell it cannot land. Do not cancel a heal.
+		if (closeGuard(p.getLevel(), target.getLevel(), p.calculateDistance3D(target), AiBot.victimOf(target) == p)) return 0;
+		if (p.isInParty() && (!bot.getQuest().isPartyQuest() || (target.getId() != 27116))) return -1;
+		final var skills = p.getAutoUseSettings().getAutoSkills();
+		if (!skills.contains(1031) && !skills.contains(1177)) return -1;
+		if (target.isUndead() && skills.contains(1031)) return 1031;
+		final Skill wind = p.getKnownSkill(1177);
+		return (wind != null) && skills.contains(1177) && (AiTacticsOdds.hitChance(p, target, wind) >= 70) ? 1177 : 0;
+	}
+
 	/** H26, just before the core's ordinary canUseMagic checks. Pet and special rotations stay in the core. */
 	static Skill choose(AiBattle battle, Player p, Monster target, Skill fallback, long now)
 	{
 		if (fallback.getId() == 254 || !AiTacticsOdds.offensive(fallback)) return fallback;
 		if (battle.avoid(target, now) || !battle.free(p, now) || (p.getQueuedSkill() != null)) return null;
+		final int solo = soloHealerSpell(p, target);
+		// AutoUse still checks the target, mana and cooldown of each learned spell.
+		if (solo >= 0) return solo == fallback.getId() ? fallback : null;
 		var stance = battle.view.tactic();
 		boolean conserve = stance == Tactic.CONSERVE || p.getCurrentMpPercent() < 32;
 		if (AiGroup.isSupport(p) && (battle.view.danger() || battle.view.lowest() < 73)) return null;
