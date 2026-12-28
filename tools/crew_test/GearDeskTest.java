@@ -8,6 +8,7 @@ import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.actor.templates.CreatureTemplate;
 import org.l2jmobius.gameserver.entity.item.Armor;
+import org.l2jmobius.gameserver.entity.item.Henna;
 import org.l2jmobius.gameserver.entity.item.ItemTemplate;
 import org.l2jmobius.gameserver.entity.item.Weapon;
 import org.l2jmobius.gameserver.entity.item.enums.BodyPart;
@@ -177,6 +178,15 @@ public class GearDeskTest
 		check(bag.slot(15) == null);
 	}
 
+	private static Henna symbol(int id, int item)
+	{
+		final StatSet set = new StatSet();
+		set.set("dyeId", id);
+		set.set("dyeItemId", item);
+		for (String key : List.of("wear_fee", "wear_count", "cancel_fee", "cancel_count")) set.set(key, 1);
+		return new Henna(set);
+	}
+
 	private static void pages()
 	{
 		final Bag bag = new Bag();
@@ -197,7 +207,16 @@ public class GearDeskTest
 		check(last.get("page").equals(1) && ((List<?>) last.get("items")).size() == 1);
 		bag.equip(spare, 6);
 		check(AiCrewGearDesk.snapshot("Claire", OWNER, bag, 1, "", false).get("page").equals(0));
-		final String json = AiConsole.json(Map.of("bag", first));
+		final Henna[] marks = {symbol(169, 4613), null, symbol(180, 4624)};
+		final Map<String, Object> marked = AiCrewGearDesk.withHenna(first, marks, 1);
+		check(marked.get("henna").equals(List.of(169, 0, 180)) && marked.get("hennaSlots").equals(3));
+		check(marked.get("gear").equals(gear) && marked.get("items").equals(items));
+		marks[2] = null;
+		check(AiCrewGearDesk.withHenna(last, marks, 1).get("hennaSlots").equals(2));
+		final Map<String, Object> empty = AiCrewGearDesk.withHenna(first, new Henna[3], 0);
+		check(empty.get("henna").equals(List.of(0, 0, 0)) && empty.get("hennaSlots").equals(0));
+		final String json = AiConsole.json(Map.of("bag", marked));
+		check(json.contains("\"henna\":[169,0,180]") && json.contains("\"hennaSlots\":3"));
 		check(json.length() < 16000 && AiData.get(AiData.parseJson(json), "bag") instanceof Map);
 	}
 

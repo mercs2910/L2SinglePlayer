@@ -2,6 +2,7 @@ package org.l2jmobius.gameserver.aibots;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.l2jmobius.gameserver.config.PlayerConfig;
 import org.l2jmobius.gameserver.data.xml.EnchantItemGroupsData;
 import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.item.Henna;
 import org.l2jmobius.gameserver.entity.item.ItemTemplate;
 import org.l2jmobius.gameserver.entity.item.enums.BodyPart;
 import org.l2jmobius.gameserver.entity.item.enums.ItemLocation;
@@ -140,7 +142,8 @@ final class AiCrewGearDesk
 				}
 				final String error = req.id() == 0 ? null : change(bot, p, req, item);
 				final String message = error != null ? error : req.id() == 0 ? "" : req.action().equals("equip") ? "Річ вдягнено." : "Річ знято.";
-				return snapshot(p.getName(), p.getObjectId(), bag, req.page(), message, error != null);
+				final Map<String, Object> view = snapshot(p.getName(), p.getObjectId(), bag, req.page(), message, error != null);
+				return withHenna(view, p.getHennaList(), p.getHennaEmptySlots());
 			}
 		}
 	}
@@ -193,6 +196,26 @@ final class AiCrewGearDesk
 		final List<Item> items = bag.getItems().stream().filter(i -> (i.getOwnerId() == owner) && (i.getItemLocation() == ItemLocation.INVENTORY) && (i.getCount() > 0))
 			.sorted(Comparator.comparingInt((Item i) -> mask(i) == 0 ? 1 : 0).thenComparingInt(Item::getId).thenComparingInt(Item::getObjectId)).toList();
 		return page(name, requested, gear, items, message, error);
+	}
+
+	/** Use HennaInfo's symbol IDs, retaining holes so a removed symbol does not move the other two. */
+	static Map<String, Object> withHenna(Map<String, Object> view, Henna[] marks, int free)
+	{
+		final List<Integer> ids = new ArrayList<>(3);
+		int slots = free;
+		for (int i = 0; i < 3; i++)
+		{
+			final Henna mark = marks[i];
+			ids.add(mark == null ? 0 : mark.getDyeId());
+			if (mark != null)
+			{
+				slots++;
+			}
+		}
+		final Map<String, Object> result = new HashMap<>(view);
+		result.put("henna", ids);
+		result.put("hennaSlots", Math.min(3, slots));
+		return result;
 	}
 
 	private static Map<String, Object> page(String name, int requested, List<List<Integer>> gear, List<Item> items, String message, boolean error)
