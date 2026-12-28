@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiPredicate;
 
+import org.l2jmobius.gameserver.config.RatesConfig;
 import org.l2jmobius.gameserver.data.xml.NpcData;
 import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Player;
@@ -23,6 +24,31 @@ import org.l2jmobius.gameserver.taskmanagers.AutoUseTaskManager;
 /** Full game contracts for the callbacks and human handover, with a real player, companion and servitor. */
 public final class CombatChecks
 {
+	private static void partyRewards(List<Player> members, Monster target)
+	{
+		// The pool already includes the world rate. Only nearby eligible members share it.
+		int[] share = {3000, 1650, 1250, 1050, 900, 900, 900, 900, 900};
+		Player leader = members.getFirst();
+		check(members.size() == share.length && members.stream().allMatch(p -> p.getLevel() == leader.getLevel()),
+			"nine equal-level characters for party rewards");
+		for (int n = 1; n <= members.size(); n++)
+		{
+			long[] xp = members.stream().mapToLong(Player::getExp).toArray();
+			long[] sp = members.stream().mapToLong(Player::getSp).toArray();
+			leader.getParty().distributeXpAndSp(3000, 600, members.subList(0, n), leader.getLevel(), target.getMaxHp(), target);
+			long expectedXp = Math.round(share[n - 1] * (n == 1 ? 1.0 : RatesConfig.RATE_PARTY_XP));
+			long expectedSp = Math.round(share[n - 1] / 5.0 * (n == 1 ? 1.0 : RatesConfig.RATE_PARTY_SP));
+			for (int i = 0; i < members.size(); i++)
+			{
+				Player p = members.get(i);
+				long gainedXp = p.getExp() - xp[i], gainedSp = p.getSp() - sp[i];
+				check(gainedXp == (i < n ? expectedXp : 0) && gainedSp == (i < n ? expectedSp : 0),
+					"party of " + n + ", member " + i + " gained " + gainedXp + " XP, " + gainedSp + " SP");
+			}
+			System.out.printf("ARENA REWARD members=%d perPlayerXp=%d perPlayerSp=%d%n", n, expectedXp, expectedSp);
+		}
+	}
+
 	private static boolean stopped(Creature actor, Monster target)
 	{
 		TerminateReturn result = EventDispatcher.getInstance().notifyEvent(new OnCreatureAttack(actor, target), actor, TerminateReturn.class);
@@ -57,6 +83,7 @@ public final class CombatChecks
 			bot.getPlayer().abortAttack();
 			bot.getPlayer().setTarget(null);
 		}
+		partyRewards(members, a);
 		check(arena.bots.get(4).jumpTo(arena.at(165, 5), "probe"), "position controller");
 		caster.setSpawnProtection(false);
 		caster.setTeleportProtection(false);

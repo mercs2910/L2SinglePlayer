@@ -18,6 +18,21 @@ function Add-CombatHook([string]$File, [string]$Id, [string]$Anchor, [string]$In
     [IO.File]::WriteAllText($path, $body.Insert($at, $newline + $insert), [Text.UTF8Encoding]::new($false))
 }
 
+function Set-PartyExperience {
+    # Lu4 party totals for 1..9 eligible players. Keep the existing level weights and rate settings.
+    $path = Join-Path $GameSources 'entity/groups/Party.java'
+    $body = [IO.File]::ReadAllText($path)
+    $old = '1.0, 1.10, 1.20, 1.30, 1.40, 1.50, 2.0, 2.10, 2.20'
+    $new = '1.0, 1.10, 1.25, 1.40, 1.50, 1.80, 2.10, 2.40, 2.70'
+    $table = [regex]::Matches($body, 'double\[\] BONUS_EXP_SP\s*=\s*\{\s*([^{}]+?)\s*\};')
+    if ($table.Count -ne 1) { throw "[H38] Expected one party XP/SP table in $path" }
+    $values = $table[0].Groups[1]
+    if ($values.Value -eq $new) { return }
+    if ($values.Value -ne $old) { throw "[H38] Unexpected party XP/SP multipliers in $path" }
+    $body = $body.Remove($values.Index, $values.Length).Insert($values.Index, $new)
+    [IO.File]::WriteAllText($path, $body, [Text.UTF8Encoding]::new($false))
+}
+
 if (!$BeforeCombinedBuffs) {
     & (Join-Path $PSScriptRoot '../combined_buffs/hooks.ps1') -GameSources $GameSources
     if (!$BeforeSpoiler) {
@@ -65,6 +80,7 @@ if (!$BeforeCombinedBuffs) {
 		org.l2jmobius.gameserver.aibots.AiPartyPets.refresh(this); // AIBOTS-HOOK H31d
 '@
                     if (!$BeforePartyPotions) {
+                        Set-PartyExperience
                         # The drinker keeps the short-buff slot. Party members need the timed effect in PartySpelled.
                         Add-CombatHook 'entity/actor/holders/creature/EffectList.java' 'H32' 'shortBuffStatusUpdate\(info\);' @'
 							if ((ps != null) && !isSummon && !info.isRemoved() && (info.getTime() > 0)) // AIBOTS-HOOK H32
