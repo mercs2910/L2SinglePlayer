@@ -1,0 +1,390 @@
+package org.l2jmobius.gameserver.aibots;
+
+import static org.l2jmobius.gameserver.aibots.CombatArena.*;
+import java.util.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import org.l2jmobius.commons.database.DatabaseFactory;
+import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.item.instance.Item;
+import org.l2jmobius.gameserver.entity.itemcontainer.Inventory;
+import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
+import org.l2jmobius.gameserver.handler.CommunityBoardHandler;
+
+@SuppressWarnings("unchecked")
+final class StoreChecks {
+    static final int ORE=1785, SHOT=1464, CRYSTAL=1459, BOW=283, RING=883, HEAL=1539, BOOTS=64;
+    static final Pattern TOKEN=Pattern.compile("\"token\"\\s*:\\s*(-?\\d+)");
+    static int num(Object o){return ((Number)o).intValue();}
+    static int field(Map<String,Object> m,String key){return num(m.get(key));}
+    static List<?> list(Map<String,Object> m,String key){return (List<?>)m.getOrDefault(key,List.of());}
+    static List<Map<String,Object>> rows(Map<String,Object> m,String key){return (List<Map<String,Object>>)list(m,key);}
+    static List<?> row(Map<String,Object> m,String key,int index,int value){
+        return list(m,key).stream().map(e->(List<?>)e).filter(e->num(e.get(index))==value).findFirst().orElse(null);
+    }
+    static List<?> item(Map<String,Object> m,int type){return row(m,"items",1,type);}
+    static List<?> object(Map<String,Object> m,int oid){return row(m,"items",0,oid);}
+    static int held(Map<String,Object> m,int type){var item=item(m,type);return item==null?0:num(item.get(2));}
+    static int stock(int type){return held(view(captain),type);}
+    static int oid(int type){return num(item(view(captain),type).get(0));}
+    static Map<String,Object> call(Player who,String command){
+        var c=(CombatArena)who.getClient();c.response=null;
+        var handler=CommunityBoardHandler.getInstance().getHandler("_bbscrew");
+        if(handler!=null)check(handler.onCommand("_bbscrew desk store "+command,who),"desk bypass");
+        else AiCrew.click(who,"desk store "+command);
+        check(c.response!=null,"no LVCrew packet for "+command);
+        var root=(Map<String,Object>)AiData.parseJson(c.response);
+        var m=(Map<String,Object>)root.get("store");
+        check(m!=null,"store key absent "+root.keySet());
+        // AiData parses floating point numbers. Keep the actual decimal token from the wire.
+        Matcher matcher=TOKEN.matcher(c.response);
+        if(matcher.find())m.put("token",matcher.group(1));
+        if(!command.endsWith(" view"))System.out.println("PROBE cmd "+who.getName()+" "+command.substring(command.indexOf(' ',command.indexOf(' ')+1)+1)+" -> "+m.get("note"));
+        return m;
+    }
+    static void sample(Player p,String name){
+        if(System.getProperty("probe.samples","").isEmpty())return;
+        try {
+            var response=((CombatArena)p.getClient()).response;
+            java.nio.file.Files.writeString(java.nio.file.Path.of(System.getProperty("probe.samples"),name+".json"),response+"\n");
+        } catch(Exception e){throw new AssertionError(e);}
+    }
+    static Map<String,Object> open(Player who,int from,int filter,int page,int craftPage){
+        return call(who,id(captain)+" 0 "+from+" "+filter+" "+page+" "+craftPage+" view");
+    }
+    static Map<String,Object> view(Player who){return open(who,0,0,0,0);}
+    static String command(Map<String,Object> m,String action){
+        return field(m,"owner")+" "+m.get("token")+" "+field(m,"source")+" "+field(m,"filter")+" "+field(m,"page")+" "+field(m,"craftPage")+" "+action;
+    }
+    static Map<String,Object> act(Player who,String action){return call(who,command(view(who),action));}
+    static String putCmd(Player actor,Player from,Item it,int n){
+        return command(open(actor,id(from),0,0,0),"put "+it.getObjectId()+" "+n);
+    }
+    static void put(Player actor,Player from,Item it,int n){
+        int type=it.getId(), before=stock(type), beforeFrom=qty(from,type);
+        String cmd=putCmd(actor,from,it,n);
+        var answer=call(actor,cmd);
+        check(qty(from,type)==beforeFrom-n && stock(type)==before+n,"put "+type+" x"+n+" "+answer.get("note"));
+    }
+    static Item add(int type,int n){
+        Item item=give(captain,type,n);put(captain,captain,item,n);return item;
+    }
+    static int ask(Player who,int type,int n,String reason){
+        int obj=oid(type);
+        var answer=act(who,"ask "+obj+" "+n+" "+reason);
+        var j=rows(answer,"jobs").stream().filter(job->reason.equals(job.get("reason"))).findFirst().orElseThrow(()->new AssertionError("ask "+answer));
+        check(field(j,"n")==n && num(list(j,"item").get(0))==obj,"job terms");
+        return field(j,"id");
+    }
+    static boolean pending(Map<String,Object> m,int job){return rows(m,"jobs").stream().anyMatch(j->field(j,"id")==job);}
+    static boolean pending(int job){return pending(view(captain),job);}
+    static int sql(String query) throws Exception {
+        try(var db=DatabaseFactory.getConnection();var st=db.createStatement();var rs=st.executeQuery(query)){
+            check(rs.next(),"query "+query);return rs.getInt(1);
+        }
+    }
+    static void stored(int type,int n) throws Exception {
+        String where=" FROM items WHERE owner_id="+id(captain)+" AND item_id="+type+" AND loc='SHAREDWH'";
+        int count=sql("SELECT COALESCE(SUM(count),0)"+where);
+        check(count==n && stock(type)==n && sql("SELECT COUNT(*)"+where)==(n==0?0:1),"unique SQL stack "+type+" expected "+n+" got "+count+" (wire "+stock(type)+")");
+    }
+    static void transfers() throws Exception {
+        var first=call(captain,"0 0 0 0 0 0 view");
+        sample(captain,"empty");
+        check(field(first,"owner")==id(captain) && field(first,"people")==3 && Boolean.FALSE.equals(first.get("clan")),"personal scope "+first);
+        check(list(first,"bags").size()==3 && num(row(first,"targets",0,-1).get(2))==3 && num(row(first,"targets",0,-2).get(2))==1,"pack selection "+first);
+        check(first.get("token")!=null,"wire token");
+        var gear=captain.getInventory().getPaperdollItem(Inventory.PAPERDOLL_LFINGER);
+        call(captain,putCmd(captain,captain,gear,1));
+        check(gear.isEquipped() && stock(895)==0,"equipped item protected");
+        Item weapon=give(captain,BOW,1);weapon.setEnchantLevel(8);weapon.updateDatabase(true);
+        save("weapon",weapon.getObjectId());
+        put(captain,captain,weapon,1);
+        var w=object(view(captain),saved("weapon"));
+        check(num(w.get(3))==8 && num(w.get(5))==3,"enchanted protected "+w);
+        act(captain,"mark "+saved("weapon"));
+        check(num(object(view(captain),saved("weapon")).get(5))==3,"mark rejected for +8");
+        check(held(open(captain,0,2,0,0),BOW)==1 && held(open(captain,0,1,0,0),BOW)==0,"equipment filter");
+        Item ore=give(captain,ORE,1000);
+        for(int n:new int[]{0,-1,1001,Integer.MAX_VALUE}){
+            call(captain,putCmd(captain,captain,ore,n));
+            check(qty(captain,ORE)==1000 && stock(ORE)==0,"invalid deposit "+n);
+        }
+        ddl("CREATE TRIGGER probe_deposit BEFORE INSERT ON items FOR EACH ROW IF NEW.loc='SHAREDWH' AND NEW.item_id=1785 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='PROBE EXPECTED TEST FAILURE: deposit'; END IF");
+        try{
+            System.out.println("PROBE begin intentional stock insert failure, expect one SQL exception");
+            call(captain,putCmd(captain,captain,ore,600));
+        }finally{ddl("DROP TRIGGER probe_deposit");}
+        stored(ORE,0);
+        check(qty(captain,ORE)==1000 && sql("SELECT SUM(count) FROM items WHERE item_id=1785 AND loc='INVENTORY'")==1000,"deposit rollback");
+        pass("intentional SQL failure rolled back split deposit in memory and database");
+        String split=putCmd(captain,captain,ore,600);
+        call(captain,split);
+        check(qty(captain,ORE)==400 && stock(ORE)==600,"split");
+        String replay=putCmd(captain,captain,ore,100);
+        call(captain,replay);call(captain,replay);
+        check(qty(captain,ORE)==300 && stock(ORE)==700,"repeat put must commit once");
+        put(captain,smith,give(smith,ORE,100),80);
+        check(qty(smith,ORE)==20,"pack bag source");
+        stored(ORE,780);
+        pass("pack scope, equipped rejection, +8 protection, filter, invalid counts, split, replay, bot bag and stack merge");
+        int oreId=oid(ORE);save("ore",oreId);
+        var denied=view(member);check(held(denied,ORE)==0 && list(denied,"log").isEmpty(),"outsider information leak");
+        clan();
+        var shared=view(member);
+        check(Boolean.TRUE.equals(shared.get("clan")) && num(item(shared,ORE).get(0))==oreId && field(shared,"people")==4,"same stock after clan "+shared);
+        check(list(shared,"bags").size()==1 && list(shared,"targets").isEmpty() && list(shared,"stores").size()==2,"clan controls");
+        put(member,member,give(member,ORE,120),120);
+        stored(ORE,900);
+        view(captain);sample(captain,"stock");
+        int own=qty(captain,ORE);
+        String ctrl=command(view(member),"put "+ore.getObjectId()+" 1").replaceFirst(" 0 0 0 0 put "," "+id(captain)+" 0 0 0 put ");
+        call(member,ctrl);check(qty(captain,ORE)==own,"member cannot steal deposit from captain");
+        act(member,"take "+oreId+" 20 "+id(member));
+        act(captain,"take "+oreId+" 20 "+id(outsider));
+        act(captain,"take "+oreId+" 301 -1");
+        act(captain,"take "+oreId+" "+Integer.MAX_VALUE+" -1");
+        check(stock(ORE)==900 && qty(member,ORE)==0 && qty(outsider,ORE)==0,"unauthorized take or partial group transfer");
+        ddl("CREATE TRIGGER probe_group BEFORE INSERT ON items FOR EACH ROW IF NEW.loc='INVENTORY' AND NEW.item_id=1785 AND NEW.owner_id="+id(archer)+" THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='PROBE EXPECTED TEST FAILURE: group'; END IF");
+        try{
+            System.out.println("PROBE begin intentional last recipient failure, expect one SQL exception");
+            act(captain,"take "+oreId+" 10 -1");
+        }finally{ddl("DROP TRIGGER probe_group");}
+        stored(ORE,900);
+        check(qty(captain,ORE)==300 && qty(smith,ORE)==20 && qty(archer,ORE)==0,"group rollback in bags");
+        check(sql("SELECT SUM(count) FROM items WHERE item_id=1785 AND loc='INVENTORY'")==320,"group rollback in database");
+        pass("intentional failure on last recipient rolled back entire group");
+        act(captain,"take "+oreId+" 10 -1");
+        check(qty(captain,ORE)==310 && qty(smith,ORE)==30 && qty(archer,ORE)==10 && qty(member,ORE)==0,"pack only");
+        act(captain,"take "+oreId+" 20 -2");
+        check(qty(captain,ORE)==310 && qty(smith,ORE)==30 && qty(archer,ORE)==30,"archer only");
+        stored(ORE,850);
+        pass("same stack after clan expansion, deposit rights, denied withdrawal, all-or-nothing group validation, whole pack and archers");
+        int job=ask(member,ORE,30,"Руда для запасу");
+        sample(member,"member");
+        act(member,"yes "+job+" 30");act(captain,"yes "+job+" 31");
+        check(pending(job) && stock(ORE)==850 && qty(member,ORE)==0,"approval must be by owner and within quantity");
+        String approve=command(view(captain),"yes "+job+" 15");
+        call(captain,approve);call(captain,approve);
+        act(captain,"yes "+job+" 15");
+        check(!pending(job) && qty(member,ORE)==15 && stock(ORE)==835,"one partial approval, no replay");
+        int no=ask(member,ORE,5,"Відмова");
+        act(captain,"no "+no);act(captain,"yes "+no+" 5");
+        int cancel=ask(member,ORE,8,"Скасовую");
+        act(member,"no "+cancel);
+        check(!pending(no) && !pending(cancel) && stock(ORE)==835 && qty(member,ORE)==15,"rejection and cancellation are final");
+        captain.getClan().addClanMember(outsider);
+        int left=ask(outsider,ORE,4,"Колишній член");
+        check(!pending(view(member),left),"other clan requests are private");
+        String stale=command(view(outsider),"ask "+oreId+" 1 Чужий");
+        captain.getClan().removeClanMember(id(outsider),0);
+        call(outsider,stale);act(captain,"yes "+left+" 4");
+        check(stock(ORE)==835 && qty(outsider,ORE)==0 && held(view(outsider),ORE)==0,"removed member");
+        pass("owner-only consent, excess refused, partial grant, duplicate replies, denial, own cancel, privacy and clan departure");
+        var money=give(captain,57,100000);
+        put(captain,captain,money,60000);
+        check(captain.getAdena()==40000 && field(view(captain),"adena")==60000,"partial adena");
+        put(captain,captain,money,40000);
+        check(captain.getAdena()==0 && field(view(member),"adena")==100000,"full adena");
+        int coins=oid(57);
+        act(captain,"take "+coins+" 10000 "+id(member));
+        act(captain,"take "+coins+" 2500 "+id(member));
+        act(captain,"take "+coins+" 5000 "+id(captain));
+        check(captain.getAdena()==5000 && member.getAdena()==12500 && field(view(member),"adena")==82500,"new and merged adena stacks");
+        stored(57,82500);
+        pass("100000 adena deposited in two steps, fresh and merged recipients, 82500 remain");
+        var indexMap=view(captain);
+        var products=list(indexMap,"craftIndex");
+        check(!products.isEmpty() && Math.ceilDiv(products.size(),6)==field(indexMap,"craftPages"),"craft index length");
+        for(int product:new int[]{SHOT,BOOTS,HEAL}){
+            int i=0;
+            while(i<products.size() && num(products.get(i))!=product)i++;
+            check(i<products.size(),"missing product "+product);
+            var result=open(captain,0,0,0,i/6);
+            var selected=rows(result,"recipes").get(i%6);
+            check(num(((List<?>)list(selected,"gain").getFirst()).getFirst())==product,"recipe search result "+product);
+        }
+        pass("recipe search jumps to actual shots, boots and potion rows among "+products.size()+" entries");
+    }
+    static Map<String,Object> recipe(Map<String,Object> row){return (Map<String,Object>)row.getOrDefault("craft",Map.of());}
+    static void dismissCrafts(){
+        for(var job:rows(view(captain),"jobs"))if(job.containsKey("craft"))act(captain,"no "+field(job,"id"));
+    }
+    static Map<String,Object> findRecipe(Player who,int recipe,int scrap){
+        for(int page=0;page<200;page++){
+            var m=open(who,0,0,0,page);
+            for(var r:rows(m,"recipes")){
+                if(field(r,"id")==recipe && field(r,"breakId")==scrap){
+                    check("".equals(r.get("issue")),"unavailable "+r);
+                    check(field(r,"smith")==id(smith),"expected smith "+r);
+                    return m;
+                }
+            }
+            if(field(m,"craftPages")<=page+1)break;
+        }
+        throw new AssertionError("missing recipe "+recipe+" for "+scrap);
+    }
+    static int order(Player who,int recipe,int n,int scrap,int mp){
+        dismissCrafts();
+        var m=findRecipe(who,recipe,scrap);
+        String cmd=command(m,"order "+recipe+" "+n+" "+scrap+" "+id(smith));
+        var answer=call(who,cmd);
+        for(var job:rows(answer,"jobs")){
+            var craft=recipe(job);
+            if(!craft.isEmpty() && field(craft,"id")==recipe && field(craft,"breakId")==scrap){
+                check(field(job,"n")==n && field(craft,"mp")==mp && field(craft,"smith")==id(smith),"workshop totals "+job);
+                System.out.println("PROBE workshop "+job);
+                return field(job,"id");
+            }
+        }
+        throw new AssertionError("failed order "+cmd+" "+answer.get("note")+" "+answer.get("jobs"));
+    }
+    static void ddl(String statement) throws Exception{
+        try(var db=DatabaseFactory.getConnection();var st=db.createStatement()){st.executeUpdate(statement);}
+    }
+    static void crafting() throws Exception {
+        var ring=add(RING,1);int obj=ring.getObjectId();
+        check(num(object(view(captain),obj).get(5))==1,"eligible Aquastone Ring");
+        act(member,"mark "+obj);
+        check(num(object(view(captain),obj).get(5))==1,"member cannot mark");
+        act(captain,"order -21 1 "+obj+" "+id(smith));
+        check(rows(view(captain),"jobs").stream().noneMatch(j->j.containsKey("craft")&&field(recipe(j),"breakId")==obj),"unmarked ring cannot be ordered");
+        act(captain,"mark "+obj);
+        check(num(object(view(captain),obj).get(5))==2,"mark Aquastone Ring");
+        int job=order(member,-21,1,obj,700);
+        view(captain);sample(captain,"break");
+        act(captain,"yes "+job+" 1");
+        act(member,"break "+job+" 1");
+        check(pending(job) && stock(ORE)==835 && stock(SHOT)==0 && stock(RING)==1,"must use owner confirmation for disassembly");
+        smith.setCurrentMp(5);
+        act(captain,"break "+job+" 1");
+        check(pending(job) && stock(ORE)==835 && stock(RING)==1,"no mana");
+        smith.fullRestore();
+        var before=smith.getCurrentMp();
+        String confirmed=command(view(captain),"break "+job+" 1");
+        call(captain,confirmed);
+        check(!pending(job) && before-smith.getCurrentMp()==700,"charged MP once "+before+" -> "+smith.getCurrentMp());
+        call(captain,confirmed);
+        stored(ORE,685);stored(SHOT,4760);stored(CRYSTAL,31);stored(RING,0);
+        check(object(view(captain),obj)==null,"consumed ring still present");
+        pass("member craft, unmarked/unauthorized/ordinary yes/low MP denied, explicit break, 1 ring and 150 ore -> 4760 shots + 31 crystals, 700 MP");
+        job=order(captain,21,2,0,140);
+        act(captain,"yes "+job+" 1");
+        check(pending(job) && stock(SHOT)==4760,"no partial crafts");
+        before=smith.getCurrentMp();
+        act(captain,"yes "+job+" 2");
+        check(!pending(job) && before-smith.getCurrentMp()==140,"two batches charged");
+        stored(ORE,655);stored(SHOT,5712);stored(CRYSTAL,29);
+        pass("two additional batches merged into the original Soulshot C stack");
+        add(2956,10);add(1894,16);add(1885,2);add(2131,6);
+        job=order(member,300,1,0,156);
+        before=smith.getCurrentMp();
+        ddl("CREATE TRIGGER probe_rollback BEFORE INSERT ON items FOR EACH ROW IF NEW.loc='SHAREDWH' AND NEW.item_id=64 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='PROBE EXPECTED TEST FAILURE: boots'; END IF");
+        try{
+            System.out.println("PROBE begin intentional item-output failure, expect one SQL exception");
+            act(captain,"yes "+job+" 1");
+        }finally{ddl("DROP TRIGGER probe_rollback");}
+        check(Math.abs(before-smith.getCurrentMp())<20,"rollback restores MP");
+        stored(BOOTS,0);stored(2956,10);stored(1894,16);stored(1885,2);stored(2131,6);stored(CRYSTAL,29);
+        pass("intentional SQL failure rolled back all five ingredients, no output, MP restored");
+        if(!pending(job))job=order(member,300,1,0,156);
+        act(captain,"yes "+job+" 1");
+        stored(BOOTS,1);stored(2956,0);stored(1894,0);stored(1885,0);stored(2131,0);stored(CRYSTAL,13);
+        save("boots",oid(BOOTS));
+        pass("controlled retry created exactly one pair of Composite Boots");
+        smith.fullRestore();
+        add(6908,30);add(6911,30);
+        job=order(captain,688,10,0,1500);
+        int ingredient=oid(6908);
+        act(captain,"take "+ingredient+" 3 "+id(captain));
+        act(captain,"yes "+job+" 10");
+        check(pending(job) && stock(6908)==27 && stock(6911)==30 && stock(HEAL)==0 && qty(captain,6908)==3,"ingredient not available, no partial craft");
+        put(captain,captain,captain.getInventory().getItemByItemId(6908),3);
+        before=smith.getCurrentMp();
+        act(captain,"yes "+job+" 10");
+        check(!pending(job) && before-smith.getCurrentMp()==1500,"potion MP");
+        stored(HEAL,10);stored(6908,0);stored(6911,0);
+        pass("stale ingredients denied until replenished, 30 oil + 30 scales -> 10 Greater Healing Potions, 1500 MP");
+    }
+    static void saveForRestart() throws Exception {
+        int pending=ask(member,ORE,5,"Перевірка після перезапуску");save("pending",pending);
+        int ring=add(RING,1).getObjectId();
+        act(captain,"mark "+ring);
+        check(num(object(view(captain),ring).get(5))==2,"mark to restore");
+        save("ring",ring);
+        var desk=view(captain);
+        check(pending(desk,pending) && !list(desk,"log").isEmpty(),"request and log live");
+        sample(captain,"mixed");
+        props.setProperty("log",list(desk,"log").getFirst().toString());
+        props.setProperty("replay",command(desk,"yes "+pending+" 5"));
+        check(sql("SELECT COUNT(*) FROM ai_shared_store WHERE owner_id="+id(captain)+" AND state LIKE '%Перевірка після перезапуску%'")==1,"ledger");
+        check(sql("SELECT COUNT(*) FROM items WHERE loc='SHAREDWH' AND owner_id="+id(captain)+" AND object_id="+saved("weapon")+" AND enchant_level=8")==1,"+8 SQL object");
+        check(sql("SELECT COUNT(*) FROM items WHERE loc='CLANWH'")==0,"isolated from clan warehouse");
+        pass("pending approval, journal, scrap mark, untouched NPC clan stock and SQL item identity before restart");
+    }
+    static void seed() throws Exception {
+        System.out.println("PROBE server source "+AiCrewDesk.class.getProtectionDomain().getCodeSource().getLocation());
+        transfers();crafting();saveForRestart();
+    }
+    static void restore() throws Exception {
+        String replay=props.getProperty("replay");
+        var m=call(captain,replay);
+        check(pending(m,saved("pending")) && qty(member,ORE)==15,"pre-restart token invalid");
+        check(list(m,"log").contains(props.getProperty("log")),"journal after restart "+m.get("log"));
+        check(num(object(m,saved("weapon")).get(3))==8 && num(object(m,saved("ring")).get(5))==2,"equipment and scrap permission survived restart");
+        check(object(m,saved("boots"))!=null && object(m,saved("ore"))!=null,"crafted boots and ore object IDs");
+        stored(ORE,655);stored(SHOT,5712);stored(CRYSTAL,13);stored(HEAL,10);stored(BOOTS,1);stored(57,82500);
+        check(captain.getAdena()==5000 && member.getAdena()==12500 && field(m,"adena")==82500,"restored adena");
+        check(qty(captain,ORE)==310 && qty(smith,ORE)==30 && qty(archer,ORE)==30,"all destination bags");
+        check(pending(view(member),saved("pending")),"member request after restart");
+        String grant=command(view(captain),"yes "+saved("pending")+" 5");
+        call(captain,grant);call(captain,grant);
+        stored(ORE,650);
+        check(qty(member,ORE)==20 && !pending(saved("pending")),"approve after restart once");
+        act(captain,"take "+saved("weapon")+" 1 "+id(captain));
+        Item restored=captain.getInventory().getItemByObjectId(saved("weapon"));
+        check(restored!=null && restored.getEnchantLevel()==8 && stock(BOW)==0,"withdraw original +8 after restart");
+        put(captain,captain,restored,1);
+        act(captain,"take "+saved("weapon")+" 1 "+id(member));
+        check(member.getInventory().getItemByObjectId(saved("weapon")).getEnchantLevel()==8 && stock(BOW)==0,"deliver original +8 after restart");
+        pass("cold restart: permission, journal, IDs, stock, bags, blocked token, pending request approved once, +8 delivered intact");
+        var hp=rows(view(captain),"jobs").stream().filter(j->j.containsKey("item") && num(list(j,"item").get(1))==HEAL).findFirst().orElseThrow(()->new AssertionError("missing companion potion request "+view(captain).get("jobs")));
+        check(qty(smith,HEAL)==0 && qty(archer,HEAL)==0 && stock(HEAL)==10,"no automatic withdrawal");
+        int wanted=field(hp,"n");act(captain,"yes "+field(hp,"id")+" 1");
+        check(wanted>0 && qty(smith,HEAL)+qty(archer,HEAL)==1 && stock(HEAL)==9,"bot only receives approved amount");
+        pass("companion requested "+wanted+" potions, 1 authorized, 9 retained");
+        check(held(view(captain),ORE)==650,"scope baseline");
+        var clan=captain.getClan();
+        int outstanding=ask(member,ORE,3,"До зміни лідера");
+        var oldMember=command(view(member),"ask "+saved("ore")+" 4 Після зміни");
+        var oldOwner=command(view(captain),"yes "+outstanding+" 3");
+        clan.setNewLeader(clan.getClanMember(id(member)));
+        check(!captain.isClanLeader() && member.isClanLeader(),"new clan leader");
+        check(held(call(member,oldMember),ORE)==0,"old token revoked on transfer of leadership");
+        var privateBox=call(captain,oldOwner);
+        check(!pending(privateBox,outstanding) && qty(member,ORE)==20,"former clan request pruned");
+        check(!Boolean.TRUE.equals(privateBox.get("clan")) && field(privateBox,"people")==3 && held(privateBox,ORE)==650,"retained personal store and pack");
+        check(held(view(member),ORE)==0 && list(view(member),"log").isEmpty(),"new clan leader cannot see previous store");
+        var newBox=call(member,"0 0 0 0 0 0 view");
+        check(field(newBox,"owner")==id(member) && Boolean.TRUE.equals(newBox.get("clan")) && held(newBox,ORE)==0,"different stock for new leader");
+        check(sql("SELECT COUNT(*) FROM items WHERE loc='SHAREDWH' AND owner_id="+id(member))==0,"no copy on leadership change");
+        clan.setNewLeader(clan.getClanMember(id(captain)));
+        check(held(view(member),ORE)==650 && !pending(view(member),outstanding),"access restored, no resurrection of old jobs");
+        pass("loss of leadership closed clan access and obsolete requests, pack stock stayed private and re-opened on leadership restoration");
+        // Direct calls in distinct threads avoid sharing a synthetic client's output buffer.
+        int raced=ask(member,ORE,2,"Одночасне підтвердження");
+        String simultaneous=command(view(captain),"yes "+raced+" 2");
+        var gate=new CyclicBarrier(2);
+        Callable<Object> click=()->{
+            gate.await(10,TimeUnit.SECONDS);
+            return AiStore.handle(captain,simultaneous);
+        };
+        try(var pool=Executors.newFixedThreadPool(2)){
+            var a=pool.submit(click);var b=pool.submit(click);
+            a.get(10,TimeUnit.SECONDS);b.get(10,TimeUnit.SECONDS);
+        }
+        check(qty(member,ORE)==22 && !pending(raced),"two concurrent approvals must commit once");
+        stored(ORE,648);
+        pass("two simultaneous confirmations delivered exactly one grant");
+    }
+}

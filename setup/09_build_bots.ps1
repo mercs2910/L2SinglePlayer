@@ -180,6 +180,9 @@ try {
   }
   # H25-H27: effect outcomes, target-specific skills and sleeping secondary targets.
   & (Join-Path $Root 'tools\party_combat\hooks.ps1') -GameSources (Join-Path $Chron 'java\org\l2jmobius\gameserver')
+  # H34: a separate, captain-owned location. Append it so core location ordinals stay unchanged.
+  $locations = Join-Path $Chron 'java\org\l2jmobius\gameserver\entity\item\enums\ItemLocation.java'
+  Apply-Hook $locations 'H34' '(\tFREIGHT)(\r?\n)(\})' '${1},${2}	SHAREDWH // AIBOTS-HOOK H34${2}${3}'
   # H1: start the bot system after offline players are restored.
   $gs = Join-Path $Chron 'java\org\l2jmobius\gameserver\GameServer.java'
   $t0 = [IO.File]::ReadAllText($gs)

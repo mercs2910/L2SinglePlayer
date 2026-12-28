@@ -1,0 +1,170 @@
+package org.l2jmobius.gameserver.aibots;
+
+import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.l2jmobius.commons.database.DatabaseFactory;
+
+/**
+ * Only orders, permissions and the recent log live here. The single source of
+ * truth for quantities and unique gear is items.loc = SHAREDWH. All changes
+ * are serialized on the corresponding AiStoreBox.
+ */
+final class AiStoreLedger
+{
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd.MM HH:mm");
+	private static volatile boolean ready;
+	static final int LIMIT = 14;
+	final int owner;
+	final Map<Integer, Integer> scrap = new LinkedHashMap<>();
+	final Map<Integer, Job> jobs = new LinkedHashMap<>();
+	final Map<String, Long> snoozed = new HashMap<>();
+	final List<String> log = new ArrayList<>();
+	private int serial;
+	private boolean dirty;
+
+	record Job(int id, int who, String name, String reason, int n, int object, int type, int enchant,
+		long augmentation, int recipe, int scrap, int smith, String terms)
+	{
+		String key()
+		{
+			return object > 0 ? who + "/" + type : "craft/" + recipe + "/" + scrap;
+		}
+
+		List<Object> fields()
+		{
+			return List.of(id, who, name, reason, n, object, type, enchant, augmentation, recipe, scrap, smith, terms);
+		}
+
+		static Job read(List<?> a)
+		{
+			return new Job(num(a, 0), num(a, 1), (String) a.get(2), (String) a.get(3), num(a, 4), num(a, 5),
+				num(a, 6), num(a, 7), ((Number) a.get(8)).longValue(), num(a, 9), num(a, 10), num(a, 11), (String) a.get(12));
+		}
+	}
+
+	private static int num(List<?> a, int i)
+	{
+		return ((Number) a.get(i)).intValue();
+	}
+
+	private static synchronized void init() throws SQLException
+	{
+		if (!ready)
+		{
+			try (var con = DatabaseFactory.getConnection(); var st = con.createStatement())
+			{
+				st.executeUpdate("CREATE TABLE IF NOT EXISTS ai_shared_store (owner_id INT UNSIGNED PRIMARY KEY, state MEDIUMTEXT NOT NULL,"
+					+ " FOREIGN KEY (owner_id) REFERENCES characters(charId) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+			}
+			ready = true;
+		}
+	}
+
+	AiStoreLedger(int owner) throws SQLException
+	{
+		this.owner = owner;
+		if (!ready)
+		{
+			init();
+		}
+		try (var con = DatabaseFactory.getConnection(); var st = con.prepareStatement("SELECT state FROM ai_shared_store WHERE owner_id=?"))
+		{
+			st.setInt(1, owner);
+			try (var rs = st.executeQuery())
+			{
+				if (!rs.next())
+				{
+					return;
+				}
+				final var data = (Map<?, ?>) AiData.parseJson(rs.getString(1));
+				serial = ((Number) data.get("serial")).intValue();
+				for (Object row : (List<?>) data.get("jobs"))
+				{
+					final Job job = Job.read((List<?>) row);
+					jobs.put(job.id, job);
+				}
+				((Map<?, ?>) data.get("scrap")).forEach((id, type) -> scrap.put(Integer.parseInt((String) id), ((Number) type).intValue()));
+				((Map<?, ?>) data.get("wait")).forEach((key, until) -> snoozed.put((String) key, ((Number) until).longValue()));
+				((List<?>) data.get("log")).forEach(line -> log.add((String) line));
+			}
+		}
+	}
+
+	void save() throws SQLException
+	{
+		if (!dirty)
+		{
+			return;
+		}
+		final String state = AiConsole.json(Map.of("serial", serial, "jobs", jobs.values().stream().map(Job::fields).toList(),
+			"scrap", scrap, "wait", snoozed, "log", log));
+		try (var con = DatabaseFactory.getConnection(); var st = con.prepareStatement(
+			"INSERT INTO ai_shared_store(owner_id,state) VALUES(?,?) ON DUPLICATE KEY UPDATE state=VALUES(state)"))
+		{
+			st.setInt(1, owner);
+			st.setString(2, state);
+			st.executeUpdate();
+			dirty = false;
+		}
+	}
+
+	void record(String text)
+	{
+		dirty = true;
+		log.add(0, TIME.format(LocalDateTime.now()) + "  " + text);
+		while (log.size() > LIMIT)
+		{
+			log.removeLast();
+		}
+	}
+
+	int next()
+	{
+		return Math.incrementExact(serial);
+	}
+
+	boolean add(Job job, boolean automatic)
+	{
+		snoozed.values().removeIf(until -> until <= System.currentTimeMillis());
+		if ((jobs.size() >= (automatic ? LIMIT - 4 : LIMIT)) || (automatic && snoozed.containsKey(job.key()))
+			|| jobs.values().stream().anyMatch(j -> j.key().equals(job.key()) || ((job.scrap > 0) && (j.scrap == job.scrap))))
+		{
+			return false;
+		}
+		serial = job.id;
+		jobs.put(job.id, job);
+		dirty = true;
+		return true;
+	}
+
+	void close(Job job)
+	{
+		jobs.remove(job.id);
+		snoozed.put(job.key(), System.currentTimeMillis() + 600_000);
+		dirty = true;
+	}
+
+	/** Consume the exact approval durably before an irreversible item change.
+	 * A crash can leave a check-log entry, never an auto-replayed approval. */
+	void begin(Job job) throws SQLException
+	{
+		close(job);
+		record("Перевір операцію №" + job.id + " · " + job.name + " після переривання");
+		save();
+		log.removeFirst();
+	}
+
+	void restore(Job job)
+	{
+		jobs.put(job.id, job);
+		snoozed.remove(job.key());
+		dirty = true;
+	}
+}
