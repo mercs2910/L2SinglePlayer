@@ -87,9 +87,21 @@ final class AiStoreAuto
 	private static Set<Integer> collect(Player owner, AiBot bot, Player p, boolean pack)
 	{
 		final Set<Integer> reserved = new HashSet<>();
+		collect(owner, bot, p, pack, reserved, false);
+		return reserved;
+	}
+
+	/** A confirmed artisan return only moves eligible materials, even if automatic deposits are off. */
+	static boolean deliver(Player owner, AiBot bot, Player p)
+	{
+		return (owner != null) && (AiArtisans.owner(bot) == owner) && collect(owner, bot, p, true, new HashSet<>(), true);
+	}
+
+	private static boolean collect(Player owner, AiBot bot, Player p, boolean pack, Set<Integer> reserved, boolean delivery)
+	{
 		if (!allowed(owner, bot, p, pack))
 		{
-			return reserved;
+			return false;
 		}
 		try
 		{
@@ -97,12 +109,15 @@ final class AiStoreAuto
 			synchronized (box)
 			{
 				final AiStoreLedger ledger = new AiStoreLedger(owner.getObjectId());
-				if (ledger.auto != AiStoreLedger.OFF)
+				final int policy = delivery ? AiStoreLedger.MATERIALS : ledger.auto;
+				if (policy == AiStoreLedger.OFF)
 				{
-					ledger.reconcile(p);
-					deposit(owner, bot, p, pack, box, ledger, reserved);
-					ledger.save();
+					return true;
 				}
+				ledger.reconcile(p);
+				final boolean complete = deposit(owner, bot, p, pack, box, ledger, reserved, policy, delivery);
+				ledger.save();
+				return complete;
 			}
 		}
 		catch (Exception ex)
@@ -110,8 +125,8 @@ final class AiStoreAuto
 			LOG.log(Level.WARNING, "Shared store visit failed for " + p.getName(), ex);
 			// Do not send potential deposits to the merchant while the ledger is unavailable.
 			p.getInventory().getItems().forEach(i -> reserved.add(i.getObjectId()));
+			return false;
 		}
-		return reserved;
 	}
 
 	static boolean upgradeMaterial(Item item)
@@ -120,8 +135,10 @@ final class AiStoreAuto
 		return AiBag.isLifeStone(id) || AiBazaarBot.isEnchantScroll(item.getTemplate()) || (AiData.getCrystal(id) != null);
 	}
 
-	private static void deposit(Player owner, AiBot bot, Player p, boolean pack, AiStoreBox box, AiStoreLedger ledger, Set<Integer> reserved)
+	private static boolean deposit(Player owner, AiBot bot, Player p, boolean pack, AiStoreBox box, AiStoreLedger ledger,
+		Set<Integer> reserved, int policy, boolean delivery)
 	{
+		boolean complete = true;
 		final var profile = AiSocial.profile(p);
 		final Set<Integer> wish = bot.getGoals().getWish().items();
 		final boolean artisan = pack && (AiArtisans.owner(bot) == owner);
@@ -129,15 +146,16 @@ final class AiStoreAuto
 		final var candidates = new ArrayList<>(sorted.get(AiBrain.Use.STORE));
 		candidates.addAll(sorted.get(AiBrain.Use.TRADE));
 		candidates.addAll(sorted.get(AiBrain.Use.SELL));
-		if (ledger.auto == AiStoreLedger.ALL)
+		if (policy == AiStoreLedger.ALL)
 		{
 			candidates.addAll(AiSocial.marketGear(p, profile, wish));
 		}
 		final var priority = AiStoreHunt.items(owner);
-		if (!priority.isEmpty())
+		final int goal = artisan ? AiArtisanMission.cargo(owner) : 0;
+		if ((goal != 0) || !priority.isEmpty())
 		{
-			// When space runs out, keep the next weapon ahead of lower-priority stock.
-			candidates.sort(Comparator.comparingInt(i -> priority.getOrDefault(i.getId(), Integer.MAX_VALUE)));
+			// A confirmed order goes first when the shared store has little space left.
+			candidates.sort(Comparator.comparingInt(i -> i.getId() == goal ? -1 : priority.getOrDefault(i.getId(), Integer.MAX_VALUE)));
 		}
 		final Map<Integer, Integer> surplus = AiMarket.surplusOf(bot, artisan);
 		final Set<Integer> promised = promised(bot, p);
@@ -156,13 +174,13 @@ final class AiStoreAuto
 			final int obj = item.getObjectId();
 			// Only true surplus from the pack's sale/trade lists, never the keeper's own scrolls or stones.
 			final boolean extra = upgradeMaterial(item);
-			if (extra && (!pack || (ledger.auto != AiStoreLedger.ALL) || !priority.containsKey(id)))
+			if (extra && (!pack || (policy != AiStoreLedger.ALL) || !priority.containsKey(id)))
 			{
 				continue;
 			}
 			final boolean material = !extra && item.isStackable() && AiClanStock.pooled(id);
 			final var gear = AiData.getGear(id);
-			if (!material && !extra && ((ledger.auto != AiStoreLedger.ALL) || (gear == null)))
+			if (!material && !extra && ((policy != AiStoreLedger.ALL) || (gear == null)))
 			{
 				continue;
 			}
@@ -190,7 +208,7 @@ final class AiStoreAuto
 			}
 			else if (material)
 			{
-				if ((ledger.auto == AiStoreLedger.MATERIALS) && "recipe".equals(AiData.getGood(id).cls()))
+				if ((policy == AiStoreLedger.MATERIALS) && "recipe".equals(AiData.getGood(id).cls()))
 				{
 					continue;
 				}
@@ -209,9 +227,15 @@ final class AiStoreAuto
 				}
 				n = 1;
 			}
-			if ((n > 0) && allowed(owner, bot, p, pack) && box.put(p, obj, n))
+			if (n > 0)
 			{
-				ledger.record(p.getName() + " → склад · авто · " + AiStore.title(item, n));
+				if (!allowed(owner, bot, p, pack) || (delivery && ((AiArtisans.owner(bot) != owner) || !AiArtisanMission.pending(owner, p)))
+					|| !box.put(p, obj, n))
+				{
+					complete = false;
+					continue;
+				}
+				ledger.record(p.getName() + (delivery ? " → склад · доручення · " : " → склад · авто · ") + AiStore.title(item, n));
 				if (artisan && AiRecipeQuest.source(id))
 				{
 					AiRecipeQuest.deposited(p, id);
@@ -226,6 +250,7 @@ final class AiStoreAuto
 				}
 			}
 		}
+		return complete;
 	}
 
 	/** Market listings, barter payments and outstanding farm deliveries are already spoken for. */

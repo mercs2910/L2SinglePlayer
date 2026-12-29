@@ -220,6 +220,7 @@ final class AiStoreBox extends ItemContainer
 				}
 			}
 		}
+		AiArtisanLog.deposited(owner, actor, item.getId(), count);
 		refresh(actor);
 		return true;
 	}

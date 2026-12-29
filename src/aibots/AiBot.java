@@ -1105,7 +1105,7 @@ public class AiBot
 				_wdSince = 0;
 				return;
 			}
-			if ((p != null) && AiForgeTrip.tick(this, p))
+			if ((p != null) && (AiForgeTrip.tick(this, p) || AiArtisanMission.tick(this, p)))
 			{
 				_wdSince = 0;
 				return;

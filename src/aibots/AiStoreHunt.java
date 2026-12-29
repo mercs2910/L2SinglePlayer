@@ -82,9 +82,11 @@ final class AiStoreHunt
 	/** Keep requested stacks in a worker's bag until a town visit. No access to the owner's personal inventory. */
 	static IntPredicate cargo(AiBot bot)
 	{
-		final var wanted = items(AiArtisans.owner(bot));
+		final Player owner = AiArtisans.owner(bot);
+		final var wanted = items(owner);
+		final int goal = AiArtisanMission.cargo(owner);
 		final int delivery = AiArtisans.worker(bot) ? AiRecipeQuest.cargo(bot.getPlayer()) : 0;
-		return id -> ((delivery != 0) && (id == delivery)) || (wanted.containsKey(id) && AiClanStock.pooled(id) && !AiBag.expensive(id));
+		return id -> ((goal != 0) && (id == goal)) || ((delivery != 0) && (id == delivery)) || (wanted.containsKey(id) && AiClanStock.pooled(id) && !AiBag.expensive(id));
 	}
 
 	/** The caller has already applied the captain's orders, danger checks and the nearest-six limit.
@@ -100,20 +102,30 @@ final class AiStoreHunt
 	{
 		final Plan plan = active(owner);
 		final Plan recipes = ((owner == null) || (owner == hunter)) ? null : active(hunter);
-		if ((plan == null) && (recipes == null))
+		final int goal = owner == hunter ? 0 : AiArtisanMission.priority(owner);
+		if ((plan == null) && (recipes == null) && (goal == 0))
 		{
 			return null;
 		}
 		final var party = hunter.getParty();
-		final boolean spoil = (party != null) && party.getMembers().stream().anyMatch(p -> p.isOnline() && !p.isAlikeDead()
+		final boolean spoil = (party == null ? Stream.of(hunter) : party.getMembers().stream()).anyMatch(p -> p.isOnline() && !p.isAlikeDead()
 			&& (p.getInstanceId() == hunter.getInstanceId()) && (p.calculateDistance3D(hunter) <= AiCrewFight.FAR_TARGET)
 			&& AiSpoiler.is(p) && (p.getKnownSkill(AiFarm.SPOIL_SKILL) != null) && (p.getKnownSkill(SWEEPER) != null));
 		final int level = hunter.getLevel();
+		final Map<Integer, Integer> order = goal == 0 ? Map.of() : Map.of(goal, -1);
 		return Comparator.comparingInt(m ->
 		{
 			if (!AiFarm.fits(m.getLevel(), level))
 			{
 				return Integer.MAX_VALUE;
+			}
+			if (goal != 0)
+			{
+				final var npc = m.getTemplate();
+				if (ranks(order, npc.getDropList(), npc.getDropGroups(), npc.getSpoilList()).best(spoil) < 0)
+				{
+					return -1;
+				}
 			}
 			final int item = plan == null ? Integer.MAX_VALUE : plan.source(m.getTemplate()).best(spoil);
 			return recipes == null ? item : Math.min(item, recipes.source(m.getTemplate()).best(spoil));

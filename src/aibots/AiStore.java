@@ -236,6 +236,14 @@ final class AiStore
 			{
 				return Map.of("note", DENIED);
 			}
+			if (args[6].startsWith("desk "))
+			{
+				if ((owner != actor.getObjectId()) || (source != 0) || (filter != 0) || (page != 0) || (craftPage != 0))
+				{
+					return Map.of("desk", true, "note", DENIED);
+				}
+				return AiArtisanDesk.handle(actor, token, args[6].substring(5));
+			}
 			final AiStoreBox box = AiStoreBox.of(owner);
 			synchronized (box)
 			{

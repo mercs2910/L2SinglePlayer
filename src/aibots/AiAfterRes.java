@@ -168,6 +168,7 @@ final class AiAfterRes
 	/** AiBot, dead again: what it did after the last resurrection is over. */
 	void died()
 	{
+		AiArtisanLog.notice(_bot.getPlayer(), "alert", "Загибель у бою", 0);
 		_run = null;
 	}
 

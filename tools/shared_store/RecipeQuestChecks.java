@@ -88,9 +88,15 @@ final class RecipeQuestChecks {
                 lead.setInsideZone(ZoneId.PEACE,false);
                 peace++;
             }
+            // Rooney spawns at random among aggressive monsters. This fixture drives the quest
+            // and movement manually with combat ticks paused. Avoid unrelated attacks that
+            // correctly suspend the quest dialog until the worker has fought back.
+            boolean hidden=lead.isInvisible();
             try {
+                lead.setInvisible(true);
                 quest(captain,leader,workers);
             } finally {
+                lead.setInvisible(hidden);
                 for(int i=0;i<peace;i++)lead.setInsideZone(ZoneId.PEACE,true);
             }
         } finally {
@@ -168,7 +174,8 @@ final class RecipeQuestChecks {
             leader.getMove().pump(p);
         } while(System.currentTimeMillis()<deadline);
         check(qty(p,TORCH)==torches-1200 && qty(p,BOW)==1,"real selected recipe received "+journal.panelText()
-            +" inRange="+AiRecipeCounter.inRange(p,rooney)+" casting="+p.isCastingNow()+" distance="+p.calculateDistance3D(rooney));
+            +" inRange="+AiRecipeCounter.inRange(p,rooney)+" casting="+p.isCastingNow()+" distance="+p.calculateDistance3D(rooney)
+            +" dead="+p.isDead()+" attacked="+leader.isUnderAttack()+" combat="+p.isInCombat());
         check(AiRecipeQuest.cargo(p)==BOW && AiRecipeQuest.choose(captain,p)==null && AiRecipeQuest.choose(captain,ally)==null,
             "a scroll awaiting delivery prevents a second trip");
         check(AiSocial.sellToNpc(p,p.getInventory().getItemByItemId(BOW),null)==0 && !AiMarket.surplusOf(leader).containsKey(BOW),

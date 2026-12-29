@@ -37,6 +37,12 @@ final class AiSpoilTrip
 		return (trip != null) && (trip.captain == captain);
 	}
 
+	static int workerLimit(Player captain)
+	{
+		final Trip trip = TRIPS.get(captain.getObjectId());
+		return (trip != null) && (trip.captain == captain) ? trip.workers.size() : 0;
+	}
+
 	static boolean traveling(AiBot bot)
 	{
 		final Trip trip = bot == null ? null : ASSIGNED.get(bot);
@@ -52,8 +58,10 @@ final class AiSpoilTrip
 	static boolean follows(AiBot bot, Player captain)
 	{
 		final Trip trip = bot == null ? null : ASSIGNED.get(bot);
-		return (trip != null) && (trip.captain == captain) && trip.inField(bot) && (bot.getPlayer() != null)
-			&& captain.isInParty() && captain.getParty().isLeader(captain) && (bot.getPlayer().getParty() == captain.getParty());
+		if ((trip == null) || (trip.captain != captain) || !trip.inField(bot)) return false;
+		final Player player = bot.getPlayer();
+		final var party = captain.getParty();
+		return (player != null) && (party != null) && party.isLeader(captain) && (player.getParty() == party);
 	}
 
 	private static boolean damageDealer(Player owner, AiBot bot)
@@ -108,6 +116,20 @@ final class AiSpoilTrip
 			.allMatch(p -> (p == owner) || bots.stream().anyMatch(b -> b.getPlayer() == p)));
 	}
 
+	private static boolean workersBusy(List<AiBot> workers)
+	{
+		final long now = System.currentTimeMillis();
+		for (AiBot bot : workers)
+		{
+			final Player player = bot.getPlayer();
+			if (busy(player) || bot.isUnderAttack() || AiForgeTrip.traveling(bot, now)
+				|| AiRaid.busy(bot) || AiSiege.busy(bot) || AiFestival.busy(bot)) return true;
+			final var party = player.getParty();
+			if ((party != null) && party.getMembers().stream().anyMatch(p -> workers.stream().noneMatch(w -> w.getPlayer() == p))) return true;
+		}
+		return false;
+	}
+
 	static String change(Player owner, int dd)
 	{
 		synchronized (AiCrewPack.class)
@@ -130,7 +152,9 @@ final class AiSpoilTrip
 						return "Дочекайся завершення бою ремісників.";
 					}
 					finish(current, true);
-					return "Похід завершено. Групи повернулися до свого складу.";
+					final String message = "Похід завершено. Групи повернулися до свого складу.";
+					AiArtisanLog.event(owner, "work", message);
+					return message;
 				}
 				final var team = AiCrew.team(owner);
 				if ((dd < 0) || (current != null) || (team.trip != null) || (team.campUntil > 0) || AiCrewRivals.fight(owner))
@@ -159,10 +183,13 @@ final class AiSpoilTrip
 						return "Збери основний загін у мирній зоні. Зараз зайнятий " + AiCompanion.title(bot.getName()) + ".";
 					}
 				}
-				final var workers = AiArtisans.forTrip(owner);
-				if (workers.isEmpty() || workers.stream().anyMatch(b -> busy(b.getPlayer()) || AiRaid.busy(b) || AiSiege.busy(b)
-					|| AiFestival.busy(b) || (b.getPlayer().isInParty() && b.getPlayer().getParty().getMembers().stream()
-						.anyMatch(p -> workers.stream().noneMatch(w -> w.getPlayer() == p)))))
+				// Reserve the captain's seat and the optional guest's seat. Do not dismiss a busy reserve.
+				if (workersBusy(AiArtisans.members(owner, true)))
+				{
+					return "Ремісники ще зайняті. Спробуй після бою або справ у місті.";
+				}
+				final var workers = AiArtisans.forTrip(owner, AiArtisans.MAX - (guest == null ? 1 : 2));
+				if (workers.isEmpty() || workersBusy(workers))
 				{
 					AiArtisans.sync(owner);
 					return "Ремісники ще зайняті. Спробуй після бою або справ у місті.";
@@ -194,6 +221,7 @@ final class AiSpoilTrip
 						stop(bot);
 						follow(bot, owner, true);
 					}
+					AiArtisanLog.event(owner, "work", "Похід із капітаном · ремісників " + workers.size());
 					return "Групу зібрано. Обирай ціль для спойлу.";
 				}
 				catch (RuntimeException e)
@@ -244,12 +272,17 @@ final class AiSpoilTrip
 		{
 			return false;
 		}
-		if ((owner != trip.captain) || !owner.isInParty() || !owner.getParty().isLeader(owner)
-			|| (owner.getParty().getMemberCount() != trip.workers.size() + (trip.guest == null ? 1 : 2))
-			|| trip.workers.stream().anyMatch(b -> !b.isSpawned() || (b.getPlayer().getParty() != owner.getParty()))
-			|| ((trip.guest != null) && (!trip.guest.isSpawned() || (trip.guest.getPlayer().getParty() != owner.getParty()))))
+		final var party = owner.getParty();
+		if ((owner != trip.captain) || (party == null) || !party.isLeader(owner)
+			|| (party.getMemberCount() != trip.workers.size() + (trip.guest == null ? 1 : 2))
+			|| trip.workers.stream().anyMatch(b -> !b.isSpawned() || !party.containsPlayer(b.getPlayer()))
+			|| ((trip.guest != null) && (!trip.guest.isSpawned() || !party.containsPlayer(trip.guest.getPlayer()))))
 		{
 			finish(trip, false);
+			if ((owner == trip.captain) && owner.isOnline())
+			{
+				AiArtisanLog.event(owner, "work", "Склад групи змінився. Спільний похід завершено.");
+			}
 			return false;
 		}
 		return true;

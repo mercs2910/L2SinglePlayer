@@ -30,6 +30,9 @@ CORE = tuple(dict.fromkeys((*CORE, 'entity/actor/holders/creature/EffectList.jav
 MODIFIED.update(('AiBuffs', 'AiCombined', 'AiCombinedData', 'AiRhythms', 'AiPartyEffects', 'AiPartyPets', 'AiTanks',
                  'AiCrewTactics', 'AiMana', 'AiSpoiler', 'AiSpoilerData', 'AiBrain', 'AiSmith', 'AiSmithData', 'AiPet', 'AiFamily'))
 MODIFIED.update(('AiCompanion', 'AiCrewGear', 'AiCrewGearDesk', 'AiCrewOrders', 'AiCrewTransfer', 'AiStoreBox', 'AiWorth'))
+# The artisan desk also uses AiBot, AiHunt and AiStoreBox, already checked above.
+MODIFIED.update(('AiArtisanDesk', 'AiArtisans', 'AiSpoilTrip', 'AiArtisanLog', 'AiAfterRes', 'AiNotices', 'AiLoot',
+                 'AiStore', 'AiArtisanMission', 'AiArtisanRoute', 'AiStoreAuto', 'AiStoreHunt'))
 # A group that hooks one more file of the core names it in tools/<group>/core.txt.
 CORE = tuple(dict.fromkeys((*CORE, *(line for name in FAMILIES if (HERE.parent / name / 'core.txt').exists()
                                      for line in (HERE.parent / name / 'core.txt').read_text().split()))))
@@ -60,7 +63,8 @@ def combat_sources(folder, *, before=None, family=None):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         paths.append(target)
-    apply = ['pwsh', '-NoProfile', '-File', HERE / 'hooks.ps1', '-GameSources', folder]
+    apply = ['pwsh', '-NoProfile', '-File', HERE / 'hooks.ps1', '-GameSources', folder,
+             '-ArtisanPlayer', 'H36' if before else 'H41']
     if before:
         apply.append(f'-Before{before}')
     if family:

@@ -622,10 +622,11 @@ final class AiHunt
 	{
 		final String name = _bot.getName();
 		final boolean inParty = player.isInParty();
-		final String blocker = _bot.getGroup().earnFare() ? "saving for travel" : farmBlocker(player, name, inParty);
+		final boolean soloOrder = !inParty && AiArtisans.worker(_bot) && (AiArtisanMission.priority(AiArtisans.owner(_bot)) > 0);
+		final String blocker = soloOrder ? "artisan order" : _bot.getGroup().earnFare() ? "saving for travel" : farmBlocker(player, name, inParty);
 		final long now = System.currentTimeMillis();
 		AiFarm.Target target = AiFarm.tick(new AiFarm.Facts(_bot, player.getLevel(), blocker.isEmpty(), inParty, _reflex.sweeping(), () -> workLevel(player), () -> capLevel(player.getLevel(), new int[0], false) + levelAbove(player) + _bot.getGroup().levelBonus(), () -> AiSpoilRule.canSpoil(player), player.getX(), player.getY(), player.getZ(), travelAdena(player), this::excludedZones, id -> player.getInventory().getInventoryItemCount(id, -1), now, blocker));
-		if (inParty && AiArtisans.worker(_bot) && _bot.getGroup().leadsHunt() && !AiSpoilTrip.traveling(_bot)
+		if ((soloOrder || (inParty && AiArtisans.worker(_bot) && _bot.getGroup().leadsHunt())) && !AiSpoilTrip.traveling(_bot)
 			&& farmBlocker(player, name, false).isEmpty())
 		{
 			final int level = levelBase(player);
@@ -6000,7 +6001,8 @@ final class AiHunt
 	private Comparator<Monster> artisanPriority(Player hunter)
 	{
 		final var party = hunter.getParty();
-		if ((party == null) || !party.isLeader(hunter) || (_questZone != null) || (_farmZone != null) || !AiArtisans.worker(_bot))
+		if (((party != null) && !party.isLeader(hunter)) || (_questZone != null) || (_farmZone != null) || !AiArtisans.worker(_bot)
+			|| AiSpoilTrip.traveling(_bot) || ((party == null) && (AiArtisanMission.priority(AiArtisans.owner(_bot)) == 0)))
 		{
 			return null;
 		}

@@ -1,6 +1,7 @@
 # Optional module callbacks. An unmodified AutoUse rotation and skill handling remain valid
 # when the bot module is absent. Keep the same anchors on the Windows and Mac installers.
-param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs, [switch]$BeforeSpoiler, [switch]$BeforeSmith, [switch]$BeforeFamilies, [switch]$BeforePartyPets, [switch]$BeforePartyPotions, [string]$Family)
+param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs, [switch]$BeforeSpoiler, [switch]$BeforeSmith, [switch]$BeforeFamilies, [switch]$BeforePartyPets, [switch]$BeforePartyPotions, [string]$Family,
+      [ValidateSet('H36', 'H41')][string]$ArtisanPlayer)
 $ErrorActionPreference = "Stop"
 
 function Add-CombatHook([string]$File, [string]$Id, [string]$Anchor, [string]$Inserted) {
@@ -32,6 +33,35 @@ function Set-PartyExperience {
     $body = $body.Remove($values.Index, $values.Length).Insert($values.Index, $new)
     [IO.File]::WriteAllText($path, $body, [Text.UTF8Encoding]::new($false))
 }
+
+# Only check.py requests these versions in its temporary copies. Setup 09 applies the hooks itself later.
+# Read the literal anchors and replacements as data. Never execute the installer to prepare a trial build.
+function Set-ArtisanPlayer {
+    $path = Join-Path $GameSources 'entity/actor/Player.java'
+    $body = [IO.File]::ReadAllText($path)
+    $hooked = $body.Contains('AIBOTS-HOOK H41')
+    if (!$hooked -and $ArtisanPlayer -eq 'H36') { return }
+    $setup = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../../setup/09_build_bots.ps1'))
+    $rules = [regex]::Matches($setup, '(?m)^[ \t]*Apply-Hook \$rewardPlayer ''(H(?:36[ab]|41[a-e]))'' ''([^'']+)'' ''([^'']+)''\r?$')
+    if (($rules | ForEach-Object { $_.Groups[1].Value }) -join ',' -cne 'H36a,H36b,H41a,H41b,H41c,H41d,H41e') {
+        throw '[H41] Unexpected Player hooks in setup/09_build_bots.ps1'
+    }
+    # A checkout may already have H41 while its installed JAR still has H36. Accept only a lossless round trip.
+    $base = [regex]::Replace($body, '(?m)^\t+[^\r\n]*// AIBOTS-HOOK H41(?:[ab]\r?\n|[cde]\r?\n\t+\{ AIBOTS_HAUL\.accept[^\r\n]+\}\r?\n)', '')
+    $current = $base
+    foreach ($rule in $rules) {
+        $id = $rule.Groups[1].Value
+        if ($id.StartsWith('H36') -and $current.Contains("AIBOTS-HOOK $id")) { continue }
+        $anchor = $rule.Groups[2].Value
+        if ([regex]::Matches($current, $anchor).Count -ne 1) { throw "[$id] expected one anchor in $path" }
+        $current = [regex]::Replace($current, $anchor, $rule.Groups[3].Value)
+    }
+    if ($hooked -and $current -cne $body) { throw "[H41] incompatible callback in $path" }
+    $target = if ($ArtisanPlayer -eq 'H41') { $current } else { $base }
+    if ($target -cne $body) { [IO.File]::WriteAllText($path, $target, [Text.UTF8Encoding]::new($false)) }
+}
+
+if ($ArtisanPlayer) { Set-ArtisanPlayer }
 
 if (!$BeforeCombinedBuffs) {
     & (Join-Path $PSScriptRoot '../combined_buffs/hooks.ps1') -GameSources $GameSources

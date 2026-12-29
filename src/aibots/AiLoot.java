@@ -113,6 +113,7 @@ final class AiLoot
 	/** A monster died of a player's hand (AiBotManager): its killer or the whole party minds the drop. */
 	static void killed(Attackable mob, Player killer)
 	{
+		if ((mob != null) && (killer != null) && mob.isMonster()) AiArtisanLog.kill(killer);
 		if (!on() || (killer == null) || !mob.isMonster() || mob.isRaid() || mob.isRaidMinion())
 		{
 			return;

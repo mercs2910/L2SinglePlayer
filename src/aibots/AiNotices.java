@@ -161,6 +161,7 @@ final class AiNotices
 			{
 				final String who = bot == null ? receiver.getName() : AiCompanion.title(receiver.getName());
 				box(captain).queue.offer(new Event(who, kind, text, item));
+				if ((bot != null) && !kind.equals("loot")) AiArtisanLog.notice(receiver, "work", text, item);
 			}
 		}
 		catch (RuntimeException e)
@@ -180,6 +181,7 @@ final class AiNotices
 			rows.remove(pos);
 		}
 		if (alert) fresh = entry.id;
+		if (worker > 0) AiArtisanLog.notice(World.getPlayer(worker), amount > 0 ? "alert" : "work", e.text, e.item);
 		dirty = true;
 	}
 
@@ -351,6 +353,7 @@ final class AiNotices
 
 	static void tick(Player captain, long now)
 	{
+		AiArtisanLog.tick(captain, now);
 		final AiNotices box = box(captain);
 		synchronized (box)
 		{
@@ -385,6 +388,7 @@ final class AiNotices
 
 	static void departures()
 	{
+		AiArtisanLog.departures();
 		BOXES.forEach((id, box) ->
 		{
 			final Player p = World.getPlayer(id);
@@ -410,6 +414,7 @@ final class AiNotices
 
 	static void clear()
 	{
+		AiArtisanLog.clear();
 		BOXES.clear();
 	}
 }
