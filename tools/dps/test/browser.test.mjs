@@ -194,7 +194,7 @@ test('tank filter covers both ranks, aura replacements, Crusher sides, own skill
   await sk.selectOption('75')
   await pick('Рівень Spirit of Shillien').selectOption('2')
   assert.match(await cycle.innerText(), /30 с кожні 180 с/)
-  assert.match(await cycle.innerText(), /У середньому 269,8 DPS/)
+  assert.match(await cycle.innerText(), /У середньому 330,2 DPS/)
   await near(preset(initial, [11053]))
   for (const width of [320, 390, 768, 810, 1024, 1440]) {
     await page.setViewportSize({ width, height: 840 })
@@ -463,7 +463,7 @@ test('standalone HTML works offline on desktop and phone', async (t) => {
   await page.getByRole('button', { name: /Зброя та SA.*B · Demon's Dagger/ }).waitFor()
   assert.equal(
     await page.getByRole('combobox', { name: 'Комплект броні', exact: true }).inputValue(),
-    '34',
+    '15',
   )
   assert.equal(await page.getByText(/Штраф за ранг/).count(), 0)
   await page.getByText('Біжутерія та тату').click()
@@ -735,12 +735,12 @@ test('advisor previews without changing the build, compares buffers, explains, a
   assert.match(content, /Doom Cryer 80/)
   assert.match(content, /Hierophant 80/)
   assert.match(content, /Dominator 80/)
-  assert.match(content, /1\s771,3 DPS/)
+  assert.match(content, /2\s125,2 DPS/)
   assert.deepEqual(await currentBuild(page), initial)
   await dialog.getByText('Prophecy of Earth · 2', { exact: true }).click()
   assert.match(await dialog.innerText(), /Сила кріта \+10%/)
   await dialog.getByText(/3\. .*Dominator 80/).click()
-  assert.match(await dialog.innerText(), /1\s441,7 DPS у середньому/)
+  assert.match(await dialog.innerText(), /1\s763,6 DPS у середньому/)
   await dialog.getByText(/2\. .*Doom Cryer 80/).click()
   await button('Копіювати план').click()
   assert.match(await page.evaluate(() => window.copied), /Chant of Victory 2 · Doom Cryer/)
@@ -941,7 +941,7 @@ test('advisor chat party opens with actual buffs, keeps draft edits per member a
     await switcher.click()
     await page.getByRole('listbox').getByRole('option', { name }).click()
   }
-  const total = page.getByText(/Пачка з чату · 6 · 3\s937,1 DPS бійців/)
+  const total = page.getByText(/Пачка з чату · 6 · 4\s741,1 DPS бійців/)
   await total.waitFor()
   await button('Зняти Prophecy of Earth').waitFor()
   await button('Зняти Greater Might').waitFor()
@@ -1039,7 +1039,7 @@ test('party advisor can switch the same search between role balance and raw figh
   await chooseGoal('Максимум DPS')
   assert.match(
     await dialog.innerText(),
-    /1\. Додати · Eva's Saint 80, Hierophant 80\s+3\s937,1 DPS бійців/,
+    /1\. Додати · Eva's Saint 80, Hierophant 80\s+4\s741,1 DPS бійців/,
   )
   await button('Змінити умови').click()
   await chooseGoal('Баланс ролей')
@@ -1138,9 +1138,9 @@ test('pasting a nine-member build recovers a missing link and levels all four ar
   assert.deepEqual(await currentBuild(page), initial)
   await field.fill(link)
   await field.press('Enter')
-  await page.getByText(/Пачка з чату · 9 · 8\s408,6 DPS бійців/).waitFor({ timeout: 12000 })
+  await page.getByText(/Пачка з чату · 9 · 9\s892,6 DPS бійців/).waitFor({ timeout: 12000 })
   await page.getByText('Усього дій 65 · На всіх 31 · Окремо 34 · Зняття 0').waitFor()
-  assert.equal(await dps(), 2383.4)
+  assert.equal(await dps(), 2872)
   assert.ok(page.url().startsWith('file:'))
   const savedCode = decodeURIComponent(new URL(page.url()).hash.slice('#build='.length))
   assert.match(savedCode, /^ADEN1 /)
@@ -1241,7 +1241,7 @@ test('pasting a nine-member build recovers a missing link and levels all four ar
   assert.equal(await job.inputValue(), '0')
   await button('Повернути початковий білд').click()
   await names(high, [78, 78, 78, 78, 80, 80, 80, 80, 80])
-  assert.equal(await dps(), 2383.4)
+  assert.equal(await dps(), 2872)
   assert.deepEqual(await currentBuild(page), initial)
 })
 
@@ -1316,14 +1316,14 @@ test('quick levels on a chat duo show changes for either actor, both, direct fie
   assert.ok(await restore.isDisabled())
   await down.click()
   await pair(77, 77)
-  assert.equal(await dps(), 649.3)
+  assert.equal(await dps(), 811.7)
   assert.match(await button('Зняти Chant of Victory').getAttribute('title'), /рів\. 2/)
   await up.click()
   await near(original)
   await chooseLevelTarget(page, /Doom Cryer 78/)
   await down.click()
   await pair(78, 77)
-  assert.equal(await dps(), 767.5)
+  assert.equal(await dps(), 948)
   for (const width of [320, 375, 390, 768, 998, 1440]) {
     await page.setViewportSize({ width, height: 860 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
@@ -1555,12 +1555,12 @@ test('equipment grade in the advisor and main results is the one saved and used 
   await button('Застосувати білд').waitFor()
   await jumpLevel(page, 60, dialog)
   assert.match(await dialog.innerText(), /Bow of Peril/)
-  assert.match(await dialog.innerText(), /Blue Wolf Leather Armor/)
+  assert.match(await dialog.innerText(), /Plated Leather/)
   assert.deepEqual(await currentBuild(page), initial)
   await button('Застосувати білд').click()
   const before = await currentBuild(page)
-  assert.equal(before.weapon, 287)
-  assert.equal(before.armor, 34)
+  assert.equal(before.weapon, 4829)
+  assert.equal(before.armor, 15)
   assert.equal(before.level, 60)
   await near(before)
   await button('Зберегти набір').click()

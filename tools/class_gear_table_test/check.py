@@ -9,7 +9,7 @@ import argparse, hashlib, json, os, re, subprocess, sys, zipfile, xml.etree.Elem
 GRADES = ['NONE', 'D', 'C', 'B', 'A', 'S']
 SLOTS = ['chest', 'legs', 'head', 'gloves', 'feet']
 TYPES = {'HEAVY', 'LIGHT', 'MAGIC'}
-NEW_KEYS = ['sets', 'piece_type', 'class_plan', 'jewels_common', 'epic_order']
+NEW_KEYS = ['sets', 'piece_type', 'class_plan', 'jewels_common', 'epic_order', 'kits']
 
 
 class Check:
@@ -74,8 +74,20 @@ def main():
         for k, v in old.items():
             if k == '_meta':
                 now = {x: y for x, y in d['_meta'].items() if x not in ('table', 'table_problems')}
-                c.ok(now == v, 'old key _meta changed (besides table / table_problems)')
-            else:
+                c.ok(now == {x: y for x, y in v.items() if x not in ('table', 'table_problems')}, 'old key _meta changed (besides table / table_problems)')
+            elif k == 'class_plan':
+                # kb_class_kits.py reorders and extends the C / B rows, nothing else.
+                for cid, p in v.items():
+                    now = d[k].get(cid, {})
+                    for part in ('grades', 'pre'):
+                        for g, row in p[part].items():
+                            new = now.get(part, {}).get(g)
+                            if part == 'grades' and g in ('C', 'B'):
+                                c.ok({a['name'] for a in row['armor']} <= {a['name'] for a in new['armor']}
+                                     and {i for w in row['weapons'] for i in w['ids']} <= {i for w in new['weapons'] for i in w['ids']}, '%s %s: a row of the table is lost' % (cid, g))
+                            else:
+                                c.ok(new == row, '%s %s %s changed' % (cid, part, g))
+            elif k != 'kits':
                 c.ok(d.get(k) == v, 'old key "%s" changed' % k)
         c.ok(set(d) == set(old) | set(NEW_KEYS), 'unexpected top keys: %s' % sorted(set(d) - set(old) - set(NEW_KEYS)))
 
@@ -185,6 +197,21 @@ def main():
             check_grade(cid, 'pre', g, v)
         c.ok(isinstance(p['sa'], list) and all(isinstance(x, str) for x in p['sa']), '%s: sa %s' % (cid, p['sa']))
         c.ok(isinstance(p['ls'], list) and p['ls'] and all(set(x) == {'name', 'skill'} for x in p['ls']), '%s: ls %s' % (cid, p['ls']))
+
+    # 5b. Gear and dyes by level: every class from 20 on, known ids, the special ability version of that weapon.
+    kits = d['kits']
+    c.ok(set(kits) == set(profs), 'kits: classes differ %s' % sorted(set(kits) ^ set(profs)))
+    for cid, k in kits.items():
+        for part in ('tiers', 'dyes'):
+            levels = [t['from'] for t in k[part]]
+            c.ok(levels and levels == sorted(set(levels)), 'kits %s %s: levels %s' % (cid, part, levels))
+        for t in k['tiers']:
+            where = 'kits %s from %s' % (cid, t['from'])
+            c.ok(str(t['set']) in sets, '%s: set %s' % (where, t['set']))
+            known(t['weapon'], where)
+            base, item = items.get(t['weapon'], {}).get('name', '?'), items.get(t['item'], {}).get('name', '')
+            c.ok(item == base or item.startswith(base + ' - '), '%s: item %s is not %s' % (where, item, base))
+        c.ok(all(1 <= len(y['ids']) <= 3 for y in k['dyes']), 'kits %s: more than 3 symbols' % cid)
 
     # 6. Table semantics on known rows.
     def armor_names(cid, part, g):

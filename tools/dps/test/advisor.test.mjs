@@ -92,7 +92,7 @@ test('fixed archer uses exactly named casters, real marginal DPS and one instanc
   assert.equal(v.priorities[0].id, 11033)
   assert.ok(v.priorities[0].source.includes('Spectral Dancer'))
   assert.ok(v.priorities[0].source.includes('Sword Muse'))
-  assert.equal(v.average.toFixed(1), '1771.3')
+  assert.equal(v.average.toFixed(1), '2125.2')
   for (const p of v.priorities)
     assert.ok(Math.abs(v.average - averageDps(withBuff(v.build, p.id, 0)) - p.gain) < 1e-6)
   verify(v)
@@ -104,7 +104,7 @@ test('one healer plus one buffer with both named bards compares all nine and sur
   )
   assert.equal(a.compared, 9)
   assert.deepEqual(a.variants[0].roster, list(107, 100, 105, 98))
-  assert.equal(a.variants[0].average.toFixed(1), '1771.3')
+  assert.equal(a.variants[0].average.toFixed(1), '2125.2')
   assert.deepEqual(a.variants[1].roster, list(107, 100, 105, 116))
   assert.equal(a.variants[0].average, a.variants[1].average)
   assert.equal(new Set(a.variants.map((v) => v.roster.find((s) => buffers.includes(s.job)).job)).size, 3)
@@ -608,7 +608,7 @@ test('party DPS is a separate goal that changes actual casts before ranking line
   const balanced = adviseParty(initial, base).variants[0]
   assert.deepEqual(balanced.extra, list(105, 98))
   assert.deepEqual(balanced.common.find((p) => p.id === 11107).removeFrom, [3])
-  assert.equal(fighterDps(balanced).after.toFixed(1), '3937.1')
+  assert.equal(fighterDps(balanced).after.toFixed(1), '4741.1')
   // Before Lu4 the default party chose different lineups. With one rhythm
   // left, a defensive song and a critical song still compete for that slot.
   const music = (goal) => adviseParty(initial, { ...base, music: 1, goal }).variants[0]
@@ -622,7 +622,7 @@ test('party DPS is a separate goal that changes actual casts before ranking line
   const p = report.variants[0]
   assert.equal(report.compared, 27)
   assert.deepEqual(p.extra, list(105, 98))
-  assert.equal(p.fighterDamage.toFixed(1), '3937.1')
+  assert.equal(p.fighterDamage.toFixed(1), '4741.1')
   assert.ok(
     p.characters
       .slice(0, 2)
@@ -637,7 +637,7 @@ test('party DPS is a separate goal that changes actual casts before ranking line
   assert.equal(p.characters[0].role, 'damage')
   assert.equal(p.characters[2].role, 'tank')
   assert.match(reportText(report), /Максимум DPS бійців/)
-  assert.match(reportText(report), /Eva's Saint 80, Doom Cryer 80 · 3\s937,1 DPS бійців/)
+  assert.match(reportText(report), /Eva's Saint 80, Doom Cryer 80 · 4\s741,1 DPS бійців/)
   for (const [index, v] of report.variants.entries()) {
     checkParty(v)
     assert.ok(Math.abs(v.fighterDamage - fighterDps(v).after) < 1e-6)

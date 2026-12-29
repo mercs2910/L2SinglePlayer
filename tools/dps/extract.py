@@ -1052,6 +1052,33 @@ def equipment_skills(item, path):
     return result
 
 
+def kits():
+    # Gear and dyes by level (kb/tools/kb_class_kits.py), under the final profession.
+    symbols = {
+        int(h.get("dyeId")): h.find("stats").attrib for h in rows("hennaList.xml", "henna")
+    }
+    result = {}
+    source = json.loads((ROOT / "kb/class_gear.json").read_text(encoding="utf-8"))["kits"]
+    for job, c in classes.items():
+        kit = source.get(str(c["parent"]))
+        if not kit:
+            continue
+        dyes = []
+        for d in kit["dyes"]:
+            total = {
+                stat: min(5, sum(int(symbols[i].get(stat.lower())) for i in d["ids"]))
+                for stat in ("STR", "DEX", "CON", "INT", "WIT", "MEN")
+            }
+            text = " ".join(f"{k}{v:+d}" for k, v in total.items() if v)
+            dyes.append([d["from"], {k: total[k] for k in ("STR", "DEX", "INT", "WIT")}, text])
+        # 0: a book (Tome of Blood) has no attack type here, the page takes its usual weapon.
+        tiers = [
+            [t["from"], t["item"] if t["item"] in weapons else 0, t["set"]] for t in kit["tiers"]
+        ]
+        result[job] = {"tiers": tiers, "dyes": dyes}
+    return result
+
+
 weapons = {}
 for i, item in items.items():
     if item.get("type") != "Weapon":
@@ -1226,6 +1253,7 @@ data = {
     "classes": classes,
     "weapons": weapons,
     "sets": sets,
+    "kits": kits(),
     "jewels": jewels,
     "effects": effects,
     "magic": magic,

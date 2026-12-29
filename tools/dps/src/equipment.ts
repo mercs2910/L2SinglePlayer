@@ -1,4 +1,14 @@
-import { casts, db, grades, initial, learned, hasShield, type Build, type Supporter } from './engine.ts'
+import {
+  attrs,
+  casts,
+  db,
+  grades,
+  initial,
+  learned,
+  hasShield,
+  type Build,
+  type Supporter,
+} from './engine.ts'
 
 // Columns match the server's Expertise skill (239), from NG through S.
 // Pick ordinary player items explicitly. Ranking all item IDs by attack also
@@ -46,8 +56,21 @@ function professionArmor(kind: keyof typeof weapons): keyof typeof armor {
 export function exampleEquipment(player: Supporter) {
   const grade = expertise(player)
   const kind = professionWeapon(player.job)
-  return { weapon: weapons[kind][grade], armor: armor[professionArmor(kind)][grade] }
+  // The researched kits cover D to B. Their dyes stay for the grades above.
+  const tier = grade < 4 ? kitAt(player, 'tiers') : undefined
+  return {
+    weapon: tier?.[1] || weapons[kind][grade],
+    armor: tier?.[2] ?? armor[professionArmor(kind)][grade],
+    tattoos: kitAt(player, 'dyes')?.[1] ?? { STR: 0, DEX: 0, INT: 0, WIT: 0 },
+  }
 }
+
+function kitAt<T extends 'tiers' | 'dyes'>(player: Supporter, part: T) {
+  const steps = db.kits[player.job]?.[part] ?? []
+  return steps.filter(([from]) => from <= player.level).at(-1) as (typeof steps)[number] | undefined
+}
+
+const sameTattoos = (a: Build['tattoos'], b: Build['tattoos']) => attrs.every((k) => a[k] === b[k])
 
 function weaponFamily(b: Build): keyof typeof weapons {
   const w = db.weapons[b.weapon]
@@ -79,8 +102,11 @@ function weaponFamily(b: Build): keyof typeof weapons {
 // Use the original loadout on every step so crossing several grades never
 // loses a custom weapon, an enchantment or temporarily unavailable jewelry.
 export function equipmentAtLevel(b: Build, level: number) {
-  const { weapon, armor: set, enchant, jewelry } = b
-  if (level === b.level) return { weapon, armor: set, enchant, jewelry }
+  const { weapon, armor: set, enchant, jewelry, tattoos } = b
+  if (level === b.level) return { weapon, armor: set, enchant, jewelry, tattoos }
+  // An example follows its profession through the levels, own choices only change with the grade.
+  const old = exampleEquipment(b),
+    next = exampleEquipment({ job: b.job, level })
   const from = expertise(b),
     to = expertise({ job: b.job, level })
   const change = (grade: string) => {
@@ -88,19 +114,26 @@ export function equipmentAtLevel(b: Build, level: number) {
     // Keep a deliberately lower-grade item if the character can still wear it.
     return rank > to || (rank === from && to > from)
   }
-  const replaceWeapon = change(db.weapons[weapon].grade)
+  const own = weaponFamily(b)
+  const replaceWeapon = weapon === old.weapon || change(db.weapons[weapon].grade)
   const originalSet = db.sets[set]
   let nextSet = set
-  if (originalSet && change(originalSet.grade)) {
+  if (set === old.armor) nextSet = next.armor
+  else if (originalSet && change(originalSet.grade)) {
     const preferred = professionArmor(professionWeapon(b.job))
     const family = armor[preferred][from] === set ? preferred : (originalSet.kind as keyof typeof armor)
-    nextSet = armor[family][to]
+    nextSet = family === preferred ? next.armor : armor[family][to]
   }
   return {
-    weapon: replaceWeapon ? weapons[weaponFamily(b)][to] : weapon,
+    weapon: !replaceWeapon
+      ? weapon
+      : weapon === old.weapon || own === professionWeapon(b.job)
+        ? next.weapon
+        : weapons[own][to],
     armor: nextSet,
     enchant: !replaceWeapon ? enchant : to === 0 ? 0 : from === 0 ? initial.enchant : enchant,
     jewelry: jewelry.filter((id) => grades.indexOf(db.jewels[id].grade) <= to),
+    tattoos: sameTattoos(tattoos, old.tattoos) ? next.tattoos : tattoos,
   }
 }
 
@@ -110,6 +143,7 @@ export function sameEquipment(a: Build, b: Build) {
     a.armor === b.armor &&
     hasShield(a) === hasShield(b) &&
     a.enchant === b.enchant &&
+    sameTattoos(a.tattoos, b.tattoos) &&
     a.jewelry.length === b.jewelry.length &&
     a.jewelry.every((id, i) => id === b.jewelry[i])
   )
@@ -121,9 +155,13 @@ export function equipmentText(b: Build, before?: Build) {
   const old = before && db.weapons[before.weapon]
   const from = old && old.grade !== weapon.grade ? gradeName(old.grade) + ' → ' : ''
   const armorGrade = set && set.grade !== weapon.grade ? gradeName(set.grade) + ' · ' : ''
+  const dyes = kitAt(b, 'dyes')
+  const own = attrs.filter((k) => b.tattoos[k]).map((k) => k + (b.tattoos[k] > 0 ? '+' : '') + b.tattoos[k])
+  const marks = dyes && sameTattoos(dyes[1], b.tattoos) ? dyes[2] : own.join(' ')
   return [
     from + gradeName(weapon.grade),
     weapon.name + (b.enchant ? ' +' + b.enchant : '') + (hasShield(b) ? ' зі щитом' : ''),
     set ? armorGrade + set.name : 'Без комплекту',
+    ...(marks ? ['Тату ' + marks] : []),
   ].join(' · ')
 }

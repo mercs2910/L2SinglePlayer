@@ -110,7 +110,7 @@ test('all 80 levels use the server tree, including no skills, split skills, rank
       const grade = grades[learned(build)[239] ?? 0]
       assert.equal(db.weapons[build.weapon].grade, grade)
       assert.equal(db.weapons[build.weapon].kind, 'BOW')
-      assert.equal(db.sets[build.armor].grade, grade)
+      assert.ok(grades.indexOf(db.sets[build.armor].grade) <= grades.indexOf(grade))
       assert.equal(db.sets[build.armor].kind, 'LIGHT')
       assert.equal(calculate(build).penalty, false)
       assert.equal(build.target, base.builds[0].target)
@@ -234,8 +234,13 @@ test('every class crosses the server Expertise boundaries in both directions wit
         const note = job + ' at ' + start + ' → ' + level
         assert.equal(expertise(b), rank, note)
         assert.equal(db.weapons[b.weapon].grade, grades[rank], note)
-        assert.equal(db.sets[b.armor].grade, grades[rank], note)
-        assert.deepEqual(exampleEquipment(b), { weapon: b.weapon, armor: b.armor }, note)
+        // A kit may keep a good set of the grade below, never one above.
+        assert.ok(grades.indexOf(db.sets[b.armor].grade) <= rank, note)
+        assert.deepEqual(
+          exampleEquipment(b),
+          { weapon: b.weapon, armor: b.armor, tattoos: b.tattoos },
+          note,
+        )
         assert.equal(b.enchant, rank ? 3 : 0, note)
         assert.equal(calculate(b).penalty, false, note)
       }
@@ -248,8 +253,8 @@ test('downlevelling selects player equipment before optimising buffs, like a new
   for (const [level, weapon, armor] of [
     [76, 7577, 57],
     [75, 8807, 49],
-    [60, 287, 34],
-    [51, 286, 15],
+    [60, 4829, 15],
+    [51, 4822, 15],
     [39, 280, 6],
     [19, 273, 1],
   ]) {

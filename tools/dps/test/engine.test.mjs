@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   calculate,
   db,
-  initial,
+  initial as example,
   learned,
   normalize,
   preset,
@@ -22,6 +22,8 @@ import {
   fitSupport,
 } from '../src/engine.ts'
 
+// The server references were taken without dyes.
+const initial = { ...example, tattoos: { STR: 0, DEX: 0, INT: 0, WIT: 0 } }
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, a + ' ≠ ' + b)
 const keys = (o) => Object.keys(o).map(Number)
 test('Sagittarius +3 Focus vs Ketra Orc Raider: GameServer.jar reference, 121 rolls', () => {

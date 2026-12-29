@@ -24,12 +24,14 @@ Core 08.12 (owner's table kb/tools/class_gear_table.txt, parser kb_class_gear_ta
 (every armor set of the datapack), "piece_type" (pieces of one armor type inside a family of mixed types), "class_plan" (per 2nd
 profession: armor and weapon variants per grade, the 1st profession plan, best SA and LS), "jewels_common", "epic_order" and
 _meta.table / _meta.table_problems. The keys above are not changed by it. An armor name of the sections 01-31 that is not recognized
-stops the run (exit 1, nothing written). --datapack may be the zip or the dist/game/data folder of the server tree.
+stops the run (exit 1, nothing written). Then kb_class_kits.py adds "kits" (gear and dyes by level) and puts the research's best first in the
+C / B rows of "class_plan". --datapack may be the zip or the dist/game/data folder of the server tree.
 Usage: python kb_class_gear.py --kb kb --out kb [--datapack kb/source/datapack.zip] [--table kb/tools/class_gear_table.txt]"""
 import argparse, json, os, re, sys, zipfile, xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True  # no kb/tools/__pycache__ from the import below
 import kb_class_gear_table
+import kb_class_kits
 
 GRADES = ['NONE', 'D', 'C', 'B', 'A', 'S']
 TIERS = [('<20', 'NONE', 1), ('20+', 'D', 20), ('40+', 'C', 40), ('52+', 'B', 52), ('61+', 'A', 61), ('76+', 'S', 76)]
@@ -350,6 +352,11 @@ def main():
         out['_meta']['table'] = table_meta
         out['_meta']['table_problems'] = table_problems
         out.update(table)
+        pack = kb_class_gear_table.open_datapack(a.datapack)
+        henna = next(n for n in pack.namelist() if n.endswith('stats/hennaList.xml'))
+        dyes = {int(h.get('dyeId')): (int(h.get('dyeLevel')), {int(c.text) for c in h.findall('classId')}) for h in ET.fromstring(pack.read(henna)).findall('henna')}
+        kits = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'class_kits.json'), encoding='utf-8'))
+        kb_class_kits.merge(out, kits, by_id, dyes)
     json.dump(out, open(os.path.join(a.out, 'class_gear.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     print('class_gear.json: %d roles, %d classes, %d problem(s)' % (len(ROLES), len(classes), len(problems)))
     for p in problems:

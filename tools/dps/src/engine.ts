@@ -96,6 +96,7 @@ type Catalog = {
   classes: Record<number, Job>
   weapons: Record<number, Weapon>
   sets: Record<number, Armor>
+  kits: Record<number, { tiers: [number, number, number][]; dyes: [number, Base, string][] }>
   jewels: Record<number, Equipment>
   effects: Record<number, Effect>
   magic: Record<number, Spell>
@@ -175,7 +176,7 @@ export const initial: Build = {
   armor: 57,
   enchant: 3,
   jewelry: [],
-  tattoos: { STR: 0, DEX: 0, INT: 0, WIT: 0 },
+  tattoos: { STR: 5, DEX: 4, INT: 0, WIT: 0 },
   hp: 100,
   night: false,
   position: 'front',

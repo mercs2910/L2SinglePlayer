@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -125,7 +126,9 @@ public class DevotionTest
 			{
 				continue;
 			}
-			if (e.getValue().equals(old.plans().get(e.getKey())))
+			// The C and B rows are reordered by the research of 28.12 (kb_class_kits.py), the rest is the owner's table.
+			final AiOutfit.ClassPlan was = old.plans().get(e.getKey());
+			if ((was != null) && e.getValue().pre().equals(was.pre()) && List.of(0, 1, 4, 5).stream().allMatch(g -> Objects.equals(e.getValue().grades().get(g), was.grades().get(g))))
 			{
 				same++;
 			}

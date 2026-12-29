@@ -5286,17 +5286,6 @@
     "C": {
      "armor": [
       {
-       "name": "Full Plate Set",
-       "set": 23,
-       "parts": [
-        356,
-        2414
-       ],
-       "type": "HEAVY",
-       "grade": "C",
-       "off": false
-      },
-      {
        "name": "Plated Leather Set",
        "set": 15,
        "parts": [
@@ -5305,6 +5294,17 @@
         2431
        ],
        "type": "LIGHT",
+       "grade": "C",
+       "off": false
+      },
+      {
+       "name": "Full Plate Set",
+       "set": 23,
+       "parts": [
+        356,
+        2414
+       ],
+       "type": "HEAVY",
        "grade": "C",
        "off": false
       },
@@ -5336,6 +5336,32 @@
        "sa": [
         "Focus",
         "Haste"
+       ]
+      },
+      {
+       "ids": [
+        2599
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        2561
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        2558
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        71
+       ],
+       "sa": [
+        "Focus"
        ]
       }
      ]
@@ -5408,6 +5434,18 @@
        "ids": [
         2611,
         2625
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        2606
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        2624
        ],
        "sa": []
       }
@@ -5821,6 +5859,30 @@
        "sa": [
         "Critical Stun"
        ]
+      },
+      {
+       "ids": [
+        94
+       ],
+       "sa": [
+        "Critical Stun"
+       ]
+      },
+      {
+       "ids": [
+        302
+       ],
+       "sa": [
+        "Wide Blow"
+       ]
+      },
+      {
+       "ids": [
+        298
+       ],
+       "sa": [
+        "Critical Stun"
+       ]
       }
      ]
     },
@@ -5887,7 +5949,8 @@
         97
        ],
        "sa": [
-        "Towering Blow"
+        "Towering Blow",
+        "Anger"
        ]
       },
       {
@@ -6366,6 +6429,22 @@
        ],
        "sa": [
         "Health"
+       ]
+      },
+      {
+       "ids": [
+        2502
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        133
+       ],
+       "sa": [
+        "Focus"
        ]
       }
      ]
@@ -6945,6 +7024,22 @@
        "sa": [
         "Health"
        ]
+      },
+      {
+       "ids": [
+        2502
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        133
+       ],
+       "sa": [
+        "Focus"
+       ]
       }
      ]
     },
@@ -7038,6 +7133,14 @@
        ],
        "sa": [
         "Health"
+       ]
+      },
+      {
+       "ids": [
+        142
+       ],
+       "sa": [
+        "Focus"
        ]
       }
      ]
@@ -7472,7 +7575,8 @@
         228
        ],
        "sa": [
-        "Critical Damage"
+        "Critical Damage",
+        "Mortal Strike"
        ]
       },
       {
@@ -7496,7 +7600,17 @@
         227
        ],
        "sa": [
-        "Critical Bleed"
+        "Critical Bleed",
+        "Mortal Strike"
+       ]
+      },
+      {
+       "ids": [
+        232
+       ],
+       "sa": [
+        "Mortal Strike",
+        "Focus"
        ]
       }
      ]
@@ -7555,6 +7669,18 @@
        "type": "LIGHT",
        "grade": "B",
        "off": false
+      },
+      {
+       "name": "Plated Leather Set",
+       "set": 15,
+       "parts": [
+        398,
+        418,
+        2431
+       ],
+       "type": "LIGHT",
+       "grade": "C",
+       "off": false
       }
      ],
      "weapons": [
@@ -7563,7 +7689,8 @@
         234
        ],
        "sa": [
-        "Critical Damage"
+        "Critical Damage",
+        "Mortal Strike"
        ]
       },
       {
@@ -7995,13 +8122,26 @@
         282
        ],
        "sa": [
-        "Guidance"
+        "Guidance",
+        "Quick Recovery"
        ]
       }
      ]
     },
     "B": {
      "armor": [
+      {
+       "name": "Plated Leather Set",
+       "set": 15,
+       "parts": [
+        398,
+        418,
+        2431
+       ],
+       "type": "LIGHT",
+       "grade": "C",
+       "off": false
+      },
       {
        "name": "Leather Armor of Doom Set",
        "set": 35,
@@ -8013,18 +8153,6 @@
        ],
        "type": "LIGHT",
        "grade": "B",
-       "off": false
-      },
-      {
-       "name": "Plated Leather Set",
-       "set": 15,
-       "parts": [
-        398,
-        418,
-        2431
-       ],
-       "type": "LIGHT",
-       "grade": "C",
        "off": false
       },
       {
@@ -8072,7 +8200,8 @@
        ],
        "sa": [
         "Evasion",
-        "Critical Bleed"
+        "Critical Bleed",
+        "Miser"
        ]
       }
      ]
@@ -8608,6 +8737,14 @@
         206
        ],
        "sa": []
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
       }
      ]
     },
@@ -9279,6 +9416,14 @@
         203
        ],
        "sa": []
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
       }
      ]
     },
@@ -9874,6 +10019,38 @@
        "sa": [
         "Critical Damage"
        ]
+      },
+      {
+       "ids": [
+        205
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
+        202
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        193
+       ],
+       "sa": [
+        "Mana Up"
+       ]
       }
      ]
     },
@@ -9923,7 +10100,7 @@
      "weapons": [
       {
        "ids": [
-        148
+        7889
        ],
        "sa": [
         "Acumen"
@@ -9931,7 +10108,7 @@
       },
       {
        "ids": [
-        7889
+        148
        ],
        "sa": [
         "Acumen"
@@ -9951,6 +10128,14 @@
        ],
        "sa": [
         "Blessed Body"
+       ]
+      },
+      {
+       "ids": [
+        7892
+       ],
+       "sa": [
+        "Acumen"
        ]
       }
      ]
@@ -10454,24 +10639,35 @@
        "sa": [
         "Conversion"
        ]
+      },
+      {
+       "ids": [
+        205
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        193
+       ],
+       "sa": [
+        "Mana Up"
+       ]
       }
      ]
     },
     "B": {
      "armor": [
-      {
-       "name": "Avadon Robe Set",
-       "set": 30,
-       "parts": [
-        2406,
-        2415,
-        5716,
-        5732
-       ],
-       "type": "MAGIC",
-       "grade": "B",
-       "off": false
-      },
       {
        "name": "Blue Wolf Robe Set",
        "set": 36,
@@ -10481,6 +10677,19 @@
         2416,
         5720,
         5736
+       ],
+       "type": "MAGIC",
+       "grade": "B",
+       "off": false
+      },
+      {
+       "name": "Avadon Robe Set",
+       "set": 30,
+       "parts": [
+        2406,
+        2415,
+        5716,
+        5732
        ],
        "type": "MAGIC",
        "grade": "B",
@@ -10518,6 +10727,14 @@
      "weapons": [
       {
        "ids": [
+        7889
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
         148
        ],
        "sa": [
@@ -10527,14 +10744,6 @@
       {
        "ids": [
         7892
-       ],
-       "sa": [
-        "Acumen"
-       ]
-      },
-      {
-       "ids": [
-        7889
        ],
        "sa": [
         "Acumen"
@@ -11058,6 +11267,38 @@
        "sa": [
         "Conversion"
        ]
+      },
+      {
+       "ids": [
+        198
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        205
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        193
+       ],
+       "sa": [
+        "Mana Up"
+       ]
       }
      ]
     },
@@ -11108,7 +11349,7 @@
      "weapons": [
       {
        "ids": [
-        148
+        7889
        ],
        "sa": [
         "Acumen"
@@ -11116,7 +11357,7 @@
       },
       {
        "ids": [
-        7889
+        148
        ],
        "sa": [
         "Acumen"
@@ -11136,6 +11377,14 @@
        ],
        "sa": [
         "Blessed Body"
+       ]
+      },
+      {
+       "ids": [
+        7892
+       ],
+       "sa": [
+        "Acumen"
        ]
       }
      ]
@@ -11581,6 +11830,30 @@
        "sa": [
         "Health"
        ]
+      },
+      {
+       "ids": [
+        162
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        2502
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        74
+       ],
+       "sa": [
+        "Focus"
+       ]
       }
      ]
     },
@@ -11674,6 +11947,14 @@
        ],
        "sa": [
         "Focus"
+       ]
+      },
+      {
+       "ids": [
+        91
+       ],
+       "sa": [
+        "Health"
        ]
       }
      ]
@@ -12075,6 +12356,18 @@
        "type": "LIGHT",
        "grade": "C",
        "off": false
+      },
+      {
+       "name": "Chain Mail Shirt Set",
+       "set": 13,
+       "parts": [
+        354,
+        381,
+        2413
+       ],
+       "type": "HEAVY",
+       "grade": "C",
+       "off": false
       }
      ],
      "weapons": [
@@ -12100,7 +12393,8 @@
         77
        ],
        "sa": [
-        "Haste"
+        "Haste",
+        "Focus"
        ]
       },
       {
@@ -12110,11 +12404,41 @@
        "sa": [
         "Focus"
        ]
+      },
+      {
+       "ids": [
+        134
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        74
+       ],
+       "sa": [
+        "Haste",
+        "Focus"
+       ]
       }
      ]
     },
     "B": {
      "armor": [
+      {
+       "name": "Doom Plate Set",
+       "set": 33,
+       "parts": [
+        2381,
+        2417,
+        5722,
+        5738
+       ],
+       "type": "HEAVY",
+       "grade": "B",
+       "off": false
+      },
       {
        "name": "Blue Wolf Heavy Set",
        "set": 32,
@@ -12124,19 +12448,6 @@
         2416,
         5718,
         5734
-       ],
-       "type": "HEAVY",
-       "grade": "B",
-       "off": false
-      },
-      {
-       "name": "Doom Plate Set",
-       "set": 33,
-       "parts": [
-        2381,
-        2417,
-        5722,
-        5738
        ],
        "type": "HEAVY",
        "grade": "B",
@@ -12195,6 +12506,22 @@
        ],
        "sa": [
         "Focus"
+       ]
+      },
+      {
+       "ids": [
+        175
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        91
+       ],
+       "sa": [
+        "Health"
        ]
       }
      ]
@@ -12614,7 +12941,8 @@
         228
        ],
        "sa": [
-        "Critical Damage"
+        "Critical Damage",
+        "Mortal Strike"
        ]
       },
       {
@@ -12638,7 +12966,17 @@
         227
        ],
        "sa": [
-        "Critical Bleed"
+        "Critical Bleed",
+        "Mortal Strike"
+       ]
+      },
+      {
+       "ids": [
+        232
+       ],
+       "sa": [
+        "Mortal Strike",
+        "Focus"
        ]
       }
      ]
@@ -12697,6 +13035,18 @@
        "type": "LIGHT",
        "grade": "B",
        "off": false
+      },
+      {
+       "name": "Plated Leather Set",
+       "set": 15,
+       "parts": [
+        398,
+        418,
+        2431
+       ],
+       "type": "LIGHT",
+       "grade": "C",
+       "off": false
       }
      ],
      "weapons": [
@@ -12705,7 +13055,8 @@
         234
        ],
        "sa": [
-        "Critical Damage"
+        "Critical Damage",
+        "Mortal Strike"
        ]
       },
       {
@@ -13135,13 +13486,26 @@
         282
        ],
        "sa": [
-        "Guidance"
+        "Guidance",
+        "Quick Recovery"
        ]
       }
      ]
     },
     "B": {
      "armor": [
+      {
+       "name": "Plated Leather Set",
+       "set": 15,
+       "parts": [
+        398,
+        418,
+        2431
+       ],
+       "type": "LIGHT",
+       "grade": "C",
+       "off": false
+      },
       {
        "name": "Leather Armor of Doom Set",
        "set": 35,
@@ -13153,18 +13517,6 @@
        ],
        "type": "LIGHT",
        "grade": "B",
-       "off": false
-      },
-      {
-       "name": "Plated Leather Set",
-       "set": 15,
-       "parts": [
-        398,
-        418,
-        2431
-       ],
-       "type": "LIGHT",
-       "grade": "C",
        "off": false
       },
       {
@@ -13212,7 +13564,8 @@
        ],
        "sa": [
         "Evasion",
-        "Critical Bleed"
+        "Critical Bleed",
+        "Miser"
        ]
       }
      ]
@@ -13739,6 +14092,14 @@
         206
        ],
        "sa": []
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
       }
      ]
     },
@@ -13842,6 +14203,12 @@
       {
        "ids": [
         210
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        336
        ],
        "sa": []
       }
@@ -14302,6 +14669,30 @@
        "sa": [
         "Mana Up"
        ]
+      },
+      {
+       "ids": [
+        205
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        193
+       ],
+       "sa": [
+        "Mana Up"
+       ]
       }
      ]
     },
@@ -14366,7 +14757,7 @@
      "weapons": [
       {
        "ids": [
-        148
+        7889
        ],
        "sa": [
         "Acumen"
@@ -14374,7 +14765,7 @@
       },
       {
        "ids": [
-        7889
+        148
        ],
        "sa": [
         "Acumen"
@@ -14394,6 +14785,14 @@
        ],
        "sa": [
         "Blessed Body"
+       ]
+      },
+      {
+       "ids": [
+        7892
+       ],
+       "sa": [
+        "Acumen"
        ]
       }
      ]
@@ -14887,24 +15286,35 @@
        "sa": [
         "Conversion"
        ]
+      },
+      {
+       "ids": [
+        205
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        193
+       ],
+       "sa": [
+        "Mana Up"
+       ]
       }
      ]
     },
     "B": {
      "armor": [
-      {
-       "name": "Avadon Robe Set",
-       "set": 30,
-       "parts": [
-        2406,
-        2415,
-        5716,
-        5732
-       ],
-       "type": "MAGIC",
-       "grade": "B",
-       "off": false
-      },
       {
        "name": "Blue Wolf Robe Set",
        "set": 36,
@@ -14914,6 +15324,19 @@
         2416,
         5720,
         5736
+       ],
+       "type": "MAGIC",
+       "grade": "B",
+       "off": false
+      },
+      {
+       "name": "Avadon Robe Set",
+       "set": 30,
+       "parts": [
+        2406,
+        2415,
+        5716,
+        5732
        ],
        "type": "MAGIC",
        "grade": "B",
@@ -14951,6 +15374,14 @@
      "weapons": [
       {
        "ids": [
+        7893
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
         148
        ],
        "sa": [
@@ -14971,14 +15402,6 @@
        ],
        "sa": [
         "Acumen"
-       ]
-      },
-      {
-       "ids": [
-        7893
-       ],
-       "sa": [
-        "Mana Up"
        ]
       },
       {
@@ -15458,14 +15881,6 @@
      "weapons": [
       {
        "ids": [
-        2503
-       ],
-       "sa": [
-        "Health"
-       ]
-      },
-      {
-       "ids": [
         135
        ],
        "sa": [
@@ -15475,12 +15890,30 @@
       },
       {
        "ids": [
+        2503
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
         132,
         134,
         76
        ],
        "sa": [
-        "Health"
+        "Health",
+        "Focus"
+       ]
+      },
+      {
+       "ids": [
+        74
+       ],
+       "sa": [
+        "Haste",
+        "Focus"
        ]
       }
      ]
@@ -15546,19 +15979,19 @@
      "weapons": [
       {
        "ids": [
-        171
-       ],
-       "sa": [
-        "Health"
-       ]
-      },
-      {
-       "ids": [
         79
        ],
        "sa": [
         "Focus",
         "Haste"
+       ]
+      },
+      {
+       "ids": [
+        171
+       ],
+       "sa": [
+        "Health"
        ]
       },
       {
@@ -15575,6 +16008,14 @@
        ],
        "sa": [
         "Focus"
+       ]
+      },
+      {
+       "ids": [
+        91
+       ],
+       "sa": [
+        "Health"
        ]
       }
      ]
@@ -15975,9 +16416,9 @@
      "weapons": [
       {
        "ids": [
+        2591,
         2582,
-        2572,
-        2591
+        2572
        ],
        "sa": []
       },
@@ -15986,11 +16427,48 @@
         2599
        ],
        "sa": []
+      },
+      {
+       "ids": [
+        2563
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        2561
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        2560
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        2558
+       ],
+       "sa": []
       }
      ]
     },
     "B": {
      "armor": [
+      {
+       "name": "Doom Plate Set",
+       "set": 33,
+       "parts": [
+        2381,
+        2417,
+        5722,
+        5738
+       ],
+       "type": "HEAVY",
+       "grade": "B",
+       "off": false
+      },
       {
        "name": "Blue Wolf Heavy Set",
        "set": 32,
@@ -16000,19 +16478,6 @@
         2416,
         5718,
         5734
-       ],
-       "type": "HEAVY",
-       "grade": "B",
-       "off": false
-      },
-      {
-       "name": "Doom Plate Set",
-       "set": 33,
-       "parts": [
-        2381,
-        2417,
-        5722,
-        5738
        ],
        "type": "HEAVY",
        "grade": "B",
@@ -16058,6 +16523,24 @@
        "ids": [
         2611,
         2625
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        2623
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        2624
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        2619
        ],
        "sa": []
       }
@@ -16461,7 +16944,8 @@
         228
        ],
        "sa": [
-        "Critical Damage"
+        "Critical Damage",
+        "Mortal Strike"
        ]
       },
       {
@@ -16485,7 +16969,17 @@
         227
        ],
        "sa": [
-        "Critical Bleed"
+        "Critical Bleed",
+        "Mortal Strike"
+       ]
+      },
+      {
+       "ids": [
+        232
+       ],
+       "sa": [
+        "Mortal Strike",
+        "Focus"
        ]
       }
      ]
@@ -16544,6 +17038,18 @@
        "type": "LIGHT",
        "grade": "B",
        "off": false
+      },
+      {
+       "name": "Plated Leather Set",
+       "set": 15,
+       "parts": [
+        398,
+        418,
+        2431
+       ],
+       "type": "LIGHT",
+       "grade": "C",
+       "off": false
       }
      ],
      "weapons": [
@@ -16552,7 +17058,8 @@
         234
        ],
        "sa": [
-        "Critical Damage"
+        "Critical Damage",
+        "Mortal Strike"
        ]
       },
       {
@@ -16958,7 +17465,8 @@
        ],
        "sa": [
         "Cheap Shot",
-        "Guidance"
+        "Guidance",
+        "Miser"
        ]
       },
       {
@@ -16982,13 +17490,26 @@
         282
        ],
        "sa": [
-        "Guidance"
+        "Guidance",
+        "Quick Recovery"
        ]
       }
      ]
     },
     "B": {
      "armor": [
+      {
+       "name": "Plated Leather Set",
+       "set": 15,
+       "parts": [
+        398,
+        418,
+        2431
+       ],
+       "type": "LIGHT",
+       "grade": "C",
+       "off": false
+      },
       {
        "name": "Leather Armor of Doom Set",
        "set": 35,
@@ -17000,18 +17521,6 @@
        ],
        "type": "LIGHT",
        "grade": "B",
-       "off": false
-      },
-      {
-       "name": "Plated Leather Set",
-       "set": 15,
-       "parts": [
-        398,
-        418,
-        2431
-       ],
-       "type": "LIGHT",
-       "grade": "C",
        "off": false
       },
       {
@@ -17059,7 +17568,8 @@
        ],
        "sa": [
         "Evasion",
-        "Critical Bleed"
+        "Critical Bleed",
+        "Miser"
        ]
       }
      ]
@@ -17586,6 +18096,14 @@
         206
        ],
        "sa": []
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
       }
      ]
     },
@@ -18152,6 +18670,38 @@
        "sa": [
         "Conversion"
        ]
+      },
+      {
+       "ids": [
+        205
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
+        202
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        193
+       ],
+       "sa": [
+        "Mana Up"
+       ]
       }
      ]
     },
@@ -18201,7 +18751,7 @@
      "weapons": [
       {
        "ids": [
-        148
+        7889
        ],
        "sa": [
         "Acumen"
@@ -18209,7 +18759,7 @@
       },
       {
        "ids": [
-        7889
+        148
        ],
        "sa": [
         "Acumen"
@@ -18229,6 +18779,14 @@
        ],
        "sa": [
         "Blessed Body"
+       ]
+      },
+      {
+       "ids": [
+        7892
+       ],
+       "sa": [
+        "Acumen"
        ]
       }
      ]
@@ -18719,24 +19277,43 @@
        "sa": [
         "Conversion"
        ]
+      },
+      {
+       "ids": [
+        205
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
+        7891
+       ],
+       "sa": [
+        "Conversion"
+       ]
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        193
+       ],
+       "sa": [
+        "Mana Up"
+       ]
       }
      ]
     },
     "B": {
      "armor": [
-      {
-       "name": "Avadon Robe Set",
-       "set": 30,
-       "parts": [
-        2406,
-        2415,
-        5716,
-        5732
-       ],
-       "type": "MAGIC",
-       "grade": "B",
-       "off": false
-      },
       {
        "name": "Blue Wolf Robe Set",
        "set": 36,
@@ -18746,6 +19323,19 @@
         2416,
         5720,
         5736
+       ],
+       "type": "MAGIC",
+       "grade": "B",
+       "off": false
+      },
+      {
+       "name": "Avadon Robe Set",
+       "set": 30,
+       "parts": [
+        2406,
+        2415,
+        5716,
+        5732
        ],
        "type": "MAGIC",
        "grade": "B",
@@ -18783,6 +19373,14 @@
      "weapons": [
       {
        "ids": [
+        7889
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
         148
        ],
        "sa": [
@@ -18792,14 +19390,6 @@
       {
        "ids": [
         7892
-       ],
-       "sa": [
-        "Acumen"
-       ]
-      },
-      {
-       "ids": [
-        7889
        ],
        "sa": [
         "Acumen"
@@ -19222,17 +19812,6 @@
     "C": {
      "armor": [
       {
-       "name": "Full Plate Set",
-       "set": 23,
-       "parts": [
-        356,
-        2414
-       ],
-       "type": "HEAVY",
-       "grade": "C",
-       "off": false
-      },
-      {
        "name": "Plated Leather Set",
        "set": 15,
        "parts": [
@@ -19241,6 +19820,17 @@
         2431
        ],
        "type": "LIGHT",
+       "grade": "C",
+       "off": false
+      },
+      {
+       "name": "Full Plate Set",
+       "set": 23,
+       "parts": [
+        356,
+        2414
+       ],
+       "type": "HEAVY",
        "grade": "C",
        "off": false
       },
@@ -19289,6 +19879,14 @@
        "sa": [
         "Focus",
         "Haste"
+       ]
+      },
+      {
+       "ids": [
+        71
+       ],
+       "sa": [
+        "Focus"
        ]
       }
      ]
@@ -19853,7 +20451,8 @@
         263
        ],
        "sa": [
-        "Critical Poison"
+        "Critical Poison",
+        "Rsk. Haste"
        ]
       }
      ]
@@ -19912,6 +20511,18 @@
        "type": "LIGHT",
        "grade": "B",
        "off": false
+      },
+      {
+       "name": "Plated Leather Set",
+       "set": 15,
+       "parts": [
+        398,
+        418,
+        2431
+       ],
+       "type": "LIGHT",
+       "grade": "C",
+       "off": false
       }
      ],
      "weapons": [
@@ -19921,7 +20532,8 @@
        ],
        "sa": [
         "Rsk. Haste",
-        "Critical Drain"
+        "Critical Drain",
+        "Critical Poison"
        ]
       },
       {
@@ -20340,7 +20952,7 @@
      "weapons": [
       {
        "ids": [
-        84
+        201
        ],
        "sa": [
         "Acumen"
@@ -20348,7 +20960,7 @@
       },
       {
        "ids": [
-        201
+        84
        ],
        "sa": [
         "Acumen"
@@ -20368,6 +20980,44 @@
        ],
        "sa": [
         "Conversion"
+       ]
+      },
+      {
+       "ids": [
+        198
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        204
+       ],
+       "sa": []
+      },
+      {
+       "ids": [
+        205
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        193
+       ],
+       "sa": [
+        "Mana Up"
        ]
       }
      ]
@@ -20416,6 +21066,14 @@
       }
      ],
      "weapons": [
+      {
+       "ids": [
+        7892
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
       {
        "ids": [
         148
@@ -20918,7 +21576,7 @@
      "weapons": [
       {
        "ids": [
-        84
+        201
        ],
        "sa": [
         "Acumen"
@@ -20926,7 +21584,7 @@
       },
       {
        "ids": [
-        201
+        84
        ],
        "sa": [
         "Acumen"
@@ -20946,6 +21604,38 @@
        ],
        "sa": [
         "Conversion"
+       ]
+      },
+      {
+       "ids": [
+        198
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        203
+       ],
+       "sa": [
+        "Mana Up"
+       ]
+      },
+      {
+       "ids": [
+        7887
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
+        193
+       ],
+       "sa": [
+        "Mana Up"
        ]
       }
      ]
@@ -21010,6 +21700,14 @@
      "weapons": [
       {
        "ids": [
+        7892
+       ],
+       "sa": [
+        "Acumen"
+       ]
+      },
+      {
+       "ids": [
         148
        ],
        "sa": [
@@ -21038,6 +21736,14 @@
        ],
        "sa": [
         "Blessed Body"
+       ]
+      },
+      {
+       "ids": [
+        7893
+       ],
+       "sa": [
+        "Mana Up"
        ]
       }
      ]
@@ -21512,7 +22218,48 @@
         227
        ],
        "sa": [
-        "Critical Bleed"
+        "Critical Bleed",
+        "Mortal Strike"
+       ]
+      },
+      {
+       "ids": [
+        2503
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        162
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        232
+       ],
+       "sa": [
+        "Focus"
+       ]
+      },
+      {
+       "ids": [
+        2502
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        160
+       ],
+       "sa": [
+        "Haste"
        ]
       }
      ]
@@ -21590,6 +22337,22 @@
         "Focus",
         "Back Blow",
         "Evasion"
+       ]
+      },
+      {
+       "ids": [
+        171
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        91
+       ],
+       "sa": [
+        "Health"
        ]
       }
      ]
@@ -22005,7 +22768,8 @@
         162
        ],
        "sa": [
-        "Haste"
+        "Haste",
+        "Health"
        ]
       },
       {
@@ -22022,6 +22786,30 @@
        ],
        "sa": [
         "Health"
+       ]
+      },
+      {
+       "ids": [
+        2502
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        89
+       ],
+       "sa": [
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        160
+       ],
+       "sa": [
+        "Haste"
        ]
       }
      ]
@@ -22117,6 +22905,14 @@
        ],
        "sa": [
         "Haste",
+        "Health"
+       ]
+      },
+      {
+       "ids": [
+        91
+       ],
+       "sa": [
         "Health"
        ]
       }
@@ -22519,5 +23315,2484 @@
   6660,
   6661,
   6662
- ]
+ ],
+ "kits": {
+  "2": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 3,
+     "weapon": 124,
+     "item": 124
+    },
+    {
+     "from": 30,
+     "set": 7,
+     "weapon": 70,
+     "item": 70
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 2558,
+     "item": 2558
+    },
+    {
+     "from": 43,
+     "set": 15,
+     "weapon": 2561,
+     "item": 2561
+    },
+    {
+     "from": 46,
+     "set": 15,
+     "weapon": 2582,
+     "item": 2582
+    },
+    {
+     "from": 52,
+     "set": 25,
+     "weapon": 2606,
+     "item": 2606
+    },
+    {
+     "from": 56,
+     "set": 32,
+     "weapon": 2626,
+     "item": 2626
+    }
+   ],
+   "dyes": [
+    {
+     "from": 45,
+     "ids": [
+      73,
+      73
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      133,
+      49,
+      136
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      157,
+      145,
+      162
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      169,
+      109,
+      174
+     ]
+    }
+   ]
+  },
+  "3": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 3,
+     "weapon": 124,
+     "item": 124
+    },
+    {
+     "from": 30,
+     "set": 7,
+     "weapon": 70,
+     "item": 70
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 94,
+     "item": 4843
+    },
+    {
+     "from": 43,
+     "set": 19,
+     "weapon": 303,
+     "item": 4851
+    },
+    {
+     "from": 46,
+     "set": 23,
+     "weapon": 299,
+     "item": 4854
+    },
+    {
+     "from": 52,
+     "set": 25,
+     "weapon": 300,
+     "item": 4856
+    },
+    {
+     "from": 56,
+     "set": 32,
+     "weapon": 97,
+     "item": 4859
+    }
+   ],
+   "dyes": [
+    {
+     "from": 45,
+     "ids": [
+      73,
+      73
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      133,
+      49,
+      136
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      157,
+      145,
+      162
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      169,
+      109,
+      174
+     ]
+    }
+   ]
+  },
+  "5": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 3,
+     "weapon": 129,
+     "item": 129
+    },
+    {
+     "from": 30,
+     "set": 7,
+     "weapon": 2499,
+     "item": 2499
+    },
+    {
+     "from": 40,
+     "set": 13,
+     "weapon": 2502,
+     "item": 4739
+    },
+    {
+     "from": 44,
+     "set": 23,
+     "weapon": 134,
+     "item": 4705
+    },
+    {
+     "from": 48,
+     "set": 23,
+     "weapon": 2503,
+     "item": 4745
+    },
+    {
+     "from": 52,
+     "set": 26,
+     "weapon": 91,
+     "item": 4748
+    },
+    {
+     "from": 56,
+     "set": 33,
+     "weapon": 171,
+     "item": 4751
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      99,
+      111
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      135,
+      111,
+      137
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      159,
+      147,
+      137
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      171,
+      111,
+      173
+     ]
+    }
+   ]
+  },
+  "6": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 3,
+     "weapon": 129,
+     "item": 129
+    },
+    {
+     "from": 30,
+     "set": 7,
+     "weapon": 2499,
+     "item": 2499
+    },
+    {
+     "from": 40,
+     "set": 13,
+     "weapon": 2502,
+     "item": 4739
+    },
+    {
+     "from": 44,
+     "set": 23,
+     "weapon": 134,
+     "item": 4705
+    },
+    {
+     "from": 48,
+     "set": 23,
+     "weapon": 2503,
+     "item": 4745
+    },
+    {
+     "from": 52,
+     "set": 26,
+     "weapon": 91,
+     "item": 4748
+    },
+    {
+     "from": 56,
+     "set": 33,
+     "weapon": 171,
+     "item": 4751
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      99,
+      111
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      135,
+      111,
+      137
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      159,
+      147,
+      137
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      171,
+      111,
+      173
+     ]
+    }
+   ]
+  },
+  "8": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 4,
+     "weapon": 223,
+     "item": 223
+    },
+    {
+     "from": 30,
+     "set": 6,
+     "weapon": 225,
+     "item": 225
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 227,
+     "item": 4767
+    },
+    {
+     "from": 44,
+     "set": 15,
+     "weapon": 233,
+     "item": 4772
+    },
+    {
+     "from": 48,
+     "set": 15,
+     "weapon": 228,
+     "item": 4776
+    },
+    {
+     "from": 52,
+     "set": 15,
+     "weapon": 229,
+     "item": 4778
+    },
+    {
+     "from": 56,
+     "set": 35,
+     "weapon": 234,
+     "item": 4782
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      109,
+      109,
+      114
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      145,
+      145,
+      150
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      157,
+      145,
+      162
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      169,
+      174,
+      109
+     ]
+    }
+   ]
+  },
+  "9": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 4,
+     "weapon": 278,
+     "item": 278
+    },
+    {
+     "from": 30,
+     "set": 6,
+     "weapon": 280,
+     "item": 280
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 282,
+     "item": 4815
+    },
+    {
+     "from": 44,
+     "set": 15,
+     "weapon": 283,
+     "item": 4819
+    },
+    {
+     "from": 48,
+     "set": 15,
+     "weapon": 286,
+     "item": 4822
+    },
+    {
+     "from": 52,
+     "set": 15,
+     "weapon": 284,
+     "item": 4826
+    },
+    {
+     "from": 56,
+     "set": 15,
+     "weapon": 287,
+     "item": 4829
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      109,
+      109,
+      114
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      145,
+      145,
+      150
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      157,
+      145,
+      162
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      169,
+      174,
+      109
+     ]
+    }
+   ]
+  },
+  "12": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 186,
+     "item": 186
+    },
+    {
+     "from": 30,
+     "set": 2,
+     "weapon": 188,
+     "item": 188
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 43,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 148,
+     "item": 7722
+    },
+    {
+     "from": 56,
+     "set": 30,
+     "weapon": 7889,
+     "item": 8117
+    }
+   ],
+   "dyes": [
+    {
+     "from": 40,
+     "ids": [
+      48,
+      43,
+      39
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      103,
+      99
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      139,
+      135
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      175,
+      171
+     ]
+    }
+   ]
+  },
+  "13": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 186,
+     "item": 186
+    },
+    {
+     "from": 30,
+     "set": 2,
+     "weapon": 188,
+     "item": 188
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 43,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 148,
+     "item": 7722
+    },
+    {
+     "from": 56,
+     "set": 30,
+     "weapon": 7889,
+     "item": 8117
+    }
+   ],
+   "dyes": [
+    {
+     "from": 40,
+     "ids": [
+      43,
+      48,
+      39
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      103,
+      108,
+      99
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      139,
+      144,
+      135
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      175,
+      180,
+      171
+     ]
+    }
+   ]
+  },
+  "14": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 186,
+     "item": 186
+    },
+    {
+     "from": 30,
+     "set": 2,
+     "weapon": 188,
+     "item": 188
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 43,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 148,
+     "item": 7722
+    },
+    {
+     "from": 56,
+     "set": 36,
+     "weapon": 7889,
+     "item": 8117
+    }
+   ],
+   "dyes": [
+    {
+     "from": 40,
+     "ids": [
+      48,
+      39,
+      40
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      99,
+      120
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      135,
+      120
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      171,
+      120
+     ]
+    }
+   ]
+  },
+  "16": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 317,
+     "item": 317
+    },
+    {
+     "from": 30,
+     "set": 8,
+     "weapon": 189,
+     "item": 189
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 44,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 148,
+     "item": 7722
+    },
+    {
+     "from": 56,
+     "set": 36,
+     "weapon": 7889,
+     "item": 8117
+    }
+   ],
+   "dyes": [
+    {
+     "from": 42,
+     "ids": [
+      60,
+      60,
+      51
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      120,
+      99
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      120,
+      135
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      120,
+      171
+     ]
+    }
+   ]
+  },
+  "17": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 317,
+     "item": 317
+    },
+    {
+     "from": 30,
+     "set": 8,
+     "weapon": 189,
+     "item": 189
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 44,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 148,
+     "item": 7722
+    },
+    {
+     "from": 56,
+     "set": 36,
+     "weapon": 7889,
+     "item": 8117
+    }
+   ],
+   "dyes": [
+    {
+     "from": 42,
+     "ids": [
+      60,
+      60,
+      51
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      120,
+      99
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      120,
+      135
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      120,
+      171
+     ]
+    }
+   ]
+  },
+  "20": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 3,
+     "weapon": 129,
+     "item": 129
+    },
+    {
+     "from": 30,
+     "set": 7,
+     "weapon": 2499,
+     "item": 2499
+    },
+    {
+     "from": 40,
+     "set": 13,
+     "weapon": 2502,
+     "item": 4739
+    },
+    {
+     "from": 44,
+     "set": 23,
+     "weapon": 134,
+     "item": 4705
+    },
+    {
+     "from": 48,
+     "set": 23,
+     "weapon": 2503,
+     "item": 4745
+    },
+    {
+     "from": 52,
+     "set": 26,
+     "weapon": 91,
+     "item": 4748
+    },
+    {
+     "from": 56,
+     "set": 33,
+     "weapon": 171,
+     "item": 4751
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      99,
+      111
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      135,
+      111,
+      143
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      159,
+      147,
+      143
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      171,
+      111,
+      179
+     ]
+    }
+   ]
+  },
+  "21": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 3,
+     "weapon": 129,
+     "item": 129
+    },
+    {
+     "from": 30,
+     "set": 7,
+     "weapon": 2499,
+     "item": 2499
+    },
+    {
+     "from": 40,
+     "set": 13,
+     "weapon": 74,
+     "item": 4689
+    },
+    {
+     "from": 44,
+     "set": 23,
+     "weapon": 77,
+     "item": 4704
+    },
+    {
+     "from": 48,
+     "set": 23,
+     "weapon": 135,
+     "item": 4708
+    },
+    {
+     "from": 52,
+     "set": 26,
+     "weapon": 142,
+     "item": 4715
+    },
+    {
+     "from": 56,
+     "set": 33,
+     "weapon": 79,
+     "item": 4717
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      99,
+      111
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      135,
+      137,
+      111
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      159,
+      147,
+      137
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      171,
+      173,
+      111
+     ]
+    }
+   ]
+  },
+  "23": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 4,
+     "weapon": 223,
+     "item": 223
+    },
+    {
+     "from": 30,
+     "set": 6,
+     "weapon": 225,
+     "item": 225
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 227,
+     "item": 4767
+    },
+    {
+     "from": 44,
+     "set": 15,
+     "weapon": 233,
+     "item": 4772
+    },
+    {
+     "from": 48,
+     "set": 15,
+     "weapon": 228,
+     "item": 4776
+    },
+    {
+     "from": 52,
+     "set": 15,
+     "weapon": 229,
+     "item": 4778
+    },
+    {
+     "from": 56,
+     "set": 35,
+     "weapon": 234,
+     "item": 4782
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      109,
+      109,
+      114
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      145,
+      145,
+      150
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      162,
+      150,
+      157
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      174,
+      114,
+      169
+     ]
+    }
+   ]
+  },
+  "24": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 4,
+     "weapon": 278,
+     "item": 278
+    },
+    {
+     "from": 30,
+     "set": 6,
+     "weapon": 280,
+     "item": 280
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 282,
+     "item": 4815
+    },
+    {
+     "from": 44,
+     "set": 15,
+     "weapon": 283,
+     "item": 4819
+    },
+    {
+     "from": 48,
+     "set": 15,
+     "weapon": 286,
+     "item": 4822
+    },
+    {
+     "from": 52,
+     "set": 15,
+     "weapon": 284,
+     "item": 4826
+    },
+    {
+     "from": 56,
+     "set": 15,
+     "weapon": 287,
+     "item": 4829
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      109,
+      109,
+      114
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      145,
+      145,
+      150
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      157,
+      145,
+      162
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      169,
+      174,
+      109
+     ]
+    }
+   ]
+  },
+  "27": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 186,
+     "item": 186
+    },
+    {
+     "from": 30,
+     "set": 2,
+     "weapon": 188,
+     "item": 188
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 43,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 148,
+     "item": 7722
+    },
+    {
+     "from": 56,
+     "set": 30,
+     "weapon": 7889,
+     "item": 8117
+    }
+   ],
+   "dyes": [
+    {
+     "from": 40,
+     "ids": [
+      48,
+      43,
+      39
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      103,
+      99
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      139,
+      135
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      175,
+      171
+     ]
+    }
+   ]
+  },
+  "28": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 186,
+     "item": 186
+    },
+    {
+     "from": 30,
+     "set": 2,
+     "weapon": 188,
+     "item": 188
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 43,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 148,
+     "item": 7722
+    },
+    {
+     "from": 56,
+     "set": 36,
+     "weapon": 7889,
+     "item": 8117
+    }
+   ],
+   "dyes": [
+    {
+     "from": 40,
+     "ids": [
+      48,
+      39,
+      40
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      99,
+      120
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      135,
+      120
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      171,
+      120
+     ]
+    }
+   ]
+  },
+  "30": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 317,
+     "item": 317
+    },
+    {
+     "from": 30,
+     "set": 8,
+     "weapon": 189,
+     "item": 189
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 44,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 148,
+     "item": 7722
+    },
+    {
+     "from": 56,
+     "set": 36,
+     "weapon": 7893,
+     "item": 8144
+    }
+   ],
+   "dyes": [
+    {
+     "from": 42,
+     "ids": [
+      60,
+      60,
+      51
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      120,
+      99
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      120,
+      135
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      168,
+      156,
+      159
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      120,
+      171
+     ]
+    }
+   ]
+  },
+  "33": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 3,
+     "weapon": 129,
+     "item": 129
+    },
+    {
+     "from": 30,
+     "set": 7,
+     "weapon": 2499,
+     "item": 2499
+    },
+    {
+     "from": 40,
+     "set": 13,
+     "weapon": 74,
+     "item": 4689
+    },
+    {
+     "from": 44,
+     "set": 23,
+     "weapon": 134,
+     "item": 4705
+    },
+    {
+     "from": 48,
+     "set": 23,
+     "weapon": 135,
+     "item": 4708
+    },
+    {
+     "from": 52,
+     "set": 26,
+     "weapon": 142,
+     "item": 4715
+    },
+    {
+     "from": 56,
+     "set": 33,
+     "weapon": 79,
+     "item": 4717
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      99,
+      111
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      135,
+      111,
+      143
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      159,
+      147,
+      143
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      171,
+      111,
+      179
+     ]
+    }
+   ]
+  },
+  "34": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 3,
+     "weapon": 129,
+     "item": 129
+    },
+    {
+     "from": 30,
+     "set": 7,
+     "weapon": 2499,
+     "item": 2499
+    },
+    {
+     "from": 40,
+     "set": 19,
+     "weapon": 2560,
+     "item": 2560
+    },
+    {
+     "from": 44,
+     "set": 23,
+     "weapon": 2563,
+     "item": 2563
+    },
+    {
+     "from": 48,
+     "set": 23,
+     "weapon": 2591,
+     "item": 2591
+    },
+    {
+     "from": 52,
+     "set": 25,
+     "weapon": 2624,
+     "item": 2624
+    },
+    {
+     "from": 56,
+     "set": 33,
+     "weapon": 2626,
+     "item": 2626
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      99,
+      111
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      135,
+      111,
+      137
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      159,
+      147,
+      137
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      171,
+      111,
+      173
+     ]
+    }
+   ]
+  },
+  "36": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 4,
+     "weapon": 223,
+     "item": 223
+    },
+    {
+     "from": 30,
+     "set": 6,
+     "weapon": 225,
+     "item": 225
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 227,
+     "item": 4767
+    },
+    {
+     "from": 44,
+     "set": 15,
+     "weapon": 233,
+     "item": 4772
+    },
+    {
+     "from": 48,
+     "set": 15,
+     "weapon": 228,
+     "item": 4776
+    },
+    {
+     "from": 52,
+     "set": 15,
+     "weapon": 229,
+     "item": 4778
+    },
+    {
+     "from": 56,
+     "set": 35,
+     "weapon": 234,
+     "item": 4782
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      109,
+      109
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      145,
+      145
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      157,
+      145
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      169,
+      174,
+      109
+     ]
+    }
+   ]
+  },
+  "37": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 4,
+     "weapon": 278,
+     "item": 278
+    },
+    {
+     "from": 30,
+     "set": 6,
+     "weapon": 280,
+     "item": 280
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 282,
+     "item": 4815
+    },
+    {
+     "from": 44,
+     "set": 15,
+     "weapon": 283,
+     "item": 4819
+    },
+    {
+     "from": 48,
+     "set": 15,
+     "weapon": 286,
+     "item": 4822
+    },
+    {
+     "from": 52,
+     "set": 15,
+     "weapon": 284,
+     "item": 4826
+    },
+    {
+     "from": 56,
+     "set": 15,
+     "weapon": 287,
+     "item": 4829
+    }
+   ],
+   "dyes": [
+    {
+     "from": 46,
+     "ids": [
+      109,
+      109
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      145,
+      145
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      157,
+      145
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      169,
+      109
+     ]
+    }
+   ]
+  },
+  "40": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 186,
+     "item": 186
+    },
+    {
+     "from": 30,
+     "set": 2,
+     "weapon": 188,
+     "item": 188
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 43,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 148,
+     "item": 7722
+    },
+    {
+     "from": 56,
+     "set": 30,
+     "weapon": 7889,
+     "item": 8117
+    }
+   ],
+   "dyes": [
+    {
+     "from": 40,
+     "ids": [
+      48,
+      43,
+      39
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      103,
+      99
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      139,
+      135
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      175,
+      171
+     ]
+    }
+   ]
+  },
+  "41": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 186,
+     "item": 186
+    },
+    {
+     "from": 30,
+     "set": 2,
+     "weapon": 188,
+     "item": 188
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 43,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 148,
+     "item": 7722
+    },
+    {
+     "from": 56,
+     "set": 36,
+     "weapon": 7889,
+     "item": 8117
+    }
+   ],
+   "dyes": [
+    {
+     "from": 40,
+     "ids": [
+      48,
+      39,
+      40
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      99,
+      120
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      135,
+      120
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      171,
+      120
+     ]
+    }
+   ]
+  },
+  "43": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 317,
+     "item": 317
+    },
+    {
+     "from": 30,
+     "set": 2,
+     "weapon": 189,
+     "item": 189
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 44,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 84,
+     "item": 6313
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 148,
+     "item": 7722
+    },
+    {
+     "from": 56,
+     "set": 36,
+     "weapon": 7889,
+     "item": 8117
+    }
+   ],
+   "dyes": [
+    {
+     "from": 42,
+     "ids": [
+      60,
+      60,
+      51
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      120,
+      99
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      120,
+      135
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      168,
+      156,
+      159
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      120,
+      171
+     ]
+    }
+   ]
+  },
+  "46": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 3,
+     "weapon": 124,
+     "item": 124
+    },
+    {
+     "from": 30,
+     "set": 7,
+     "weapon": 70,
+     "item": 70
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 71,
+     "item": 4712
+    },
+    {
+     "from": 43,
+     "set": 15,
+     "weapon": 7882,
+     "item": 8102
+    },
+    {
+     "from": 46,
+     "set": 15,
+     "weapon": 5286,
+     "item": 6347
+    },
+    {
+     "from": 52,
+     "set": 25,
+     "weapon": 78,
+     "item": 4725
+    },
+    {
+     "from": 56,
+     "set": 32,
+     "weapon": 7883,
+     "item": 8106
+    }
+   ],
+   "dyes": [
+    {
+     "from": 45,
+     "ids": [
+      73,
+      73
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      133,
+      49,
+      136
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      157,
+      145,
+      162
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      169,
+      174,
+      114
+     ]
+    }
+   ]
+  },
+  "48": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 4,
+     "weapon": 261,
+     "item": 261
+    },
+    {
+     "from": 30,
+     "set": 6,
+     "weapon": 262,
+     "item": 262
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 4233,
+     "item": 4800
+    },
+    {
+     "from": 43,
+     "set": 15,
+     "weapon": 265,
+     "item": 4794
+    },
+    {
+     "from": 46,
+     "set": 15,
+     "weapon": 266,
+     "item": 4797
+    },
+    {
+     "from": 52,
+     "set": 15,
+     "weapon": 267,
+     "item": 4803
+    },
+    {
+     "from": 56,
+     "set": 35,
+     "weapon": 268,
+     "item": 4806
+    }
+   ],
+   "dyes": [
+    {
+     "from": 45,
+     "ids": [
+      73,
+      73
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      133,
+      49,
+      136
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      157,
+      145,
+      162
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      169,
+      109,
+      174
+     ]
+    }
+   ]
+  },
+  "51": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 317,
+     "item": 317
+    },
+    {
+     "from": 30,
+     "set": 8,
+     "weapon": 189,
+     "item": 189
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 44,
+     "set": 14,
+     "weapon": 201,
+     "item": 7710
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 201,
+     "item": 7710
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 7892,
+     "item": 8141
+    },
+    {
+     "from": 56,
+     "set": 36,
+     "weapon": 7892,
+     "item": 8141
+    }
+   ],
+   "dyes": [
+    {
+     "from": 42,
+     "ids": [
+      60,
+      60,
+      51
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      120,
+      99
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      120,
+      135
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      120,
+      171
+     ]
+    }
+   ]
+  },
+  "52": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 2,
+     "weapon": 317,
+     "item": 317
+    },
+    {
+     "from": 30,
+     "set": 8,
+     "weapon": 189,
+     "item": 189
+    },
+    {
+     "from": 40,
+     "set": 14,
+     "weapon": 7887,
+     "item": 8111
+    },
+    {
+     "from": 44,
+     "set": 14,
+     "weapon": 201,
+     "item": 7710
+    },
+    {
+     "from": 48,
+     "set": 14,
+     "weapon": 201,
+     "item": 7710
+    },
+    {
+     "from": 52,
+     "set": 30,
+     "weapon": 7892,
+     "item": 8141
+    },
+    {
+     "from": 56,
+     "set": 36,
+     "weapon": 7892,
+     "item": 8141
+    }
+   ],
+   "dyes": [
+    {
+     "from": 42,
+     "ids": [
+      60,
+      60,
+      51
+     ]
+    },
+    {
+     "from": 46,
+     "ids": [
+      108,
+      120,
+      99
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      144,
+      120,
+      135
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      180,
+      120,
+      171
+     ]
+    }
+   ]
+  },
+  "55": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 4,
+     "weapon": 223,
+     "item": 223
+    },
+    {
+     "from": 30,
+     "set": 6,
+     "weapon": 225,
+     "item": 225
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 227,
+     "item": 4767
+    },
+    {
+     "from": 43,
+     "set": 15,
+     "weapon": 233,
+     "item": 4772
+    },
+    {
+     "from": 46,
+     "set": 15,
+     "weapon": 228,
+     "item": 6358
+    },
+    {
+     "from": 52,
+     "set": 27,
+     "weapon": 229,
+     "item": 4778
+    },
+    {
+     "from": 56,
+     "set": 35,
+     "weapon": 234,
+     "item": 6359
+    }
+   ],
+   "dyes": [
+    {
+     "from": 45,
+     "ids": [
+      73,
+      73
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      133,
+      49,
+      136
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      157,
+      145,
+      162
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      169,
+      109,
+      174
+     ]
+    }
+   ]
+  },
+  "57": {
+   "tiers": [
+    {
+     "from": 20,
+     "set": 3,
+     "weapon": 157,
+     "item": 157
+    },
+    {
+     "from": 30,
+     "set": 7,
+     "weapon": 159,
+     "item": 159
+    },
+    {
+     "from": 40,
+     "set": 15,
+     "weapon": 2502,
+     "item": 4739
+    },
+    {
+     "from": 43,
+     "set": 19,
+     "weapon": 162,
+     "item": 4742
+    },
+    {
+     "from": 46,
+     "set": 23,
+     "weapon": 2503,
+     "item": 4745
+    },
+    {
+     "from": 52,
+     "set": 25,
+     "weapon": 91,
+     "item": 4748
+    },
+    {
+     "from": 56,
+     "set": 33,
+     "weapon": 175,
+     "item": 4753
+    }
+   ],
+   "dyes": [
+    {
+     "from": 45,
+     "ids": [
+      73,
+      73
+     ]
+    },
+    {
+     "from": 49,
+     "ids": [
+      133,
+      49,
+      136
+     ]
+    },
+    {
+     "from": 52,
+     "ids": [
+      157,
+      145,
+      162
+     ]
+    },
+    {
+     "from": 56,
+     "ids": [
+      169,
+      174,
+      110
+     ]
+    }
+   ]
+  }
+ }
 }
