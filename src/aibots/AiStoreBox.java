@@ -244,6 +244,28 @@ final class AiStoreBox extends ItemContainer
 		return true;
 	}
 
+	/** Same all-or-nothing transaction as a warehouse issue, but the debit is in the sender's bag.
+	 * The caller holds this box and the exact source stack, and has checked each crew member. */
+	boolean shareStack(Player sender, List<Player> recipients, Item item, int each)
+	{
+		if (blocked || !Thread.holdsLock(this) || !Thread.holdsLock(item) || !item.isStackable() || (each <= 0)
+			|| recipients.isEmpty() || recipients.contains(sender) || ((long) each * recipients.size() > item.getCount())
+			|| (item.getItemLocation() != ItemLocation.INVENTORY) || (item.getOwnerId() != sender.getObjectId())
+			|| (sender.getInventory().getItemByObjectId(item.getObjectId()) != item))
+		{
+			return false;
+		}
+		item.updateDatabase(true);
+		final List<Player> ordered = recipients.stream().sorted(Comparator.comparingInt(Player::getObjectId)).toList();
+		if (!distribute(sender, ordered, item, each, 0))
+		{
+			return false;
+		}
+		refresh(sender);
+		recipients.forEach(AiStoreBox::refresh);
+		return true;
+	}
+
 	/** Lock existing destination stacks before their bags, in one order across captains.
 	 * New stacks are guarded by the bag itself. A pack has at most nine recipients. */
 	private boolean distribute(Player actor, List<Player> players, Item item, int each, int i)
@@ -566,6 +588,7 @@ final class AiStoreBox extends ItemContainer
 					throw new IllegalStateException("SA base no longer in inventory");
 				}
 				result = added.getFirst();
+				AiCrewTransfer.replaced(p, original, result);
 			}
 			else if ((roll != null) && !original.setAugmentation(roll))
 			{

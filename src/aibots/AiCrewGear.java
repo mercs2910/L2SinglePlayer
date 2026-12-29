@@ -118,6 +118,21 @@ final class AiCrewGear
 		OWN.put(owner.getObjectId(), mine);
 	}
 
+	/** Taking a piece back is an explicit choice, even in the field. */
+	static void claimed(Player owner, int object)
+	{
+		final Set<Integer> own = OWN.get(owner.getObjectId());
+		if (own != null)
+		{
+			own.add(object);
+		}
+		final Set<Integer> found = FOUND.get(owner.getObjectId());
+		if (found != null)
+		{
+			found.remove(object);
+		}
+	}
+
 	private static void share(Player owner, long now)
 	{
 		TRIED.values().removeIf(at -> (now - at) > AGAIN_MS);
@@ -232,7 +247,7 @@ final class AiCrewGear
 		{
 			synchronized (item)
 			{
-				if (item.isEquipped() || AiCrewGearDesk.kept(item) || !AiBag.roomFor(p, item.getId()) || !p.getInventory().validateWeight(item.getTemplate().getWeight())
+				if (item.isEquipped() || AiCrewGearDesk.kept(item) || ((from.bot() == null) && OWN.getOrDefault(owner.getObjectId(), Set.of()).contains(item.getObjectId())) || !AiBag.roomFor(p, item.getId()) || !p.getInventory().validateWeight(item.getTemplate().getWeight())
 					|| (from.player().transferItem(ItemProcessType.TRANSFER, item.getObjectId(), 1, p.getInventory(), p) == null))
 				{
 					return false;

@@ -806,6 +806,52 @@ final class AiWorth
 		}
 	}
 
+	/** For an explicit handover, compare only the actual change of the current paperdoll.
+	 * Automatic shopping also counts other pieces in the bag, which is not what this click does. */
+	record Handover(int paperdoll, long gain)
+	{
+	}
+
+	static Handover handover(Player p, Item item)
+	{
+		final AiData.Gear g = AiData.getGear(item.getId());
+		if ((g == null) || (g.grade() > AiBrain.gradeForLevel(p.getLevel())))
+		{
+			return null;
+		}
+		try
+		{
+			final AiBrain.Profile profile = AiSocial.profile(p);
+			final Model model = new Model(p, profile);
+			final double before = model.worth(model.worn);
+			final Piece offered = new Piece(item.getTemplate(), item);
+			final boolean fits = fits(p, profile, g);
+			double best = -1;
+			Handover choice = null;
+			for (Piece[] next : with(model.worn, offered, List.of()))
+			{
+				final int slot = Arrays.asList(next).indexOf(offered);
+				if ((slot < 0) || (before <= 0))
+				{
+					continue;
+				}
+				final double ratio = model.worth(next) / before;
+				if (Double.isFinite(ratio) && (ratio > best))
+				{
+					best = ratio;
+					final long gain = fits && (ratio > edge(model, model.worn, next)) ? Math.max(REAL, Math.round((ratio - 1) * 1_000_000)) : 0;
+					choice = new Handover(AiSocial.paperdoll(slot), gain);
+				}
+			}
+			return choice;
+		}
+		catch (RuntimeException e)
+		{
+			LOGGER.log(Level.WARNING, "Cannot compare crew handover for " + p.getName(), e);
+			return null;
+		}
+	}
+
 	/**
 	 * @param item the piece itself, {@code null} - a plain one of the shop or of a monster
 	 * @param any the captain fights with what he likes: the class does not matter

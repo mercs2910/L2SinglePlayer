@@ -113,9 +113,13 @@ final class AiCrewFight
 
 	private static Monster free(Player me, Player owner, AiCrew.Team team, int range, int min, int max, java.util.function.Predicate<Monster> also)
 	{
+		// An explicit preference comes before the distance shortlist and the stock plan.
+		final Comparator<Monster> priority = team.orders.priority();
+		final Comparator<Monster> byDistance = Comparator.comparingDouble(m -> m.calculateDistance3D(me));
 		final var nearest = World.getVisibleObjectsInRange(me, Monster.class, range, m -> !m.isAlikeDead() && !m.isRaid() && !m.isRaidMinion() && m.isTargetable() && (m.getLevel() >= min) && (m.getLevel() <= max) && (Math.abs(m.getZ() - me.getZ()) < 400) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(me) && (m.calculateDistance3D(owner) <= range) && ((team.anchor == null) || (!team.auto && (team.puller == null)) || (Math.hypot(m.getX() - team.anchor[0], m.getY() - team.anchor[1]) <= ROAM)) && AiBot.freeFor(m, me) && !ignored(team, m) && !slept(m) && also.test(m)) //
-			.stream().sorted(Comparator.comparingDouble(m -> m.calculateDistance3D(me))).limit(6);
-		return AiStoreHunt.prefer(owner, nearest).filter(m -> AiMove.reach(me.getX(), me.getY(), me.getZ(), m.getX(), m.getY(), m.getZ(), me.getInstanceId()) != null).findFirst().orElse(null);
+			.stream().sorted(priority == null ? byDistance : priority.thenComparing(byDistance)).limit(6);
+		final var planned = AiStoreHunt.prefer(owner, nearest);
+		return (priority == null ? planned : planned.sorted(priority)).filter(m -> AiMove.reach(me.getX(), me.getY(), me.getZ(), m.getX(), m.getY(), m.getZ(), me.getInstanceId()) != null).findFirst().orElse(null);
 	}
 
 	/**
@@ -147,7 +151,13 @@ final class AiCrewFight
 	/** The own monster of a fighter of the crew, {@code null} - not in this order, or none left: he helps the others the usual way. */
 	static Monster own(AiBot bot, Player owner)
 	{
-		return (owner == null) || AiGroup.isSupport(bot.getPlayer()) || (bot.getGoals().getMode() != AiGoals.Mode.ASSIST) ? null : own(bot.getPlayer(), owner);
+		if ((owner == null) || (bot.getGoals().getMode() != AiGoals.Mode.ASSIST))
+		{
+			return null;
+		}
+		final Player me = bot.getPlayer();
+		final Monster marked = AiCrew.team(owner).orders.target(bot, me, System.currentTimeMillis());
+		return (marked != null) || AiGroup.isSupport(me) ? marked : own(me, owner);
 	}
 
 	private static Monster own(Player me, Player owner)
@@ -230,6 +240,10 @@ final class AiCrewFight
 
 	static boolean ignored(AiCrew.Team team, Creature m)
 	{
+		if ((m instanceof Monster monster) && team.orders.skip(monster))
+		{
+			return true;
+		}
 		final Long until = team.outOfReach.get(m.getObjectId());
 		if ((until != null) && (until < System.currentTimeMillis()))
 		{
@@ -298,7 +312,7 @@ final class AiCrewFight
 		}
 		final Creature prey = team.prey;
 		final long now = System.currentTimeMillis();
-		final boolean gone = (prey == null) || prey.isAlikeDead() || ((now - team.preySince) > PULL_MS);
+		final boolean gone = (prey == null) || prey.isAlikeDead() || ignored(team, prey) || ((now - team.preySince) > PULL_MS);
 		final boolean here = !gone && (prey.calculateDistance3D(owner) <= CAMP_RANGE);
 		if (runner != bot)
 		{
@@ -470,6 +484,7 @@ final class AiCrewFight
 		{
 			auto(owner, false, null);
 		}
+		team.orders.cancel();
 		unmark(team);
 		AiCrewTrip.cancel(owner, null);
 		AiCompanion.setPack(owner.getName(), "");
@@ -501,6 +516,7 @@ final class AiCrewFight
 		if (team != null && (team.seen == null || team.seen == owner))
 		{
 			unmark(team);
+			team.orders.begin(null);
 			team.auto = false;
 		}
 		if (team == null || team.seen == null || team.seen == owner) DRIVEN.remove(owner.getObjectId());
@@ -647,7 +663,7 @@ final class AiCrewFight
 			return onUs;
 		}
 		final AiBot chief = AiBotManager.getInstance().getBot(AiCompanion.picker(owner.getName()));
-		return (chief != null) && (chief.getPlayer() != null) && (chief.getPlayer().getTarget() instanceof Monster m) && !m.isAlikeDead() && !slept(m) && m.isAutoAttackable(owner) && (m.calculateDistance3D(owner) <= FAR_TARGET) ? m : null;
+		return (chief != null) && (chief.getPlayer() != null) && (chief.getPlayer().getTarget() instanceof Monster m) && !m.isAlikeDead() && !slept(m) && !ignored(team, m) && m.isAutoAttackable(owner) && (m.calculateDistance3D(owner) <= FAR_TARGET) ? m : null;
 	}
 
 	// ---------------------------------------------------------------- the tick (1 s)

@@ -115,11 +115,11 @@ final class AiBattleWatch
 	private TerminateReturn attack(OnCreatureAttack event)
 	{
 		if (!(event.getTarget() instanceof Monster m) || !AiBattle.normal(m) || !participates()) return null;
-		if (AiCrewFight.slept(m)) return STOP;
+		if (AiCrewFight.slept(m) || AiBattle.skipped(player, m)) return STOP;
 		AiBattle battle = AiBattle.current(player);
 		if (battle == null || !battle.live()) return null;
 		long now = System.currentTimeMillis();
-		if (battle.avoid(m, now) && !(event.getAttacker() == player && AiBattleLead.takes(battle, player, m, now))) return STOP;
+		if (battle.avoid(player, m, now) && !(event.getAttacker() == player && AiBattleLead.takes(battle, player, m, now))) return STOP;
 		if (event.getAttacker() == player && AiBattleLead.waits(player, m, now)) return STOP;
 		Creature actor = event.getAttacker();
 		if (!AiBattle.poleGuard && actor.getAttackType() == WeaponType.POLE)
@@ -163,9 +163,9 @@ final class AiBattleWatch
 		}
 		if (!(event.getTarget() instanceof Monster m) || !AiBattle.normal(m)) return null;
 		if (AiTacticsOdds.pvpOnly(skill)) return STOP;
-		if (!ordered && AiCrewFight.slept(m) && AiTacticsOdds.harms(skill)) return STOP;
+		if ((AiBattle.skipped(player, m) || (!ordered && AiCrewFight.slept(m))) && AiTacticsOdds.harms(skill)) return STOP;
 		if (battle == null || !battle.live() || ordered) return null;
-		if (AiTacticsOdds.harms(skill) && battle.avoid(m, now)) return STOP;
+		if (AiTacticsOdds.harms(skill) && battle.avoid(player, m, now)) return STOP;
 		if (AiTacticsOdds.control(skill) && (AiBattleSkills.held(m) || battle.ledger.pendingControl(m, now, false))) return STOP;
 		if (!battle.view.threats().contains(m)) return null;
 		if (event.getCaster() != player) return null;

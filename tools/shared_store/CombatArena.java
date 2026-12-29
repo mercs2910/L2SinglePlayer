@@ -142,7 +142,8 @@ public final class CombatArena extends GameClient {
                 pass("fixture reload clan, +8 weapon and stack");
             }
         } else {
-            var checks=Class.forName("org.l2jmobius.gameserver.aibots.StoreChecks");
+            String suite=Boolean.getBoolean("probe.transfers")?"QuickTransferChecks":"StoreChecks";
+            var checks=Class.forName("org.l2jmobius.gameserver.aibots."+suite);
             checks.getDeclaredMethod(restore?"restore":"seed").invoke(null);
             pass("LVCrew serialization, largest packet "+maxPacket+" bytes");
         }

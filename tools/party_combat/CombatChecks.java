@@ -91,10 +91,10 @@ public final class CombatChecks
 		var battle = new AiBattle();
 		battle.view = new AiBattle.View(members, arena.mobs, a, false, true, true, 100, Map.of(owner, 3),
 			AiBattleRules.Tactic.INTERCEPT, now);
-		check(battle.avoid(b, now) && !battle.avoid(a, now), "off-focus guard");
+		check(battle.avoid(owner, b, now) && !battle.avoid(owner, a, now), "off-focus guard");
 		battle.view = new AiBattle.View(members, arena.mobs, a, true, true, true, 100, Map.of(owner, 3),
 			AiBattleRules.Tactic.INTERCEPT, now);
-		check(!battle.avoid(b, now), "individual-target order");
+		check(!battle.avoid(owner, b, now), "individual-target order");
 		var root = caster.getKnownSkill(1201);
 		check(root != null && AiBattleSkills.control(root), "learned Dryad Root");
 		check(AiBattleSkills.reserve(caster, AiBattleRules.Tactic.CONSERVE) > 0, "reserve");
@@ -181,11 +181,11 @@ public final class CombatChecks
 		var three = List.of(first, second, awake);
 		check(choose.invoke(group, members, members, three, Map.of(), now, tactic) == awake, "finish awake mob before a low HP sleeper");
 		group.view = new AiBattle.View(members, three, awake, false, true, false, 100, Map.of(), tactic, now);
-		check(group.avoid(first, now) && group.avoid(second, now), "protect both sleepers");
+		check(group.avoid(members.getFirst(), first, now) && group.avoid(members.getFirst(), second, now), "protect both sleepers");
 		var two = List.of(first, second);
 		check(choose.invoke(group, members, members, two, Map.of(), now, tactic) == first, "when all sleep finish weakest first");
 		group.view = new AiBattle.View(members, two, first, false, true, false, 100, Map.of(), tactic, now);
-		check(!group.avoid(first, now) && group.avoid(second, now), "never wake both");
+		check(!group.avoid(members.getFirst(), first, now) && group.avoid(members.getFirst(), second, now), "never wake both");
 		System.out.println("ARENA CONTRACT protect both sleepers, then wake only the weakest passed");
 	}
 }

@@ -93,6 +93,11 @@ final class AiCrewDesk
 			send(owner, Map.of("store", AiStore.handle(owner, command.substring(6))));
 			return;
 		}
+		if (command.startsWith("fast "))
+		{
+			send(owner, Map.of("fast", AiCrewTransfer.handle(owner, command.substring(5))));
+			return;
+		}
 		if (command.startsWith("bag ") || command.startsWith("equip ") || command.startsWith("unequip "))
 		{
 			send(owner, Map.of("bag", AiCrewGearDesk.handle(owner, command)));

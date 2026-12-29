@@ -67,7 +67,7 @@ final class AiCrewGearDesk
 	static boolean kept(Item item)
 	{
 		final Manual manual = manual(item.getOwnerId(), System.currentTimeMillis());
-		return (manual != null) && manual.kept().contains(item.getObjectId());
+		return ((manual != null) && manual.kept().contains(item.getObjectId())) || AiCrewTransfer.pinned(item);
 	}
 
 	record Request(String action, String name, int id, int slot, int page)
@@ -169,7 +169,7 @@ final class AiCrewGearDesk
 		return 0;
 	}
 
-	private static int mask(Item item)
+	static int mask(Item item)
 	{
 		return !item.isEquipable() || item.getTemplate().isForNpc() || item.isQuestItem() || (item.getTemplate().getType2() == ItemTemplate.TYPE2_QUEST)
 			? 0 : mask(item.getTemplate().getBodyPart());
@@ -235,7 +235,9 @@ final class AiCrewGearDesk
 		final Map<Integer, Integer> augmentations = new HashMap<>();
 		final List<List<Integer>> equipped = gear.stream().map(i -> describe(i, augmentations)).toList();
 		final List<List<Integer>> shown = items.stream().skip((long) page * PAGE).limit(PAGE).map(i -> describe(i, augmentations)).toList();
-		return Map.of("name", name, "page", page, "pages", pages, "total", items.size(), "gear", equipped, "items", shown, "augmentations", augmentations, "message", message, "error", error);
+		final List<Integer> pinned = java.util.stream.Stream.concat(gear.stream(), items.stream().skip((long) page * PAGE).limit(PAGE))
+			.filter(AiCrewTransfer::pinned).map(Item::getObjectId).toList();
+		return Map.of("name", name, "page", page, "pages", pages, "total", items.size(), "gear", equipped, "items", shown, "augmentations", augmentations, "message", message, "error", error, "pinned", pinned);
 	}
 
 	private static boolean excessiveEnchant(Item item)
@@ -250,16 +252,11 @@ final class AiCrewGearDesk
 			|| (item.isArmor() && (item.getTemplate().getType2() != ItemTemplate.TYPE2_ACCESSORY) && (item.getEnchantLevel() > rules.getMaxArmorEnchant()));
 	}
 
-	private static String change(AiBot bot, Player p, Request req, Item item)
+	/** Check the same rules for the handover preview and for the actual equip. */
+	static String problem(Player p, Item item, boolean equip, int slot)
 	{
-		final Inventory bag = p.getInventory();
-		final boolean equip = req.action().equals("equip");
-		if (!req.current(p.getObjectId(), bag, item))
-		{
-			return STALE;
-		}
 		final int mask = mask(item);
-		if ((mask == 0) || ((req.slot() >= 0) && ((mask & (1 << req.slot())) == 0)))
+		if ((mask == 0) || ((slot >= 0) && ((mask & (1 << slot)) == 0)))
 		{
 			return "Ця річ не підходить до обраного місця.";
 		}
@@ -282,6 +279,23 @@ final class AiCrewGearDesk
 		{
 			return "Боєць не відповідає умовам цієї речі.";
 		}
+		return null;
+	}
+
+	static String change(AiBot bot, Player p, Request req, Item item)
+	{
+		final Inventory bag = p.getInventory();
+		final boolean equip = req.action().equals("equip");
+		if (!req.current(p.getObjectId(), bag, item))
+		{
+			return STALE;
+		}
+		final String problem = problem(p, item, equip, req.slot());
+		if (problem != null)
+		{
+			return problem;
+		}
+		final int mask = mask(item);
 		final List<Item> before = worn(bag);
 		p.useEquippableItem(item, true);
 		if (item.isEquipped() != equip)

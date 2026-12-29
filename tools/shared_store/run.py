@@ -15,7 +15,9 @@ import arena
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--classpath', action='append', type=Path, default=[], help='candidate server jar or class folder, before installed libraries')
-parser.add_argument('--fixture', action='store_true', help='test the isolated database and fixtures, without calling any shared stock code')
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument('--transfers', action='store_true', help='test captain and crew handovers across two isolated JVMs')
+mode.add_argument('--fixture', action='store_true', help='test the isolated database and fixtures, without calling any shared stock code')
 parser.add_argument('--samples', type=Path, help='optional directory for captured LVCrew JSON packets')
 options = parser.parse_args()
 for path in options.classpath:
@@ -36,7 +38,9 @@ class IsolatedRunner:
     def run(self, cmd, **kwargs):
         if cmd[0] == arena.JDK / 'javac':
             cmd = [cmd[0], '-J-Djava.io.tmpdir=' + str(work), *cmd[1:]]
-            if not options.fixture:
+            if options.transfers:
+                cmd += [base / 'QuickTransferChecks.java']
+            elif not options.fixture:
                 cmd += [base / name for name in (
                     'RecipeCounterChecks.java', 'RecipeQuestChecks.java', 'DinnQuestChecks.java', 'RecipeSourceChecks.java',
                     'ForgeCatalogChecks.java', 'ForgeTravelChecks.java', 'ForgeOrderChecks.java',
@@ -53,7 +57,7 @@ class IsolatedRunner:
         cfg = (game / 'config/Database.ini').read_text()
         assert re.search(r'^URL = jdbc:mysql://127\.0\.0\.1:\d+/arena\?', cfg, re.M)
         assert kwargs['env']['L2_LOCAL_ONLY'] == '1' and kwargs['env']['HOME'] == str(work)
-        cmd = [cmd[0], f'-Djava.io.tmpdir={work}', f'-Dprobe.samples={samples}', f'-Dprobe.fixture={str(options.fixture).lower()}', *cmd[1:]]
+        cmd = [cmd[0], f'-Djava.io.tmpdir={work}', f'-Dprobe.samples={samples}', f'-Dprobe.transfers={str(options.transfers).lower()}', f'-Dprobe.fixture={str(options.fixture).lower()}', *cmd[1:]]
         for phase in ('seed', 'restore'):
             print(f'PROBE {phase} isolated JVM', flush=True)
             result = subprocess.run([*cmd[:-1], phase], **kwargs)

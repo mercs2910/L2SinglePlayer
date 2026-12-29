@@ -225,7 +225,7 @@ public final class AiCompanion
 			return null;
 		}
 		final AiBot first = pack.get(0);
-		if ((first.getPlayer().getTarget() instanceof Monster m) && !m.isAlikeDead() && m.isAutoAttackable(bot.getPlayer()) && !AiCrewFight.slept(m) && (m.calculateDistance3D(owner) <= AiCrewFight.FAR_TARGET))
+		if ((first.getPlayer().getTarget() instanceof Monster m) && !m.isAlikeDead() && m.isAutoAttackable(bot.getPlayer()) && !AiCrewFight.slept(m) && !AiCrewFight.ignored(AiCrew.team(owner), m) && (m.calculateDistance3D(owner) <= AiCrewFight.FAR_TARGET))
 		{
 			if (!AiCrewFight.stuck(owner, first.getPlayer(), m))
 			{
@@ -239,7 +239,7 @@ public final class AiCompanion
 		}
 		final AiCrew.Team team = AiCrew.team(owner);
 		Monster next = AiCrewPack.petPrey(team);
-		if (next == null)
+		if ((next == null) || AiCrewFight.ignored(team, next))
 		{
 			next = AiCrewFight.prey(bot, owner); // The autobattle roams wider.
 		}
@@ -502,7 +502,7 @@ public final class AiCompanion
 	/** The guard of every path that sells, trades, stores or drops a bot's item: a piece or a supply of her kit ({@link AiCompanionKit}) stays hers. */
 	static boolean keeps(Player p, Item item)
 	{
-		return (item != null) && AiCompanionKit.keeps(p, item.getId(), item.getObjectId());
+		return (item != null) && (AiCompanionKit.keeps(p, item.getId(), item.getObjectId()) || AiCrewTransfer.pinned(item));
 	}
 
 	/** As {@link #keeps(Player, Item)}, asked by the item id alone (a trade names the item, not the object). */

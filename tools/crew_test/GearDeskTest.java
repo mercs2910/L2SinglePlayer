@@ -123,6 +123,60 @@ public class GearDeskTest
 		check(AiCrewGearDesk.mask(BodyPart.HAIR2) == 1 << 15);
 	}
 
+	private static void handovers()
+	{
+		for (String bad : List.of("", "peek", "peek 5 0 0", "peek -1 Claire 7", "peek 2 Claire 7 go", "peek 1 0 2147483648",
+			"give 4 123 0 1 0", "give 4 0 Claire 1 0", "give 5 23 Claire 0 0", "wear 1 2 Claire 1 2",
+			"give 1 2  1 0", "take 2 3 Claire 1 0", "unpin 5 4 0 1 1", "all 6 43 0 -2 0", "put 2 25 0 1 0 extra", "drop 1 2 Claire 1 0"))
+		{
+			check(AiCrewTransfer.Request.parse(bad) == null);
+		}
+		check(AiCrewTransfer.Request.parse("peek 1 0 111").number() == 111);
+		check(AiCrewTransfer.Request.parse("peek 2 Claire 222").name().equals("Claire"));
+		final var wear = AiCrewTransfer.Request.parse("wear 4 9223372036854775806 Claire 1 1");
+		check(wear.pin() && wear.token() == Long.MAX_VALUE - 1 && wear.allows(true, true, false, 1, 1));
+		check(!wear.allows(true, false, true, 1, 1) && !wear.allows(false, true, false, 1, 1));
+		final var give = AiCrewTransfer.Request.parse("give 5 999 Claire 10 0");
+		check(give.allows(true, false, true, 10, 1));
+		check(!give.allows(true, false, true, 9, 1) && !give.allows(false, false, true, 11, 1));
+		final var all = AiCrewTransfer.Request.parse("all 6 999 0 10 0");
+		check(all.allows(true, false, true, 80, 8));
+		check(!all.allows(true, false, true, 79, 8) && !all.allows(true, false, true, 100, 0));
+		check(!all.allows(true, true, false, 1, 1) && !all.allows(false, false, true, 100, 1));
+		check(!AiCrewTransfer.Request.parse("all 6 999 0 2147483647 0").allows(true, false, true, Integer.MAX_VALUE, 8));
+		final var take = AiCrewTransfer.Request.parse("take 7 999 0 1 0");
+		check(take.allows(false, false, true, 314, 1) && take.allows(false, true, false, 1, 1));
+		check(!take.allows(true, true, false, 1, 1));
+		final var unpin = AiCrewTransfer.Request.parse("unpin 8 999 0 1 0");
+		check(unpin.allows(false, true, false, 1, 1) && !unpin.allows(false, false, true, 2, 1));
+		final var put = AiCrewTransfer.Request.parse("put 9 999 0 1 0");
+		check(put.allows(true, true, false, 1, 1) && !put.allows(false, true, false, 1, 1));
+
+		final Bag bag = new Bag();
+		final Item sword = bag.piece(10, "rhand");
+		final Item duplicate = bag.piece(10, "rhand");
+		final var piece = AiCrewTransfer.Piece.of(sword);
+		check(piece.current(OWNER, bag, sword) && !piece.current(OWNER + 1, bag, sword));
+		check(!piece.current(OWNER, new Bag(), sword) && !piece.current(OWNER, bag, duplicate));
+		check(!piece.current(OWNER, bag, null));
+		final var forged = new AiCrewTransfer.Piece(piece.ref(), piece.object(), piece.id(), piece.enchant(), piece.count() + 1, 0);
+		check(!forged.current(OWNER, bag, sword));
+		final var emptyHand = AiCrewTransfer.Slot.of(bag, 1, null);
+		check(emptyHand.index() == 0 && emptyHand.id() == 0);
+		bag.equip(sword, 0);
+		check(!piece.current(OWNER, bag, sword));
+		final var hand = AiCrewTransfer.Slot.of(bag, 1, null);
+		check(!hand.equals(emptyHand) && hand.object() == sword.getObjectId());
+		bag.equip(duplicate, 0);
+		check(!hand.equals(AiCrewTransfer.Slot.of(bag, 1, null)));
+		check(AiCrewTransfer.Slot.of(bag, 0, null).index() == -1);
+		bag.equip(bag.piece(11, "rfinger;lfinger"), 10);
+		check(AiCrewTransfer.Slot.of(bag, 3 << 10, null).index() == 11);
+		bag.equip(bag.piece(12, "rfinger;lfinger"), 11);
+		check(AiCrewTransfer.Slot.of(bag, 3 << 10, new AiWorth.Handover(AiCrewDesk.SLOTS[11], 120)).index() == 11);
+		check(AiCrewGearDesk.snapshot("Claire", OWNER, bag, 0, "", false).get("pinned").equals(List.of()));
+	}
+
 	private static void jewelry(String part, int left)
 	{
 		final Bag bag = new Bag();
@@ -247,6 +301,7 @@ public class GearDeskTest
 	public static void main(String[] args)
 	{
 		commands();
+		handovers();
 		jewelry("rfinger;lfinger", 10);
 		jewelry("rear;lear", 8);
 		gear();

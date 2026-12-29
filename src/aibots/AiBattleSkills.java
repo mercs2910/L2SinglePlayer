@@ -299,7 +299,7 @@ final class AiBattleSkills
 	static Skill choose(AiBattle battle, Player p, Monster target, Skill fallback, long now)
 	{
 		if (fallback.getId() == 254 || !AiTacticsOdds.offensive(fallback)) return fallback;
-		if (battle.avoid(target, now) || !battle.free(p, now) || (p.getQueuedSkill() != null)) return null;
+		if (battle.avoid(p, target, now) || !battle.free(p, now) || (p.getQueuedSkill() != null)) return null;
 		final int solo = soloHealerSpell(p, target);
 		// AutoUse still checks the target, mana and cooldown of each learned spell.
 		if (solo >= 0) return solo == fallback.getId() ? fallback : null;

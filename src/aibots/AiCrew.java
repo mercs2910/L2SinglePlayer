@@ -56,6 +56,7 @@ final class AiCrew
 	static final class Team
 	{
 		volatile Stance stance = Stance.NORMAL;
+		final AiCrewOrders orders = new AiCrewOrders();
 		volatile boolean auto;
 		/** Everyone takes a monster of his own ({@link AiCrewFight#own}), else all hit the one of the picker. */
 		volatile boolean spread;
@@ -531,6 +532,7 @@ final class AiCrew
 	static void gather(Player owner)
 	{
 		final Team team = team(owner);
+		team.orders.cancel();
 		if (team.campUntil > 0)
 		{
 			AiCrewLife.campOver(owner, false);
@@ -603,7 +605,8 @@ final class AiCrew
 			return false;
 		}
 		final Team team = team(owner);
-		return AiCrewRivals.crewTick(bot, me, owner) || AiCrewRaid.tick(bot, me, owner) || AiCrewTrip.crewTick(bot, me, owner, team) || AiCrewFight.pullTick(bot, me, owner, team) || AiCrewPack.crowdTick(bot, me, owner, team);
+		return AiCrewRivals.crewTick(bot, me, owner) || AiCrewRaid.tick(bot, me, owner) || AiCrewTrip.crewTick(bot, me, owner, team) || AiCrewFight.pullTick(bot, me, owner, team)
+			|| team.orders.direct(bot, me) || AiCrewPack.crowdTick(bot, me, owner, team);
 	}
 
 	// ---------------------------------------------------------------- the tick
@@ -673,6 +676,7 @@ final class AiCrew
 					team.foughtAt = now;
 				}
 				keep(p);
+				team.orders.tick(p, now);
 				AiCrewFight.tick(p, team, now);
 				AiCrewTrip.tick(p, team, now);
 				AiCrewReady.tick(p, now);
@@ -749,6 +753,11 @@ final class AiCrew
 			note(owner, "Загін чекає, поки ти в поході з гномами.");
 			return;
 		}
+		if (a[0].equals("mate") || a[0].equals("mark"))
+		{
+			team(owner).orders.click(owner, a);
+			return;
+		}
 		if (crew(owner).isEmpty() && !a[0].startsWith("squad") && !a[0].equals("recruit"))
 		{
 			AiCrewPack.window(owner); // Nobody to order yet: first the pack.
@@ -782,11 +791,13 @@ final class AiCrew
 			}
 			case "follow" ->
 			{
+				team.orders.cancel();
 				AiCompanion.setPack(owner.getName(), "");
 				crew(owner).forEach(b -> b.getGoals().command(List.of(new AiGoals.Step(AiGoals.Action.FOLLOW, owner.getName()))));
 			}
 			case "stay" ->
 			{
+				team.orders.cancel();
 				AiCompanion.setPack(owner.getName(), "");
 				crew(owner).forEach(b -> b.getGoals().command(List.of(new AiGoals.Step(AiGoals.Action.STAY, owner.getName()))));
 			}

@@ -29,6 +29,7 @@ CORE = tuple(dict.fromkeys((*CORE, 'entity/actor/holders/creature/EffectList.jav
                             'mechanics/stats/functions/FuncTemplate.java', 'mechanics/stats/Formulas.java')))
 MODIFIED.update(('AiBuffs', 'AiCombined', 'AiCombinedData', 'AiRhythms', 'AiPartyEffects', 'AiPartyPets', 'AiTanks',
                  'AiCrewTactics', 'AiMana', 'AiSpoiler', 'AiSpoilerData', 'AiBrain', 'AiSmith', 'AiSmithData', 'AiPet', 'AiFamily'))
+MODIFIED.update(('AiCompanion', 'AiCrewGear', 'AiCrewGearDesk', 'AiCrewOrders', 'AiCrewTransfer', 'AiStoreBox', 'AiWorth'))
 # A group that hooks one more file of the core names it in tools/<group>/core.txt.
 CORE = tuple(dict.fromkeys((*CORE, *(line for name in FAMILIES if (HERE.parent / name / 'core.txt').exists()
                                      for line in (HERE.parent / name / 'core.txt').read_text().split()))))

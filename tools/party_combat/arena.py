@@ -42,10 +42,11 @@ def prepare(game, db_port, password):
     (game / 'saves').mkdir()
     for name in ('log.cfg', 'console.cfg'):
         shutil.copyfile(source / name, game / name)
-    shutil.copytree(source / 'config', game / 'config', ignore=shutil.ignore_patterns('hexid.txt'))
-    configure(game / 'config/Database.ini',
-              URL=f'jdbc:mysql://127.0.0.1:{db_port}/arena?useUnicode=true&characterEncoding=utf-8&allowPublicKeyRetrieval=true&useSSL=false&connectTimeout=3000',
-              Login='arena', Password=password, BackupDatabase='False')
+    shutil.copytree(source / 'config', game / 'config', ignore=shutil.ignore_patterns('hexid.txt', 'Database.ini'))
+    # Build the fixture's private connection from scratch. Never copy the installed database credentials.
+    (game / 'config/Database.ini').write_text(
+        f'URL = jdbc:mysql://127.0.0.1:{db_port}/arena?useUnicode=true&characterEncoding=utf-8&allowPublicKeyRetrieval=true&useSSL=false&connectTimeout=3000\n'
+        f'Login = arena\nPassword = {password}\nBackupDatabase = False\n', encoding='utf-8')
     configure(game / 'config/Server.ini', LoginHost='127.0.0.1', LoginPort=free_port(),
               GameserverPort=free_port(), GameserverHostname='127.0.0.1')
     bots = game / 'data/aibots'

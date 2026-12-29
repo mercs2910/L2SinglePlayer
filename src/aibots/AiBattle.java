@@ -194,13 +194,38 @@ final class AiBattle
 			&& Math.abs(p.getZ() - m.getZ()) < 350 && GeoEngine.getInstance().canSeeTarget(p, m) ? m : null;
 	}
 
+	private static AiCrewOrders orders(Player p)
+	{
+		final AiBattleWatch watch = TRACKED.get(p);
+		if (watch == null) return null;
+		final String captain = watch.bot == null ? p.getName() : watch.bot.getGoals().getModePlayer();
+		final AiCrew.Team team = AiCrew.teamOf(captain);
+		if (team == null || (watch.bot != null && !captain.equalsIgnoreCase(AiCompanion.owner(watch.bot)))) return null;
+		return team.orders;
+	}
+
+	static boolean skipped(Player p, Monster m)
+	{
+		final AiCrewOrders orders = orders(p);
+		return orders != null && orders.skip(m);
+	}
+
+	private static Monster assigned(Player p, long now)
+	{
+		final AiBattleWatch watch = TRACKED.get(p);
+		if (watch == null || watch.bot == null) return null;
+		final AiCrewOrders orders = orders(p);
+		return orders == null ? null : orders.target(watch.bot, p, now);
+	}
+
 	static Creature allowed(Player p, Creature choice)
 	{
+		if (choice instanceof Monster chosen && choice == assigned(p, System.currentTimeMillis())) return blocked(p, chosen) ? null : choice;
 		if (choice instanceof Monster m && normal(m) && blocked(p, m)) choice = null;
 		// The tank does not run to the monster nearest to him when another stands beside the archers.
 		Creature led = choice == null || AiGroup.isTank(p) && choice instanceof Monster m && AiBattleLead.quiet(m) ? AiBattleLead.next(p) : null;
 		final Creature target = led == null ? choice : led;
-		return target instanceof Monster mob && AiPilgrimQuest.letPilgrimFinish(p, mob.getId()) ? null : target;
+		return target instanceof Monster mob && (skipped(p, mob) || AiPilgrimQuest.letPilgrimFinish(p, mob.getId())) ? null : target;
 	}
 
 	static boolean groupMoving(Player p)
@@ -213,12 +238,14 @@ final class AiBattle
 	{
 		var battle = current(p);
 		long now = System.currentTimeMillis();
-		return AiPilgrimQuest.letPilgrimFinish(p, m.getId()) || AiCrewFight.slept(m) || AiBattleLoot.busy(p, now) || AiBattleLead.waits(p, m, now)
-			|| (battle != null && coordinated(p) && battle.avoid(m, now) && !AiBattleLead.takes(battle, p, m, now));
+		return skipped(p, m) || AiPilgrimQuest.letPilgrimFinish(p, m.getId()) || AiCrewFight.slept(m) || AiBattleLoot.busy(p, now) || AiBattleLead.waits(p, m, now)
+			|| (battle != null && coordinated(p) && battle.avoid(p, m, now) && !AiBattleLead.takes(battle, p, m, now));
 	}
 
-	boolean avoid(Monster m, long now)
+	boolean avoid(Player p, Monster m, long now)
 	{
+		// A personal attack overrides party focus, never a reserved sleep or a non-combat restriction.
+		if (m != null && m == assigned(p, now)) return m.isSleeping() || AiCrewFight.slept(m) || ledger.pendingControl(m, now, true);
 		View state = view;
 		if (AiCrewFight.slept(m)) return true;
 		if (m == state.focus && !state.spread) return false; // Last remaining sleeper is deliberately woken.
@@ -360,7 +387,7 @@ final class AiBattle
 			if (w == null || w.bot == null)
 			{
 				var team = AiCrew.teamOf(p.getName());
-				if (team != null && (team.auto || team.slept != null || AiCompanion.picker(p.getName()) != null || team.retreatUntil > 0)) crew = team;
+				if (team != null && (team.auto || team.orders.hasRules() || team.slept != null || AiCompanion.picker(p.getName()) != null || team.retreatUntil > 0)) crew = team;
 			}
 		}
 		if (actors.isEmpty() || (crew != null && (crew.puller != null || crew.retreatUntil > 0 || crew.campUntil > 0 ||
@@ -532,6 +559,7 @@ final class AiBattle
 			if (m == named) return m;
 			double hp = m.getCurrentHp() / Math.max(1, m.getMaxHp());
 			double score = (1 - hp) * 100;
+			if (crew != null && crew.orders.prefers(m.getId())) score += 45;
 			if (AiBattleSkills.held(m) && m != view.focus) score -= 75;
 			if (ledger.pendingControl(m, now, false) && m != view.focus) score -= 40;
 			if (AiBot.victimOf(m) instanceof Player v)
@@ -609,7 +637,7 @@ final class AiBattle
 			{
 				View state = view;
 				Monster main = state.focus;
-				if (p.isAutoPlaying() && !state.spread && old instanceof Monster && old != main && normal(main)
+				if (p.isAutoPlaying() && !state.spread && old instanceof Monster && old != main && normal(main) && assigned(p, now) == null
 					&& main.isAutoAttackable(p) && p.calculateDistance3D(main) <= 1500 && GeoEngine.getInstance().canSeeTarget(p, main))
 					old = main;
 				if (target != old) p.setTarget(old);
@@ -692,9 +720,10 @@ final class AiBattle
 		if (!p.isAutoPlaying() || !free(p, now) || !AiBattleSkills.ready(p)) return;
 		var w = TRACKED.get(p);
 		if (w == null || !w.participates() || AiBattleLoot.busy(p, now)) return;
-		if (view.spread)
+		final Monster marked = raid ? null : assigned(p, now);
+		if (view.spread && marked == null)
 		{
-			if (p.getTarget() instanceof Monster selected && avoid(selected, now)) stop(p, selected);
+			if (p.getTarget() instanceof Monster selected && avoid(p, selected, now)) stop(p, selected);
 			return;
 		}
 		if (raid)
@@ -707,8 +736,9 @@ final class AiBattle
 			}
 			if (AiGroup.isTank(p)) main = AiCrewRaid.focus(p);
 		}
+		else if (marked != null) main = marked;
 		else if (p.isInParty() && (AiGroup.isTank(p) || AiBattleLine.bard(p))) main = AiBattleLead.front(this, p, main, now);
-		if (main == null || !normal(main) || !main.isAutoAttackable(p) || p.calculateDistance3D(main) > 1500) return;
+		if (main == null || !normal(main) || !main.isAutoAttackable(p) || skipped(p, main) || p.calculateDistance3D(main) > 1500) return;
 		if (AiPilgrimQuest.letPilgrimFinish(p, main.getId()) || AiBattleLead.waits(p, main, now)
 			|| (w.bot != null && w.bot.getHunt().recovering(p) && !main.isRaid() && !main.isRaidMinion() && AiBattleLead.quiet(main)))
 		{
