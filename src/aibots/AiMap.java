@@ -201,6 +201,12 @@ final class AiMap
 				file(ex, path);
 				return;
 			}
+			if (path.equals("/api/dungeon/plan")) // ADR-1001: the floor plan of a Seven Signs dungeon, a picture drawn from the geodata.
+			{
+				final byte[] png = AiMapDungeons.plan(q.get("name"));
+				send(ex, (png == null) || (png.length == 0) ? 404 : 200, "image/png", png == null ? new byte[0] : png);
+				return;
+			}
 			if (path.startsWith("/api/voice/")) // ADR-0037: the voice helper - its "say" body is plain text, not JSON.
 			{
 				final String voice = AiVoice.http(ex.getRequestMethod(), path, q, new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -216,6 +222,7 @@ final class AiMap
 				case "/api/graph/nodes" -> graphNodes(); // 11.12 (owner quiz 11.12): the graph layer asks the nodes once, the edges by the view.
 				case "/api/graph/edges" -> graphEdges(q);
 				case "/api/graph/edge" -> graphEdge(q);
+				case "/api/dungeons" -> AiMapDungeons.json(); // ADR-1001: the inside of the 14 dungeons - the rooms and their monsters.
 				case "/api/labels" -> labels(); // 11.12: town and Seven Signs dungeon names on the map.
 				case "/api/regions" -> AiMapZones.regions(); // 11.12 (owner quiz 11.12b): named areas of the world (client zonename-e.dat via kb).
 				case "/api/peace" -> AiMapZones.peace(); // 11.12 (owner quiz 11.12b): town peace zone polygons from the live ZoneManager.
@@ -229,6 +236,7 @@ final class AiMap
 				case "/api/party-build" -> "GET".equals(ex.getRequestMethod()) ? AiMapParty.json(q.get("player")) : null;
 				case "/api/rank" -> AiMapRank.json(); // The page "Rating": all the characters and the clans.
 				case "/api/rank/history" -> AiMapRank.historyJson(); // The totals of every day.
+				case "/api/rank/items" -> AiMapRank.itemsJson(q.get("who"), q.get("clan")); // ADR-0110: the things of one character or one clan.
 				case "/api/siege" -> AiSiegeWar.json("1".equals(q.get("all"))); // Core 26.11: castles, gates, flags, squads.
 				case "/api/siege/posts" -> AiSiegePosts.json(); // Core 27.11c: the siege posts set by hand.
 				case "/api/siege/layers" -> AiSiegePosts.layers(Integer.parseInt(q.getOrDefault("castle", "0")), Integer.parseInt(q.getOrDefault("x", "0")), Integer.parseInt(q.getOrDefault("y", "0")));
@@ -253,7 +261,13 @@ final class AiMap
 				case "/api/newgame" -> AiNewGame.start(post); // Local 24.12: the button of the login screen.
 				default ->
 				{
-					final String api = AiMapApi.handle(path, post, q, body); // ADR-0059: quests, quest lab, hot spots, reports, junk routes.
+					final String raid = AiRaidLabApi.handle(path, post, q, body); // ADR-0144: the raid lab (bosses, squads, fight plans).
+					if (raid != null)
+					{
+						yield raid;
+					}
+					final String lab = AiDungeonLabApi.handle(path, post, q, body); // ADR-0143: the dungeon lab (its page and Claude's control).
+					final String api = lab != null ? lab : AiMapApi.handle(path, post, q, body); // ADR-0059: quests, quest lab, hot spots, reports, junk routes.
 					yield api != null ? api : path.startsWith(AiConsole.PREFIX) ? AiConsole.handle(path, post, q, body) // ADR-0037: the "AI and companions" page.
 						: path.startsWith(AiAdenApi.PREFIX) ? AiAdenApi.handle(path, post, q, body) : null; // The world and the hero in the Alt+B window.
 				}

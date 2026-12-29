@@ -89,7 +89,7 @@ class ArtisanQuests(unittest.TestCase):
             for cond, step in enumerate(steps, 1):
                 with self.subTest(quest=qid, cond=cond):
                     self.assertEqual(step["cond"], cond)
-                    self.assertIn(step["do"], ("talk", "kill", "hunt"))
+                    self.assertIn(step["do"], ("talk", "kill", "hunt", "meet"))
                     if step["do"] == "talk":
                         self.assertTrue(step["npc"] and len(step["xyz"]) == 3)
                     else:
@@ -100,7 +100,7 @@ class ArtisanQuests(unittest.TestCase):
                                (219, 10, 30613), (221, 1, 30531), (225, 17, 30628), (227, 7, 30732), (231, 1, 30533)]:
             with self.subTest(quest=qid, cond=cond):
                 step = QUESTS[qid]["steps"][cond - 1]
-                self.assertEqual((step["do"], step["npc"]), ("talk", npc))
+                self.assertEqual((step["do"], step["npc"]), ("meet" if qid == 211 else "talk", npc))
         self.assertTrue({"30646-04.htm", "30646-06.htm"} <= set(QUESTS[211]["events"]))
         self.assertTrue({"30103-06c.htm", "30103-07c.htm", "30103-09a.htm", "30103-09b.htm"} <= set(QUESTS[216]["events"]))
         self.assertEqual({it["id"]: it["count"] for it in QUESTS[221]["steps"][6]["items"]},
@@ -122,6 +122,8 @@ class ArtisanQuests(unittest.TestCase):
         targets = [42, 54, 56, *SECOND_CLASS]
         source = BytesIO()
         with ZipFile(source, "w") as archive:
+            for name in ("Recipes.xml", "scripts/ai/areas/DwarvenVillage/Toma/Toma.java"):
+                archive.write(DATA / name, name)
             for qid in qids:
                 script = QUESTS[qid]["script"]
                 name = f"scripts/quests/{script}/{script}.java"

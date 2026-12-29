@@ -158,8 +158,17 @@ final class RecipeQuestChecks {
         AiStoreHunt.update(captain,Map.of(BOW,1),AiStoreLedger.ALL);
         journal.orderRecipe(captain,p,System.currentTimeMillis()+61000L);
         walk(leader,p,rooney);
-        journal.tick();
-        check(qty(p,TORCH)==torches-1200 && qty(p,BOW)==1,"real selected recipe received "+journal.panelText());
+        // The movement pump can cross the interaction radius before the core finishes a cast or movement.
+        // Run the normal quest loop until the exchange completes, without teleporting or forcing an interaction.
+        long deadline=System.currentTimeMillis()+6000;
+        do {
+            journal.tick();
+            if(qty(p,TORCH)!=torches || qty(p,BOW)!=0)break;
+            Thread.sleep(140);
+            leader.getMove().pump(p);
+        } while(System.currentTimeMillis()<deadline);
+        check(qty(p,TORCH)==torches-1200 && qty(p,BOW)==1,"real selected recipe received "+journal.panelText()
+            +" inRange="+AiRecipeCounter.inRange(p,rooney)+" casting="+p.isCastingNow()+" distance="+p.calculateDistance3D(rooney));
         check(AiRecipeQuest.cargo(p)==BOW && AiRecipeQuest.choose(captain,p)==null && AiRecipeQuest.choose(captain,ally)==null,
             "a scroll awaiting delivery prevents a second trip");
         check(AiSocial.sellToNpc(p,p.getInventory().getItemByItemId(BOW),null)==0 && !AiMarket.surplusOf(leader).containsKey(BOW),

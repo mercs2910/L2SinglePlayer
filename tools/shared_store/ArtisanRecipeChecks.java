@@ -263,6 +263,10 @@ final class ArtisanRecipeChecks {
             check(batch!=null && batch.spirit()==2510 && batch.parts().isEmpty(),"the support batch and physical shots share crystal stock "+batch);
             check(AiShotMarket.finishSupply(smith,p,batch)==312 && qty(p,2510)==100 && qty(p,1458)==0,"two physical batches and one caster batch");
             bard.setXYZ(x+6000,y,z);
+            // An active cast correctly blocks handover. Test one distribution with the casters ready.
+            long readyBy=System.currentTimeMillis()+6000;
+            while(casters.stream().anyMatch(mage -> !AiCrewSmith.ready(mage)) && System.currentTimeMillis()<readyBy)Thread.sleep(100);
+            check(casters.stream().allMatch(AiCrewSmith::ready),"both supports ready for the supply transfer");
             AiArtisanRecipes.collect(smith,party);
             check(qty(bard,1463)==0 && qty(p,1463)==156 && qty(miner,1463)>0 && qty(miner,1463)<=156,"one D batch for nearby miner");
             for(var mage:casters)check(qty(mage,1463)==0 && qty(mage,2510)>0 && qty(mage,2510)<=50 && mage.getAutoSoulShot().contains(2510),

@@ -69,7 +69,7 @@
   "problems": [],
   "table": {
    "file": "kb/tools/class_gear_table.txt",
-   "sha": "fd7469b682a14ebd84a2623a117756de75331c62666e496a8075ce7bd6df1377"
+   "sha": "1d02a957667decaf2602784d176c4e6613f47db06db8815c7fa8911efee89a48"
   },
   "table_problems": [
    "01 Necromancer B weapons (line 15): no \"Sprite's Staff - M. Atk.\" in items.json",
@@ -4481,12 +4481,12 @@
   }
  },
  "class_change_coupons": {
-  "1": [
-   8869,
-   15
-  ],
   "2": [
    8870,
+   15
+  ],
+  "1": [
+   8869,
    15
   ]
  },
@@ -8482,7 +8482,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -8493,7 +8493,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -9029,7 +9029,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -9151,7 +9151,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -9162,7 +9162,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -9728,7 +9728,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -9851,7 +9851,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -9862,7 +9862,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -10316,7 +10316,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -10458,7 +10458,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -10469,7 +10469,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -10948,7 +10948,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -11095,7 +11095,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Bronze Set",
@@ -11106,7 +11106,7 @@
        ],
        "type": "HEAVY",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -11555,7 +11555,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -13845,7 +13845,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -13856,7 +13856,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -14390,7 +14390,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -14512,7 +14512,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -14523,7 +14523,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -14975,7 +14975,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -15117,7 +15117,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -15128,7 +15128,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -15601,7 +15601,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -17849,7 +17849,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -17860,7 +17860,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -18388,7 +18388,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -18510,7 +18510,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -18521,7 +18521,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -18966,7 +18966,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -19108,7 +19108,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -19119,7 +19119,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -19600,7 +19600,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -20816,7 +20816,7 @@
        ],
        "type": "HEAVY",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -20827,7 +20827,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -21274,7 +21274,7 @@
        ],
        "type": "HEAVY",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -21285,7 +21285,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -21428,7 +21428,7 @@
        ],
        "type": "HEAVY",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -21439,7 +21439,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [
@@ -21922,7 +21922,7 @@
        ],
        "type": "HEAVY",
        "grade": "NONE",
-       "off": false
+       "off": true
       },
       {
        "name": "Leather Set",
@@ -21933,7 +21933,7 @@
        ],
        "type": "MAGIC",
        "grade": "NONE",
-       "off": false
+       "off": true
       }
      ],
      "weapons": [

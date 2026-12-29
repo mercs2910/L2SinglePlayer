@@ -44,7 +44,7 @@ final class AiTrialSummons
 			return first;
 		}
 		final var source = plan.step(trigger);
-		final boolean talk = "talk".equals(first.kind());
+		final boolean talk = "talk".equals(first.kind()) || "meet".equals(first.kind());
 		if ((source == null) || (!talk && (first.mobs().size() != 1)))
 		{
 			return first;

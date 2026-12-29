@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Item icons for the crystal list page (ADR-0103): the icons of every item of the datapack out of the client's Icon.utx.
+"""Item icons for the pages: every item of the datapack (the page "Rating", ADR-0110) out of the client's Icon.utx, and the index of all
+available items (the crystal list page, ADR-0103).
 
     python kb/tools/gen_item_icons.py --kb kb --datapack kb/source/datapack.zip --client client --out src/aibots/web/icons
 
-Writes <out>/<icon name>.png (32 x 32, one file per distinct icon) and <out>/index.json ({"format": 1, "icons": {"<item id>": "<icon name>"}}).
+Writes <out>/<icon name>.png (32 x 32, one file per distinct icon of all the items) and <out>/index.json
+({"format": 1, "icons": {"<item id>": "<icon name>"}}) - all available items for the market and diary; the "Rating" gets the icon names from the server.
 Run once on a machine with the client; the result lies in the project and step 09 copies it to the server with the pages
 (src\\aibots\\web -> server\\game\\data\\aibots\\map) - no client is needed there. Deterministic: the same inputs give the same bytes.
 Only the standard library.
@@ -229,7 +231,7 @@ def main():
 
     os.makedirs(a.out, exist_ok=True)
     index, done, problems = {}, {}, []
-    for item_id in sorted(wanted):
+    for item_id in sorted(wanted | set(icons)):
         name = icons.get(item_id)
         if not name:
             problems.append('%d: no icon in the datapack' % item_id)
@@ -253,7 +255,7 @@ def main():
                     done[key] = True
                 except (ValueError, IndexError, struct.error) as e:
                     problems.append('%d: %s - %s' % (item_id, name, e))
-        if done[key]:
+        if done[key] and item_id in wanted:
             index[str(item_id)] = key
     with open(os.path.join(a.out, 'index.json'), 'w', encoding='utf-8', newline='\n') as f:
         json.dump({'format': 1, 'icons': index}, f, indent=0, sort_keys=False)

@@ -76,6 +76,19 @@ final class AiArtisans
 		return bot == null ? 0 : OWNERS.getOrDefault(bot.getName().toLowerCase(Locale.ROOT), 0);
 	}
 
+	private static int workerOwner(Player p)
+	{
+		final AiBot bot = p == null ? null : AiBotManager.getInstance().getBot(p.getName());
+		return ((bot != null) && (bot.getPlayer() == p)) ? ownerId(bot) : 0;
+	}
+
+	/** Workers leave the party for individual class trials, often in the same camp. */
+	static boolean sameWorkshop(Player a, Player b)
+	{
+		final int owner = workerOwner(a);
+		return (owner > 0) && (owner == workerOwner(b));
+	}
+
 	static boolean worker(AiBot bot)
 	{
 		return ownerId(bot) != 0;

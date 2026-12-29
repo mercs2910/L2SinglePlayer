@@ -42,9 +42,9 @@ final class ArtisanQuestChecks {
 
     static void verify(Map<Integer,AiBot> workers) {
         scavenger();
-        var pick=new AiPkDrop.Pick("dwarf",true,0,0,0,1_800_000L,0);
+        var pick=new AiPkDropWeigh.Pick("dwarf",true,0,0,0,1_800_000L,0,0,new int[0]);
         check(!pick.waiting(20000,1000),"first retrieval allowed");
-        pick=pick.approach(2000,1000);
+        pick.approach(2000,1000);
         check(!pick.waiting(250,1100) && pick.waiting(20000,1100) && !pick.waiting(20000,601000),
             "after a retreat pick up locally or wait before paying again");
         var tooth=AiQuestPlan.get(418).step(1);
