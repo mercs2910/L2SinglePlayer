@@ -230,6 +230,7 @@ final class AiPanel
 			_home = home;
 			final List<String> list = new ArrayList<>(java.util.Arrays.asList(home.getCommandList()));
 			list.add("_bbsaibot");
+			list.add(AiRaidTravel.COMMAND);
 			list.add("_bbsmarket"); // Core 15.11e: the Market (players and GMs).
 			list.add("_bbsclans"); // Core 18.11c: top PvP / PK, clans, castles (players and GMs).
 			_commands = list.toArray(new String[0]);
@@ -238,6 +239,11 @@ final class AiPanel
 		@Override
 		public boolean onCommand(String command, Player player)
 		{
+			if (command.startsWith(AiRaidTravel.COMMAND))
+			{
+				AiRaidTravel.command(player, command, _home);
+				return true;
+			}
 			// Core 15.11e (user: "a Market button on the home page"): the Market for everybody; a player's Home opens it (the "Server home"
 			// button there shows the usual page - _bbstop).
 			if (command.startsWith("_bbsmarket"))

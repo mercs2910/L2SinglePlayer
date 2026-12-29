@@ -398,6 +398,22 @@ public final class AiGoals
 		{
 			return; // Nothing new to do: keep what the bot is doing.
 		}
+		replacePlan(clean);
+	}
+
+	/** A travel order must also interrupt pending attacks when the bot is already following this captain. */
+	synchronized void followAfterTravel(String owner)
+	{
+		replacePlan(List.of());
+		_body = null;
+		_leadBy = null;
+		AiCompanion.planOver(_bot);
+		_bot.getCombat().abandon("raid travel");
+		setMode(Mode.FOLLOW, owner);
+	}
+
+	private void replacePlan(List<Step> clean)
+	{
 		AiCompanion.onCommand(_bot); // Companion (09.12, owner quiz): a new plan (also the model's) drops her call / buffer trip; nothing new - she goes on.
 		if ((_current != null) && (_errand != null))
 		{
