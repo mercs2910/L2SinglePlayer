@@ -615,6 +615,7 @@ final class AiCrewGear
 				out.add(new Ware(g.id(), g.slot(), score, price));
 			}
 		}
+		AiStore.filterShop(p, out);
 		return out;
 	}
 

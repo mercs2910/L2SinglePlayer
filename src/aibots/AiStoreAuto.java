@@ -116,6 +116,7 @@ final class AiStoreAuto
 				}
 				ledger.reconcile(p);
 				final boolean complete = deposit(owner, bot, p, pack, box, ledger, reserved, policy, delivery);
+				ledger.reconcile(p);
 				ledger.save();
 				return complete;
 			}
@@ -149,6 +150,16 @@ final class AiStoreAuto
 		if (policy == AiStoreLedger.ALL)
 		{
 			candidates.addAll(AiSocial.marketGear(p, profile, wish));
+			if (pack && !artisan)
+			{
+				for (Item item : p.getInventory().getItems())
+				{
+					if ((ledger.reserved(item) > 0) && item.isEquipable() && !item.isEquipped() && !candidates.contains(item))
+					{
+						candidates.add(item);
+					}
+				}
+			}
 		}
 		final var priority = AiStoreHunt.items(owner);
 		final int goal = artisan ? AiArtisanMission.cargo(owner) : 0;
@@ -168,7 +179,7 @@ final class AiStoreAuto
 			p.getInventory().getItems().stream().filter(i -> ledger.reserved(i) > 0).forEach(i -> reserved.add(i.getObjectId()));
 		}
 		Map<Integer, Integer> shortages = null;
-		for (Item item : candidates)
+		for (Item item : candidates.stream().distinct().toList())
 		{
 			final int id = item.getId();
 			final int obj = item.getObjectId();
@@ -218,10 +229,13 @@ final class AiStoreAuto
 			}
 			else
 			{
+				final boolean issued = ledger.reserved(item) > 0;
 				if (!item.isEquipable() || gear.sealed() || (gear.temp() != 0) || (gear.coupon() != 0)
 					|| (AiOutfit.epicRank(id) >= 0) || (AiData.bestowOf(id) != null) || AiData.isTopGear(id)
-					|| (ledger.reserved(item) > 0) || AiStoreNeeds.upgrade(p, item) || AiArtisanGear.needed(workers, p, item)
-					|| (pack && (AiStoreNeeds.upgrade(owner, item) || crew.stream().anyMatch(other -> (other != p) && AiStoreNeeds.upgrade(other, item)))))
+					|| AiArtisanGear.needed(workers, p, item)
+					|| (issued && (!pack || artisan || !AiStoreNeeds.redundant(p, item)))
+					|| (!issued && AiStoreNeeds.upgrade(p, item))
+					|| (!issued && pack && (AiStoreNeeds.upgrade(owner, item) || crew.stream().anyMatch(other -> (other != p) && AiStoreNeeds.upgrade(other, item)))))
 				{
 					continue;
 				}

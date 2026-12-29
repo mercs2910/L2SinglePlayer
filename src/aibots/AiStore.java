@@ -307,6 +307,86 @@ final class AiStore
 			&& (augmentation(item) == job.augmentation()) ? item : null;
 	}
 
+	/** Reserve a concrete upgrade for captain approval before offering the same slot at a shop. */
+	static void filterShop(Player p, List<AiCrewGear.Ware> offers)
+	{
+		final String name = AiCompanion.owner(p.getName());
+		final Player owner = name == null ? null : World.getPlayer(name);
+		if ((owner != null) && (AiCrewGearDesk.manual(p.getObjectId(), System.currentTimeMillis()) == null))
+		{
+			final Set<String> waiting = beforeShop(owner, p, offers);
+			offers.removeIf(w -> waiting.contains(w.slot()));
+		}
+	}
+
+	private static Set<String> beforeShop(Player owner, Player p, List<AiCrewGear.Ware> offers)
+	{
+		final Set<String> slots = new java.util.HashSet<>();
+		offers.forEach(w -> slots.add(w.slot()));
+		if (slots.isEmpty())
+		{
+			return Set.of();
+		}
+		try
+		{
+			final AiStoreBox box = AiStoreBox.of(owner.getObjectId());
+			synchronized (box)
+			{
+				if (box.getSize() == 0)
+				{
+					return Set.of();
+				}
+				final AiStore desk = new AiStore(owner, box, 0, 0, 0, 0);
+				if (desk.access.pack.get(p.getObjectId()) != p)
+				{
+					return Set.of();
+				}
+				desk.prune();
+				final Set<String> waiting = new java.util.HashSet<>();
+				for (Job job : desk.ledger.jobs.values())
+				{
+					final var gear = AiData.getGear(job.type());
+					if ((job.who() == p.getObjectId()) && (job.object() > 0) && (gear != null)
+						&& (desk.requested(job) != null) && AiStoreNeeds.useful(p, desk.requested(job)))
+					{
+						waiting.add(gear.slot());
+					}
+				}
+				AiStorePlan plan = null;
+				for (Item item : box.getItems().stream().sorted(Comparator.comparingInt(Item::getObjectId)).toList())
+				{
+					final var g = AiData.getGear(item.getId());
+					if ((g == null) || !item.isEquipable() || !slots.contains(g.slot()) || waiting.contains(g.slot())
+						|| desk.ledger.scrap.containsKey(item.getObjectId()) || desk.wanted(item.getObjectId()) || !AiStoreNeeds.useful(p, item))
+					{
+						continue;
+					}
+					if (plan == null)
+					{
+						plan = new AiStorePlan(desk.access, box, desk.ledger);
+					}
+					if (!plan.assigned(item) && desk.requestGear(p, item))
+					{
+						waiting.add(g.slot());
+					}
+				}
+				desk.ledger.save();
+				return waiting;
+			}
+		}
+		catch (Exception e)
+		{
+			LOG.log(Level.WARNING, "Cannot check shared equipment for " + p.getName(), e);
+			return slots;
+		}
+	}
+
+	private boolean requestGear(Player p, Item item)
+	{
+		return ledger.add(new Job(ledger.next(), p.getObjectId(), p.getName(), AiStoreNeeds.GEAR_REASON, 1, item.getObjectId(),
+			item.getId(), item.getEnchantLevel(), augmentation(item), 0, 0, 0, "", p.getObjectId(), 0), true);
+	}
+
 	private void prune()
 	{
 		if (ledger.scrap.entrySet().removeIf(e ->
@@ -319,6 +399,15 @@ final class AiStore
 		}
 		for (Job job : List.copyOf(ledger.jobs.values()))
 		{
+			final Player recipient = access.members.get(job.who());
+			if ((job.object() > 0) && (job.goal() == 0) && (recipient != null) && recipient.isOnline()
+				&& ((job.recipient() == job.who()) || AiStoreNeeds.GEAR_REASON.equals(job.reason()))
+				&& (requested(job) != null) && !AiStoreNeeds.useful(recipient, requested(job)))
+			{
+				ledger.retire(job);
+				ledger.record("Закрито №" + job.id() + " · " + job.name() + " · спорядження вже не потрібне");
+				continue;
+			}
 			// An offline captain's pack may not be loaded when a clan member visits.
 			// Only the captain may close orders because someone left their roster.
 			if ((access.owns() && (!access.belongs(job.who()) || ((job.smith() > 0) && !access.belongs(job.smith()))))
@@ -738,7 +827,17 @@ final class AiStore
 				final Item item = box.getItemByObjectId(need.objectId());
 				if ((item != null) && (need.n() <= item.getCount()) && !ledger.scrap.containsKey(need.objectId()))
 				{
-					ask(p, item, need.n(), need.reason(), true);
+					if (AiStoreNeeds.GEAR_REASON.equals(need.reason()))
+					{
+						if (!wanted(item.getObjectId()))
+						{
+							requestGear(p, item);
+						}
+					}
+					else
+					{
+						ask(p, item, need.n(), need.reason(), true);
+					}
 				}
 			}
 			else if (plan.spare(quote(need.recipe(), need.n(), need.breakId(), need.smith())))

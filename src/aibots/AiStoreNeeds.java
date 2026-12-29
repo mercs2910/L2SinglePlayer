@@ -237,6 +237,39 @@ final class AiStoreNeeds
 		return worn;
 	}
 
+	static final String GEAR_REASON = "Ця річ краща за моє спорядження. Можна взяти?";
+
+	static boolean replaced(long equipped, long candidate, long gain)
+	{
+		return (equipped > 0) && (candidate > 0) && (equipped >= candidate) && (gain == 0);
+	}
+
+	/** Compare against worn gear only. Counting the candidate itself would return new upgrades. */
+	static boolean redundant(Player p, Item item)
+	{
+		final var g = AiData.getGear(item.getId());
+		if ((g == null) || item.isEquipped() || (AiCrewGearDesk.manual(p.getObjectId(), System.currentTimeMillis()) != null))
+		{
+			return false;
+		}
+		final var profile = AiSocial.profile(p);
+		final long[] worn = AiSocial.equippedScores(p, profile);
+		final int slot = AiBrain.worstSlot(g.slot(), worn);
+		if (slot < 0)
+		{
+			return false;
+		}
+		final Item current = p.getInventory().getPaperdollItem(AiSocial.paperdoll(slot));
+		return (current != null) && !current.isShadowItem() && !current.isTimeLimitedItem()
+			&& ((current.getId() == item.getId()) || (replaced(worn[slot], AiBrain.score(g, profile, p.getLevel()), AiWorth.gain(p, profile, g, item, false))
+				&& (AiBrain.planSet(profile, g, p.getLevel()) <= 0)));
+	}
+
+	static boolean useful(Player p, Item item)
+	{
+		return upgrade(p, item) && (AiWorth.gain(p, AiSocial.profile(p), AiData.getGear(item.getId()), item, false) > 0);
+	}
+
 	private static void upgrades(List<Player> members, Map<Integer, AiBrain.Profile> bots, List<Item> gear, Set<Integer> asked, List<Need> out)
 	{
 		final List<Upgrade> upgrades = new ArrayList<>();
@@ -253,7 +286,7 @@ final class AiStoreNeeds
 			for (Item item : gear)
 			{
 				final long gain = gain(p, profile, worn, item, true);
-				if (gain > 0)
+				if ((gain > 0) && (AiWorth.gain(p, profile, AiData.getGear(item.getId()), item, false) > 0))
 				{
 					upgrades.add(new Upgrade(who, item, gain));
 				}
@@ -266,7 +299,7 @@ final class AiStoreNeeds
 			if (!asked.contains(u.who()) && chosen.add(u.item().getObjectId()))
 			{
 				asked.add(u.who());
-				out.add(new Need(u.who(), u.item().getObjectId(), 1, "Ця річ краща за моє спорядження. Можна взяти?", 0, 0, 0));
+				out.add(new Need(u.who(), u.item().getObjectId(), 1, GEAR_REASON, 0, 0, 0));
 			}
 		}
 	}

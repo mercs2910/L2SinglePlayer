@@ -301,7 +301,7 @@ final class AiStoreBox extends ItemContainer
 			if (!item.isStackable())
 			{
 				// Keep exact identity, enchantment and attributes. Protect before the crew's next gear tick.
-				if (item.isEquipable())
+				if (item.isEquipable() && !AiStoreNeeds.redundant(to, item))
 				{
 					AiCrewGearDesk.protect(to.getObjectId(), List.of(item), System.currentTimeMillis());
 				}
