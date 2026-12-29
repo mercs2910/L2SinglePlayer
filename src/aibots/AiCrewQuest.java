@@ -27,6 +27,8 @@ import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Npc;
 import org.l2jmobius.gameserver.entity.actor.Player;
 import org.l2jmobius.gameserver.entity.groups.Party;
+import org.l2jmobius.gameserver.entity.item.enums.ItemProcessType;
+import org.l2jmobius.gameserver.entity.item.instance.Item;
 import org.l2jmobius.gameserver.entity.zone.ZoneId;
 import org.l2jmobius.gameserver.managers.ScriptManager;
 import org.l2jmobius.gameserver.mechanics.events.EventType;
@@ -622,6 +624,40 @@ final class AiCrewQuest
 	/** AiCrewPack.tick and AiCrew.tick, every few seconds, also when everybody is out. */
 	static synchronized void tick(Player owner, long now)
 	{
+		// The tutorial is only for a client's hero: once the captain has given the gem away (step 2), each of his people gets the same first shots, once.
+		final QuestState newbie = owner.getLevel() < 10 ? owner.getQuestState("Q00999_T0Tutorial") : null;
+		if ((newbie != null) && (newbie.getInt("step") == 1) && (owner.getInventory().getInventoryItemCount(6353, -1) == 0))
+		{
+			for (AiBot bot : AiCrew.near(owner, BESIDE)) // The party's loot rule may give the Blue Gemstone to one who has no tutorial: he hands it over.
+			{
+				final Player p = bot.getPlayer();
+				final Item gem = p.getInventory().getItemByItemId(6353);
+				if ((gem != null) && (p.getInventory().transferItem(ItemProcessType.TRANSFER, gem.getObjectId(), 1, owner.getInventory(), p, owner) != null))
+				{
+					owner.sendItemList(false);
+					tell(owner, "Blue Gemstone тобі передав: ", List.of(AiCompanion.title(bot.getName())));
+					break;
+				}
+			}
+		}
+		if ((newbie != null) && (newbie.getInt("step") >= 2))
+		{
+			final List<String> got = new ArrayList<>();
+			for (AiBot bot : AiCrew.near(owner, BESIDE))
+			{
+				final Player p = bot.getPlayer();
+				if (p.getVariables().getBoolean("NewbieShots", false))
+				{
+					continue;
+				}
+				final boolean mage = AiSocial.profile(p).mage();
+				p.getVariables().set("NewbieShots", true);
+				p.getInventory().addItem(ItemProcessType.REWARD, mage ? AiBrain.BEGINNER_SPIRITSHOT : AiBrain.BEGINNER_SOULSHOT, mage ? 100 : 200, p, null);
+				AiBot.refreshSupplies(p);
+				got.add(AiCompanion.title(bot.getName()));
+			}
+			tell(owner, "Соски новачка отримали: ", got);
+		}
 		final Long last = SEEN.put(owner.getName(), now);
 		if ((last != null) && ((now - last) > 60_000))
 		{
