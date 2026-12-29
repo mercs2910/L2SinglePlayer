@@ -274,7 +274,7 @@ final class AiCraft
 		final Set<Integer> keep = new LinkedHashSet<>();
 		final Map<Integer, Integer> stock = stock(s, bot, keep);
 		final int jewels = jewelTarget(s, bot, income);
-		final List<Target> found = candidatesAt(s, bot, jewels);
+		final List<Target> found = AiData.getCrafters().isEmpty() ? List.of() : candidatesAt(s, bot, jewels); // Nobody to craft at - no goal.
 		// ADR-0074 (owner quiz 16.12): a piece whose recipe almost never drops is no goal - only the B path bots (throughB: "B without fail", owner
 		// quiz 26.11) keep it, as the last one; nothing else left - no goal.
 		final List<Target> all = throughB(bot) ? found : found.stream().filter(t -> !t.hard()).toList();

@@ -27,6 +27,7 @@ import org.l2jmobius.gameserver.mechanics.skill.enums.SkillFinishType;
 import org.l2jmobius.gameserver.mechanics.skill.targets.TargetType;
 import org.l2jmobius.gameserver.mechanics.stats.Formulas;
 import org.l2jmobius.gameserver.mechanics.stats.TraitType;
+import org.l2jmobius.gameserver.geoengine.GeoEngine;
 
 /**
  * Who gets which buffs in a party that hunts monsters. A buff a character can cast on himself nobody else casts on him. Then the best buff of
@@ -291,6 +292,12 @@ final class AiBattleSet
 		DROPPED.put(p.getObjectId() + ":" + s.getAbnormalType(), System.currentTimeMillis() + DROPPED_MS);
 	}
 
+	/** He asks for these by name: what he took off himself before counts no more. */
+	static void wants(Player p, Set<Slot> slots)
+	{
+		slots.forEach(s -> DROPPED.remove(p.getObjectId() + ":" + AiBuffs.abnormalOf(s.ids[0])));
+	}
+
 	private static boolean dropped(Player p, AbnormalType type)
 	{
 		return DROPPED.getOrDefault(p.getObjectId() + ":" + type, 0L) > System.currentTimeMillis();
@@ -310,6 +317,13 @@ final class AiBattleSet
 			List<int[]> local = new ArrayList<>();
 			for (Local l : role.local) if (need.place.contains(l)) local.add(l.ids);
 			return new Target(m, m, ids(m, must), local.stream().filter(ids -> own(m, AiBuffs.abnormalOf(ids[0])) == null).toList(), ids(m, nice));
+		}
+
+		static Target of(Creature who, Player buyer, Set<Slot> only)
+		{
+			// AiCombat takes Berserker off a tank of the bots.
+			boolean calm = buyer != null && AiBotManager.getInstance().isBot(buyer) && AiGroup.isTank(buyer);
+			return new Target(who, buyer, only.stream().filter(s -> !(calm && s == Slot.BERSERKER)).filter(s -> buyer == null || !dropped(buyer, AiBuffs.abnormalOf(s.ids[0]))).map(s -> s.ids).toList(), List.of(), List.of());
 		}
 
 		static Target of(Player owner, Summon pet)
@@ -366,18 +380,18 @@ final class AiBattleSet
 		}
 	}
 
-	/** The next buff, song or dance of this caster, null - nothing to cast or no mana for it. */
-	static Cast next(Player me, List<Player> members, Set<Integer> blocked, double keep)
+	/** The next buff, song or dance of this caster, null - nothing to cast or no mana for it. {@code only} - just these for everybody (the captain's word), null - by the roles. */
+	static Cast next(Player me, List<Player> members, Set<Integer> blocked, double keep, Set<Slot> only)
 	{
 		List<Player> near = members.stream().filter(m -> !m.isDead() && me.calculateDistance3D(m) <= NEAR).toList();
 		Need need = Need.of(me);
-		if (AiBattleLine.bard(me)) return song(me, near, need, blocked);
+		if (AiBattleLine.bard(me)) return only != null ? named(me, near, only, blocked) : song(me, near, need, blocked);
 		List<Target> targets = new ArrayList<>();
 		for (Player m : near)
 		{
-			targets.add(Target.of(m, need));
+			targets.add(only != null ? Target.of(m, m, only) : Target.of(m, need));
 			Summon pet = AiBuffs.petOf(m);
-			if (pet != null && me.calculateDistance3D(pet) <= NEAR && buffsPet(m, pet)) targets.add(Target.of(m, pet));
+			if (pet != null && me.calculateDistance3D(pet) <= NEAR && buffsPet(m, pet)) targets.add(only != null ? Target.of(pet, null, only) : Target.of(m, pet));
 		}
 		double mp = me.getCurrentMp() - keep, round = 0;
 		int most = 0;
@@ -389,7 +403,7 @@ final class AiBattleSet
 				if (rank >= t.must.size()) continue;
 				Skill s = mine(me, t, t.must.get(rank), near, need);
 				if (s == null) continue;
-				if (free(me, s, blocked) && mp >= cost(me, s) && !t.covered(s)) return cast(me, s, t, targets, near, need, blocked, mp);
+				if (free(me, s, blocked) && mp >= cost(me, s) && !t.covered(s) && (!AiBuffs.castOnSelf(s) || lands(me, s, t.who))) return cast(me, s, t, targets, near, need, blocked, mp);
 				// A chant is paid for once, a buff with a twin for the party twice at most.
 				if (casts.merge(s.getId(), 1, Integer::sum) <= (AiBuffs.castOnSelf(s) ? 1 : me.getKnownSkill(MASS + s.getId()) != null ? 2 : Integer.MAX_VALUE)) round += cost(me, s);
 			}
@@ -401,7 +415,7 @@ final class AiBattleSet
 					List<int[]> list = local ? t.local : t.nice;
 					if (rank >= list.size()) continue;
 					Skill s = mine(me, t, list.get(rank), near, need);
-					if (s == null || !free(me, s, blocked) || !t.room() || t.covered(s)) continue;
+					if (s == null || !free(me, s, blocked) || !t.room() || t.covered(s) || AiBuffs.castOnSelf(s) && !lands(me, s, t.who)) continue;
 					Cast c = cast(me, s, t, targets, near, need, blocked, mp);
 					if (affords(mp, cost(me, c.skill()), back, round)) return c;
 				}
@@ -414,8 +428,14 @@ final class AiBattleSet
 		if (AiBuffs.castOnSelf(s)) return new Cast(s, me);
 		Skill mass = me.getKnownSkill(MASS + s.getId());
 		boolean whole = mass != null && mass.getAbnormalLevel() >= s.getAbnormalLevel() && free(me, mass, blocked) && mp >= cost(me, mass) && AiBuffs.hasReagents(me, mass)
-			&& targets.stream().filter(o -> o.takes(s.getId()) && !o.covered(s)).limit(2).count() == 2 && targets.stream().allMatch(o -> o.bears(s, near, need));
+			&& targets.stream().filter(o -> o.takes(s.getId()) && !o.covered(s) && lands(me, mass, o.who)).limit(2).count() == 2 && targets.stream().allMatch(o -> o.bears(s, near, need));
 		return whole ? new Cast(mass, me) : new Cast(s, t.who);
+	}
+
+	/** The core drops everybody the caster does not see from a buff for the party: one behind a slope gets his own, never the same mass again (Local 28.12). */
+	private static boolean lands(Player me, Skill s, Creature who)
+	{
+		return who == me || me.calculateDistance3D(who) <= s.getAffectRange() && GeoEngine.getInstance().canSeeTarget(me, who);
 	}
 
 	/** The buff of this kind the caster gives, null - he has none or a stronger one is cast by another. */
@@ -429,7 +449,7 @@ final class AiBattleSet
 		{
 			if (other == me || !AiBotManager.getInstance().isBot(other) || !AiGroup.isSupport(other)) continue;
 			Skill better = AiBuffs.bestOfIds(other, ids, party, t.buyer);
-			if (better != null && better.getAbnormalLevel() > s.getAbnormalLevel() && other.getCurrentMp() >= cost(other, better)) return null;
+			if (better != null && (better.getAbnormalLevel() > s.getAbnormalLevel() || better.getId() == s.getId() && better.getLevel() > s.getLevel()) && other.getCurrentMp() >= cost(other, better)) return null;
 		}
 		return s;
 	}
@@ -456,6 +476,17 @@ final class AiBattleSet
 		return p.getStat().getMpConsume(s) + p.getStat().getMpInitialConsume(s);
 	}
 
+	/** The song or dance the captain named. */
+	private static Cast named(Player me, List<Player> near, Set<Slot> only, Set<Integer> blocked)
+	{
+		for (Slot slot : only)
+		{
+			Skill s = AiBuffs.bestOf(me, slot, true, me);
+			if (s != null && free(me, s, blocked) && me.getCurrentMp() >= cost(me, s) && !near.stream().allMatch(m -> AiBuffs.covered(m, s) || !lands(me, s, m))) return new Cast(s, me);
+		}
+		return null;
+	}
+
 	private static Cast song(Player me, List<Player> near, Need need, Set<Integer> blocked)
 	{
 		if (fading(me)) return null;
@@ -466,7 +497,7 @@ final class AiBattleSet
 			Skill s = AiBuffs.bestOf(me, slot, true, me);
 			if (s == null) continue;
 			boolean must = need.must.contains(slot);
-			if (near.stream().allMatch(m -> AiBuffs.covered(m, s)))
+			if (near.stream().allMatch(m -> AiBuffs.covered(m, s) || !lands(me, s, m)))
 			{
 				mine++;
 				continue;

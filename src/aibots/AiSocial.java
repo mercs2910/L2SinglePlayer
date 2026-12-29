@@ -155,7 +155,8 @@ public final class AiSocial
 	 */
 	private static void say(Player bot, ChatType channel, String rawText, boolean template)
 	{
-		if ((bot == null) || (rawText == null) || rawText.isBlank())
+		// A line that begins like JSON is a cut-off answer of the model (Selena, 28.12: {"think":").
+		if ((bot == null) || (rawText == null) || rawText.isBlank() || rawText.startsWith("{\""))
 		{
 			return;
 		}
@@ -1978,6 +1979,11 @@ public final class AiSocial
 		Inventory.PAPERDOLL_LFINGER,
 		Inventory.PAPERDOLL_RFINGER
 	};
+
+	static int paperdoll(int slot)
+	{
+		return PAPERDOLL[slot];
+	}
 	
 	/** @return the class and its parents, 3rd profession first */
 	public static List<Integer> classChain(Player player)
@@ -2033,7 +2039,7 @@ public final class AiSocial
 				bag.add(it.getId());
 			}
 		}
-		final AiOutfitFit.Choice choice = AiOutfitFit.Choice.of(AiOutfit.classKey(chain), player.getPlayerClass().level() < 2, p.role(), p.armor(), player.getName(), t == null ? 0.5 : t.curiosity(), player.getLevel(), new AiOutfitFit.Have(owned, wearable, bag, wornArmor(player)), k -> persona.career(k, ""), persona::setCareer);
+		final AiOutfitFit.Choice choice = AiOutfitFit.Choice.of(AiOutfit.classKey(chain), player.getPlayerClass().level() < 2, p.role(), p.armor(), player.getName(), AiCompanion.crew(player.getName()) ? -1 : t == null ? 0.5 : t.curiosity(), player.getLevel(), new AiOutfitFit.Have(owned, wearable, bag, wornArmor(player)), k -> persona.career(k, ""), persona::setCareer);
 		CHOICES.put(player.getName(), new CachedChoice(now, sig, choice));
 		return p.withOutfit(choice);
 	}
@@ -2127,6 +2133,10 @@ public final class AiSocial
 		if ((g != null) && g.full())
 		{
 			scores[2] = scores[1];
+		}
+		for (int i = 0; i < PAPERDOLL.length; i++)
+		{
+			scores[i] = AiWorth.lifted(player, profile, i, scores[i]);
 		}
 		return scores;
 	}
@@ -2235,6 +2245,8 @@ public final class AiSocial
 		final boolean[] shadowWorn = new boolean[PAPERDOLL.length];
 		final long[] worn = lastingScores(player, profile, shadowWorn); // Core 07.11d: under a Shadow weapon the own one is the spare.
 		final java.util.Set<Integer> spareKept = new java.util.HashSet<>();
+		final java.util.Set<Integer> setParts = new java.util.HashSet<>();
+		final Item[] strongest = AiWorth.dress(player, profile);
 		final Map<AiBrain.Use, List<Item>> result = new java.util.EnumMap<>(AiBrain.Use.class);
 		for (AiBrain.Use u : AiBrain.Use.values())
 		{
@@ -2298,6 +2310,13 @@ public final class AiSocial
 				}
 				// Still growing into it: gear of the next grade for the class is kept for later, not sold.
 				better |= (sc == 0) && (AiBrain.score(g, profile, 99) > 0) && (g.grade() == (AiBrain.gradeForLevel(player.getLevel()) + 1));
+				// Local 28.12: the real strength decides (AiWorth). Armor the table likes and he would not put on is kept only as a part of the set
+				// of his class, one of a kind.
+				if (better && (slot >= 1) && (slot <= 6) && (worn[slot] > 1) && (strongest != null))
+				{
+					better = (AiBrain.planSet(profile, g, player.getLevel()) > 0) && setParts.add(item.getId());
+				}
+				better |= (strongest != null) && java.util.Arrays.asList(strongest).contains(item);
 				better |= spares.contains(item.getObjectId()); // A3: the copy of a worn piece kept for the enchant ladder - not sold, listed or stored.
 				better |= item.getObjectId() == pkSpare; // ADR-0086: the spare under a PK-limited weapon - not sold, listed or stored either.
 			}
@@ -3028,6 +3047,19 @@ public final class AiSocial
 				}
 			}
 		}
+		final Item[] strongest = AiWorth.dress(player, profile);
+		if (strongest != null)
+		{
+			equipped = putOn(player, strongest, tried);
+			jewelWatch(player, profile, tried, false);
+			if (equipped > 0)
+			{
+				forgetChoice(player.getName()); // The next profile sees what it wears now.
+				player.broadcastUserInfo();
+			}
+			return equipped;
+		}
+		// Below - by the table alone, when the strength cannot be counted (AiWorth has logged why).
 		// Core 08.12 (owner quiz 08.12: whole sets, no armor type soup): the target set goes on whole, a piece of another type comes off;
 		// then the free slots one by one as before, only with what the set allows (AiOutfitFit computes, the body applies).
 		// The target comes with the profile (AiOutfitFit.Choice: of the bag and worn the bot may put on now).
@@ -3103,6 +3135,40 @@ public final class AiSocial
 		{
 			forgetChoice(player.getName()); // The next profile sees what it wears now.
 			player.broadcastUserInfo();
+		}
+		return equipped;
+	}
+
+	/** Puts on what {@link AiWorth#dress} chose. @return number of items equipped */
+	private static int putOn(Player player, Item[] want, java.util.Set<Integer> tried)
+	{
+		int equipped = 0;
+		for (int i = 0; i < want.length; i++)
+		{
+			final Item item = want[i];
+			if ((item == null) || item.isEquipped())
+			{
+				continue;
+			}
+			final Item off = player.getInventory().getPaperdollItem(PAPERDOLL[i]);
+			if ((i >= 8) && (off != null))
+			{
+				player.getInventory().unEquipItemInSlot(PAPERDOLL[i]); // The core would pick the ear / the finger itself.
+			}
+			tried.add(item.getObjectId());
+			player.useEquippableItem(item, true);
+			if (item.isEquipped())
+			{
+				equipped++;
+			}
+			else if ((i >= 8) && (off != null))
+			{
+				player.useEquippableItem(off, true); // The core refused it: the old one back.
+			}
+			if (dbg(player))
+			{
+				dbg(player, "EQUIP", (item.isEquipped() ? "equips " : "the core did not put on ") + item.getTemplate().getName() + "(" + item.getId() + ") +" + item.getEnchantLevel() + " - stronger than " + (off == null ? "nothing" : off.getTemplate().getName() + "(" + off.getId() + ") +" + off.getEnchantLevel()));
+			}
 		}
 		return equipped;
 	}

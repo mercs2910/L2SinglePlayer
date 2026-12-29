@@ -65,7 +65,7 @@ final class AiOutfitAsk
 		{
 			final Player player = b.getPlayer();
 			final AiPersona persona = b.getPersona();
-			if ((player == null) || (persona == null))
+			if ((player == null) || (persona == null) || AiCompanion.crew(b.getName())) // The captain's pack is dressed by the table.
 			{
 				continue;
 			}

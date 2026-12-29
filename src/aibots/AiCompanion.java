@@ -63,7 +63,7 @@ public final class AiCompanion
 	static final int BUFF_WAIT_NEAR = 600;
 	static final long BUFF_EVERY_MS = 55 * 60_000L;
 	static final long ROUND_MS = 10_000L;
-	static final long GREET_AFTER_MS = 10_000L;
+	static final long GREET_AFTER_MS = 3_000L;
 
 	// ---------------------------------------------------------------- the code phrases (normalized: lower case, no signs, no name)
 

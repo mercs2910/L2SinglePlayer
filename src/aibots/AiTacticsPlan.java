@@ -331,7 +331,8 @@ final class AiTacticsPlan
 	static Skill heal(Player me, Player target, boolean urgent)
 	{
 		final Plan pl = plan(me);
-		final Skill thrifty = urgent ? null : AiBattleThrift.heal(me, target, pl.heals);
+		final Skill raid = urgent ? null : AiCrewRaid.heal(me, target);
+		final Skill thrifty = urgent || (raid != null) ? raid : AiBattleThrift.heal(me, target, pl.heals);
 		if (thrifty != null)
 		{
 			return thrifty;

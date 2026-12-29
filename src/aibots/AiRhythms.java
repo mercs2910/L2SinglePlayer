@@ -136,6 +136,7 @@ public final class AiRhythms
 	/** One of the core does not play: worth a few seconds of the bard even in a fight. */
 	static boolean due(Player bard)
 	{
+		if (AiCrewBuff.silent(bard) || !AiCrewBuff.full(bard)) return false;
 		int[] order = order(bard.getParty().getMembers());
 		for (int i = 0; i < MAIN; i++)
 		{

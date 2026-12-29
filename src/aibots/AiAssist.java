@@ -28,7 +28,7 @@ import org.l2jmobius.gameserver.network.enums.ChatType;
  * {@code AiBot.findThreat}).</li>
  * <li><b>A player</b> in his target with the mode on - never through the autoplay ({@link #strike}): one of its own side (party, clan,
  * alliance) is refused by the code - the only strike at one's own is the drain of a Destroyer on his own request ({@code AiLimits});
- * a stranger is the model's verdict ({@value #WHAT}: the relation to the target, the war, the karma), by the code when the model is
+ * a stranger is, once the leader hits him, the model's verdict ({@value #WHAT}: the relation to the target, the war, the karma), by the code when the model is
  * silent ({@link #fallback}); a "yes" goes through {@code AiCombat.engage} with all its rules.</li>
  * <li><b>A bot leader</b> has no mode: its party strikes the player it fights itself ({@code AiCombat.enemy}), never one of its own.</li>
  * </ul>
@@ -96,8 +96,6 @@ final class AiAssist
 	private static final Map<String, Answer> ANSWERS = new ConcurrentHashMap<>();
 	/** "bot|target": the model is asked now. */
 	private static final Set<String> ASKED = ConcurrentHashMap.newKeySet();
-	/** "bot|target" -> when the bot said its refusal last. */
-	private static final Map<String, Long> SAID = new ConcurrentHashMap<>();
 
 	private AiAssist()
 	{
@@ -284,7 +282,6 @@ final class AiAssist
 		{
 			final boolean was = MODE.remove(k) != null;
 			ANSWERS.keySet().removeIf(a -> a.startsWith(k + "|"));
-			SAID.keySet().removeIf(a -> a.startsWith(k + "|"));
 			return was;
 		}
 		final String before = MODE.put(k, leaderName);
@@ -554,20 +551,15 @@ final class AiAssist
 			}
 			case REFUSE_OWN:
 			{
-				final Long said = SAID.get(k);
-				if ((said == null) || ((now - said) > SAY_GAP_MS))
-				{
-					SAID.put(k, now);
-					tell(me, leader, ChatType.PARTY, foe.getName() + " — свой, по своим не бью.", false);
-					if (AiDebugLog.on(bot.getName()))
-					{
-						AiDebugLog.log(bot.getName(), "COMBAT", "ASSIST REFUSED " + foe.getName() + " - own side (the target of " + leader.getName() + ")");
-					}
-				}
+				// Local 28.12 (the captain picked his healer, all eight answered): a friend in the target is no order.
 				return false;
 			}
 			case ASK:
 			{
+				if (!leader.isAttackingNow() && (leader.getAI().getAttackTarget() != c) && !(leader.isCastingNow() && (leader.getLastSkillCast() != null) && AiTacticsOdds.offensive(leader.getLastSkillCast()))) // The same: he only looks at the stranger.
+				{
+					return false;
+				}
 				ask(bot, me, leader, foe, k);
 				return false;
 			}

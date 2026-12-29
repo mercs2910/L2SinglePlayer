@@ -26,6 +26,8 @@ final class AiCrewWords
 		HARD,
 		NORMAL,
 		PLACES,
+		/** Who needs what, and which boss drops it ({@link AiCrewWish}). */
+		WISH,
 		BOSS,
 		GOAL,
 		GOAL_LEVEL,
@@ -52,7 +54,10 @@ final class AiCrewWords
 		QUEST,
 		QUEST_OFF,
 		/** The tactic of the pack; {@code what} - the captain's wish, {@code null} - show it. */
-		TACTIC
+		TACTIC,
+		/** Buffs for the whole pack ({@link AiCrewBuff}); {@code what} - only these {@link AiBuffs.Slot}s by a comma ("+" before them - to the last order), {@code null} - all. */
+		BUFF,
+		BUFF_OFF
 	}
 
 	/**
@@ -78,6 +83,7 @@ final class AiCrewWords
 	private static final Pattern HARD = p("(?:жорстк\\p{L}*|жорсткіш\\p{L}*|жестк\\p{L}*|жестче|без (?:пауз|перерв|перерывов|отдыха|відпочинку)|на повну|по полной)");
 	private static final Pattern NORMAL = p("(?:як завжди|как обычно|як зазвичай|обычный режим|звичайний режим|нормальный темп|нормальний темп)");
 	private static final Pattern PLACES = p("(?:куда|куди) (?:\\p{L}+ ){0,3}(?:пойдем|пойти|идем|двинем|сходим|поедем|отправимся|підемо|піти|йдемо|ідемо|рушимо|рушаємо|поїдемо|гайда)");
+	private static final Pattern WISH = p("(?:кому (?:з нас |из нас )?(?:що|шо|что|чого|чего)(?: \\p{L}+)? (?:треба|потріб\\p{L}*|нужно|надо|бракує|не хватает|не вистачає)|(?:що|шо|что) (?:кому|кожному|каждому) (?:треба|потріб\\p{L}*|нужно|надо)|(?:де|где|куди|куда|з кого|с кого) (?:\\p{L}+ ){0,4}(?:шмот\\p{L}*|шмотк\\p{L}*|спорядження|снаряжени\\p{L}*|екіп\\p{L}*|экип\\p{L}*))");
 	private static final Pattern BOSS = p("(?:бос(?:с)?(?:а|у|ом|и|ы|ів|ов)?|рейд(?:а|у|ы|и)?|рб)");
 	private static final Pattern GO = p("(?:ид|йд|ід|пойд|підем|піш|пош|завал|убь|убит|вбит|вбє|вбьє|вбємо|полюв|охот|гайда|го|валим|бер|давай|збир|собир|хочу|нужен|треба)\\p{L}*");
 	private static final Pattern GOAL = p("(?:цель|ціль|мета|мету|план|задание|завдання) (?:\\p{L}+ )?(?:на )?(?:вечер|вечір|вечора|сегодня|сьогодні)");
@@ -158,6 +164,36 @@ final class AiCrewWords
 		{ "DUAL", "дуал", "парні", "парные" }
 	};
 
+	/** Not "бафер" and not "бафнись" (the companion's own trip to the NPC buffer). */
+	private static final Pattern BUFF = p("(?:ре|про|пере|за|об)?бафф?(?:и|ы|у|ом|а|ів|ов|ай|айте|айтесь|ни|ніть|ните|нути|нуть|ати|ать|аємо?|аем)?|buffs?");
+	private static final Pattern FULL_BUFF = p("(?:фул+|full|повн\\p{L}{2,3}|полн\\p{L}{2,3}) ?(?:бафф?(?:и|ы|у|ом|а|ів|ов)?|buffs?)");
+	private static final Pattern BUFF_GIVE = p("(?:по|роз|раз)?(?:дай|дайте)|(?:на|за|під|под|по|роз|рас|рос)?ки[нд](?:ь|ьте|ути|уть|ай|айте)|дати|дать|(?:з|с)?роб(?:и|іть|ите)|сделай(?:те)?|брос(?:ь|ьте|ай|айте)|(?:по|на)?ві[сш](?:ь|те|ай|айте|ьте)|(?:по|на)?вес(?:ь|ьте)|вешай(?:те)?|наклад(?:и|іть|ай|айте)|налож(?:и|ите)|(?:об|по)?нов(?:и|іть|ите)|онов(?:и|іть)|дода(?:й|йте)|добав(?:ь|ьте)|станц\\p{L}+|заспіва\\p{L}+|спой(?:те)?|(?:ре|про|пере|за|об)?баф+(?:ай|айте|айтесь|ни|ніть|ните)");
+	private static final Pattern BUFF_FILL = p("давай|давайте|вс[іе]м|усі?[іе]м|усім|вс[іе]|усі|вс[іе]х|мен[іе]|мне|меня|нам|нас|на|і|й|та|и|а|для|ну|о|е|э|ем|эм|тільки|лише|только|ще|еще|теж|тоже|також|также|плюс|же|ж|будь ласка|пожалуйста|пож|плиз|плз|потріб\\p{L}+|треба|нуж\\p{L}+|надо|хочу|швидко|швиденько|быстро|быстренько|раз|знову|снова|опять|спочатку|сначала|зараз|сейчас|хлопці|ребята|народ|бригада|пачка|бард|барди|бафер\\p{L}{0,2}|проповідник|профет|пп|п[іе]сн\\p{L}{1,2}|ритм\\p{L}{0,2}|танц\\p{L}{1,2}|танець|танец");
+	/** Added to the last order: "і берс теж", "ще на захист", "додай берс". */
+	private static final Pattern BUFF_MORE = Pattern.compile("(?:а |ну )?(?:і|й|и|та|ще|еще|плюс|також|также|тоже|дода\\p{L}+|добав\\p{L}+) .+|.+ (?:теж|тоже|також|также|ще|еще)(?: .+)?|.+ (?:же|ж)");
+	private static final Pattern NO_BUFF = p("не|досить|хватит|годі|стоп|припин\\p{L}+|перестан\\p{L}+|прекрат\\p{L}+|вимкн\\p{L}+|выключ\\p{L}+|без|пот[іо]м|п[іо]зніше|позже");
+	/** What follows is a reason: "щоб ми швиденько підбігли". */
+	private static final Pattern REASON = Pattern.compile(" (?:щоб|щоби|чтоб|чтобы|бо|поки|пока|а то|(?:і|и|та) (?:бігом|бегом|погнали|побігли|побежали|поїхали|поехали))(?: .*)?$");
+	/** The first match wins: "швидкість атаки" stands before "швидкість". */
+	private static final String[][] BUFFS =
+	{
+		{ "SONG_WIND", "п[іе]сн\\p{L}{1,2} (?:вітру|ветра|(?:на )?(?:біг|бег))" },
+		{ "SONG_HUNTER", "п[іе]сн\\p{L}{1,2} (?:мисливц\\p{L}|охотник\\p{L})" },
+		{ "DANCE_FIRE", "тан[ец]\\p{L}{0,2} (?:вогню|огня)" },
+		{ "DANCE_FURY", "тан[ец]\\p{L}{0,2} (?:люті|ярости)" },
+		{ "VAMPIRIC", "вамп[іи]р\\p{L}*" },
+		{ "HASTE", "(?:швидк[іо]ст\\p{L}*|скорост\\p{L}*) атаки|атак спід|атак спид|хаст\\p{L}?" },
+		{ "ACUMEN", "(?:швидк[іо]ст\\p{L}*|скорост\\p{L}*) (?:касту|каста)|каст" },
+		{ "WIND_WALK,BERSERKER,SONG_WIND", "(?:швидк[іо]ст\\p{L}*|скорост\\p{L}*)(?: бігу| бега)?|біг|бег|бігу|бега|спід|спид" },
+		{ "WIND_WALK", "в[іи]нд ?во?л?к|wind ?walk" },
+		{ "BLESSED_SOUL", "ману|мана|мани|маны|мп" },
+		{ "BLESSED_BODY", "хп|здоровя|здоровье|життя|жизни" },
+		{ "SHIELD", "захист|защиту|броню|деф" },
+		{ "P_ATK", "атаку|атака|урон|силу|сила" },
+		{ "FOCUS,DEATH_WHISPER", "крит|крита|крити|криты" },
+		{ "BERSERKER", "берс|берса|берсу|берсик|берство|берсерк(?:а|у)?(?: спір\\p{L}*| спир\\p{L}*)?" }
+	};
+
 	private AiCrewWords()
 	{
 	}
@@ -167,6 +203,15 @@ final class AiCrewWords
 		return Pattern.compile(B + "(?:" + regex + ")" + E);
 	}
 
+	private static final String KEYS = "qwertyuiop[]asdfghjkl;'zxcvbnm,.";
+	private static final String KEYS_UA = "йцукенгшщзхїфівапролджєячсмитьбю";
+
+	/** Pure (test). Typed with the wrong keyboard: "фул ,fa", "aek ,fa" - "фул баф". */
+	static String layout(String text)
+	{
+		return text.toLowerCase(java.util.Locale.ROOT).chars().mapToObj(c -> String.valueOf(KEYS.indexOf(c) < 0 ? (char) c : KEYS_UA.charAt(KEYS.indexOf(c)))).collect(java.util.stream.Collectors.joining());
+	}
+
 	static String normalize(String text)
 	{
 		return text.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("['’ʼ`]", "").replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
@@ -174,6 +219,13 @@ final class AiCrewWords
 
 	/** Pure (test). @return the order in the line, or {@code null} - not one of these: the usual way (a short command, the model) */
 	static Order parse(String text)
+	{
+		final Order buff = buff(text, true);
+		final Order order = buff != null ? buff : order(text);
+		return order != null ? order : buff(text, false);
+	}
+
+	private static Order order(String text)
 	{
 		if ((text == null) || text.isBlank())
 		{
@@ -239,6 +291,10 @@ final class AiCrewWords
 			{
 				return squad;
 			}
+		}
+		if (WISH.matcher(t).find())
+		{
+			return of(Cmd.WISH, who);
 		}
 		if (PLACES.matcher(t).find())
 		{
@@ -341,6 +397,142 @@ final class AiCrewWords
 			return null;
 		}
 		return SLEEP.matcher(t).find() ? of(Cmd.SLEEP, who) : RETREAT.matcher(t).find() ? of(Cmd.RETREAT, who) : null;
+	}
+
+	/**
+	 * "Дайте фул баф", "накиньте тільки на біг", "киньте усім на ману і на біг", "досить бафати".
+	 * @param strict the line holds nothing else; {@code false} - after all other orders: other words too, but "дай" and "баф" are both there
+	 */
+	/** Pure (test). @param t normalized. @return the buffs named anywhere in the words */
+	static java.util.Set<String> kinds(String t)
+	{
+		final java.util.Set<String> kinds = new java.util.LinkedHashSet<>();
+		String rest = t;
+		for (String[] b : BUFFS)
+		{
+			if (p(b[1]).matcher(rest).find())
+			{
+				kinds.addAll(List.of(b[0].split(",")));
+				rest = p(b[1]).matcher(rest).replaceAll("на");
+			}
+		}
+		return kinds;
+	}
+
+	/** Pure (test). @param t normalized. @return the words of a list of buffs that name nothing known */
+	static String unknown(String t)
+	{
+		String rest = t;
+		for (String[] b : BUFFS)
+		{
+			rest = p(b[1]).matcher(rest).replaceAll("на");
+		}
+		for (Pattern known : List.of(FULL_BUFF, BUFF, BUFF_GIVE, BUFF_FILL))
+		{
+			rest = known.matcher(rest).replaceAll("");
+		}
+		return rest.trim().replaceAll(" +", " ");
+	}
+
+	private static final Pattern STARTS = p("(?:го|погнали|поїхали|поехали|вперед|почина(?:ємо|єм|й|йте|ю|ем)|начина(?:ем|й|йте)|почали|начали|стартуємо|стартуем|атакуємо|атакуем|атакуй|атакуйте|атака|в атаку|на атаку|в бій|в бой|до бою|валимо?|валіть|валите)");
+	private static final Pattern HITS = p("(?:бий|бийте|бити|бєм|бємо|бем|бьем|бей|бейте|бить|мочи|мочіть|мочим|мочимо|мочити|мочить|гасимо?|гасити|гасить|валити|валить|атакувати|атаковать)");
+	private static final Pattern FILLS = p("(?:ну|все|всі|усі|так|давай|давайте|хлопці|пацани|ребята|пацаны|тепер|теперь|можна|можно|його|его|цього|этого|на|бій|бой)");
+
+	/** Pure (test). @return just "let's go": what to do is clear from what stands before them. With the boss named or not, with a name before it. */
+	static boolean start(String text)
+	{
+		final String t = normalize(text);
+		final String rest = List.of(t.split(" ")).stream().filter(w -> AiCompanion.spoken(w) == null).collect(java.util.stream.Collectors.joining(" "));
+		final String left = FILLS.matcher(BOSS.matcher(HITS.matcher(STARTS.matcher(rest).replaceAll("")).replaceAll("")).replaceAll("")).replaceAll("");
+		return !text.contains("?") && left.isBlank() && (STARTS.matcher(rest).find() || (HITS.matcher(rest).find() && BOSS.matcher(rest).find()));
+	}
+
+	private static final Pattern PREPARES = p("(?:(?:при|під|под)?готу(?:ємося|ємось|ємся|ємсь|йтесь|йтеся|йся|йсь|вались|валися)|(?:при|под)?готов(?:имся|имось|ьтесь|ься|ились)|(?:ви)?шику(?:йсь|йтесь|ємось|ємося|йся)|стро(?:йся|йтесь|имся)|постро(?:ились|имся|ение|єніє)|(?:в|у) (?:стрій|строй)|(?:бойове|бойовий|боевое|боевой) \\p{L}+|(?:готуємо|готовим|підготовка|подготовка)(?= (?:до|к) (?:\\p{L}+ )?(?:бою|атаки|атаке|боса|рб|рейда|рейду)))");
+
+	/** Pure (test). @return "we get ready": the line and the buffs, the fight waits for his word */
+	static boolean prepare(String text)
+	{
+		final String t = normalize(text);
+		return !text.contains("?") && PREPARES.matcher(t).find() && !t.matches(".*(?<!\\p{L})(?:не|баф\\p{L}*)(?!\\p{L}).*");
+	}
+
+
+	/** Pure (test). @return a full buff only because he names one that is not known here ("бафніть грейтер шилд") */
+	static boolean vague(Order order, String text)
+	{
+		final String t = normalize(text);
+		return (order.cmd() == Cmd.BUFF) && (order.what() == null) && !FULL_BUFF.matcher(t).find() && java.util.Arrays.stream(unknown(t).split(" ")).anyMatch(w -> !w.isEmpty() && (AiCompanion.spoken(w) == null));
+	}
+
+	/** @param t normalized. @return he adds to what he said before */
+	static boolean more(String t)
+	{
+		return BUFF_MORE.matcher(t).matches();
+	}
+
+	/** Pure (test). @param t normalized. @return perhaps about buffs, though {@link #parse} does not know the words; {@code recent} - he has just ordered some */
+	static boolean buffish(String t, boolean recent)
+	{
+		final int words = t.split(" ").length;
+		return (words <= 14) && (BUFF.matcher(t).find() || (recent && (words <= 6) && (BUFF_MORE.matcher(t).matches() || BUFF_GIVE.matcher(t).find())));
+	}
+
+	private static Order buff(String text, boolean strict)
+	{
+		if ((text == null) || text.isBlank() || text.contains("?"))
+		{
+			return null;
+		}
+		final String t = REASON.matcher(normalize(text)).replaceFirst("");
+		final List<String> words = List.of(t.split(" "));
+		if (words.size() > 14)
+		{
+			return null;
+		}
+		final String who = words.stream().map(AiCompanion::spoken).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+		final boolean full = FULL_BUFF.matcher(t).find();
+		final boolean word = full || BUFF.matcher(t).find();
+		final boolean give = BUFF_GIVE.matcher(t).find();
+		final java.util.Set<String> kinds = new java.util.LinkedHashSet<>();
+		String rest = t;
+		for (String[] b : BUFFS)
+		{
+			final Pattern kind = strict ? p(b[1]) : p("(?:на|для|і|й|та|и) (?:" + b[1] + ")");
+			if (kind.matcher(rest).find())
+			{
+				kinds.addAll(List.of(b[0].split(",")));
+				rest = kind.matcher(rest).replaceAll("на");
+			}
+		}
+		if (!strict)
+		{
+			return word && give && !p("(?:не|досить|хватит|годі) (?:" + BUFF.pattern() + ")|без|пот[іо]м|пізніше|позже").matcher(t).find() ? new Order(Cmd.BUFF, who, 0, kinds.isEmpty() ? null : String.join(",", kinds)) : null;
+		}
+		final boolean stop = NO_BUFF.matcher(rest).find();
+		for (Pattern known : List.of(FULL_BUFF, BUFF, BUFF_GIVE, BUFF_FILL, NO_BUFF))
+		{
+			rest = known.matcher(rest).replaceAll("");
+		}
+		if (!java.util.Arrays.stream(rest.trim().split(" +")).allMatch(w -> w.isEmpty() || (AiCompanion.spoken(w) != null)))
+		{
+			return null;
+		}
+		if (stop)
+		{
+			return word && kinds.isEmpty() && !p("без|пот[іо]м|пізніше|позже").matcher(t).find() ? of(Cmd.BUFF_OFF, who) : null;
+		}
+		if (kinds.isEmpty())
+		{
+			return word ? of(Cmd.BUFF, who) : null;
+		}
+		final boolean more = BUFF_MORE.matcher(t).matches();
+		// "На атаку!", "давай на захист", "ще берсерк!" are not about buffs without the word or a "дай".
+		final boolean doubt = kinds.contains("P_ATK") || (!more && (kinds.contains("SHIELD") || kinds.contains("FOCUS"))) || p("берсерк\\p{L}*").matcher(t).find();
+		if (!word && !give && (doubt || (!more && !p("на|тільки|лише|только").matcher(t).find())))
+		{
+			return null;
+		}
+		return new Order(Cmd.BUFF, who, 0, (more ? "+" : "") + String.join(",", kinds));
 	}
 
 	/** "Клер, іди зроби квест 104", "відправ бафера і ДДшника зробити баферу квест", "Торак, допоможи Степану з квестом", "Клер, повертайся, квест почекає" */

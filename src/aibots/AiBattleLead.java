@@ -99,6 +99,7 @@ final class AiBattleLead
 	/** The nearest untouched monster, while the party is fit for one more; for a bard - the one the tank goes for. */
 	static Monster next(Player tank)
 	{
+		if (AiCrewRaid.fight(tank)) return null;
 		if (AiBattleLine.bard(tank)) return beside(tank);
 		if (!own(tank) || !AiGroup.isTank(tank) || !tank.getParty().getLeader().isAutoPlaying()) return null;
 		for (Player p : tank.getParty().getMembers())

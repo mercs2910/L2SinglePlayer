@@ -171,6 +171,8 @@ public final class AiData
 	static final int TOP_SETS_PER_KIND = 2;
 	private static volatile Map<Integer, Recipe> _recipes = Map.of();
 	private static volatile List<Crafter> _crafters = List.of();
+	/** Do the crafters stand in Giran (AiBotManager.init): without them the bots plan no craft. */
+	static volatile boolean craftersStand = true;
 	private static volatile Map<Integer, Gear> _gear = Map.of();
 	/** Core 07.11: gear stats from gear.json (kb_class_gear.py): [P.Atk, M.Atk, P.Def, M.Def, attack speed]. */
 	private static volatile Map<Integer, int[]> _gearStats = Map.of();
@@ -708,6 +710,7 @@ public final class AiData
 		if (root == null)
 		{
 			AiOutfit.reset(); // Core 08.12: no class table either.
+			AiHenna.load(null);
 			return; // Old KB: AiBrain falls back to its built-in profiles.
 		}
 		final Map<String, RoleSpec> roles = new HashMap<>();
@@ -773,6 +776,7 @@ public final class AiData
 		loadCoupons(root);
 		LOGGER.info("AiData: class gear plan - " + roles.size() + " roles, " + classes.size() + " classes, " + _coupons.size() + " coupons, " + _couponGivers.size() + " coupon givers.");
 		AiOutfit.load(root); // Core 08.12: the class table of the same file (//aibot reload reads it again).
+		AiHenna.load(root);
 	}
 
 	private static List<Integer> idList(List<?> list)
@@ -922,7 +926,7 @@ public final class AiData
 	public static List<Crafter> getCrafters()
 	{
 		ensureLoaded();
-		return _crafters;
+		return craftersStand ? _crafters : List.of();
 	}
 	
 	public static Crafter getCrafter(int npcId)

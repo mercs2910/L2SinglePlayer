@@ -263,7 +263,7 @@ public final class AiOutfit
 	 * The bot's choice for a grade: the kept one while its ids are in the table (and it can get them, or owns a part); else a variant the
 	 * bot owns parts of (2 or more, or the chest of the variant worn); else the bot's own random among the variants it can get
 	 * ({@link #reachable}; none - all allowed). Kept in the career map; a choice made anew is not "asked" - the model may be asked about it.
-	 * @param curiosity 0..1 (AiPersona.Traits)
+	 * @param curiosity 0..1 (AiPersona.Traits), below 0 - the table's first variant
 	 * @param owned item ids in the bag and worn
 	 * @param wornChest the worn chest, 0 = none
 	 * @return the pick, or {@code null} if the class has no plan for the grade
@@ -370,9 +370,13 @@ public final class AiOutfit
 		return out.isEmpty() ? weapons : out;
 	}
 
-	/** @return the chance of an alternative: {@value #ALT_SHARE} x (0.5 + curiosity), curiosity clamped to 0..1 */
+	/** @return the chance of an alternative: {@value #ALT_SHARE} x (0.5 + curiosity), curiosity clamped to 0..1; below 0 - by the table, no alternatives */
 	public static double altChance(double curiosity)
 	{
+		if (curiosity < 0)
+		{
+			return 0;
+		}
 		final double c = Double.isNaN(curiosity) ? 0.5 : Math.max(0, Math.min(1, curiosity));
 		return ALT_SHARE * (0.5 + c);
 	}

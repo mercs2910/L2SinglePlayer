@@ -27,7 +27,7 @@ final class AiBattleJev
 	private static final long FRESH_MS = 45_000;
 	private static final long TIMEOUT_MS = 2500;
 
-	// No names, account IDs, positions, messages, inventory, prompts from chat or logs.
+	// No names, account IDs, positions, messages, inventory, prompts from chat or logs. (An order of the captain to his crew goes by choose(), by his wish.)
 	record State(int size, int enemies, int loose, int vulnerable, int hp, int mana, int ranged, int controllers,
 		boolean tank, int closing, int resisted, int losses, boolean review, int concentrated,
 		int onTank, int tankHp, int damageMana)
@@ -169,6 +169,49 @@ final class AiBattleJev
 		var parsed = parse(reply.body());
 		if (parsed != null) budget.settle(reservation, parsed.cost);
 		return parsed != null && options(state).contains(parsed.tactic) ? parsed : null;
+	}
+
+	boolean ready()
+	{
+		return client != null;
+	}
+
+	record Choice(String name, double confidence) {}
+
+	/** One of the given answers, or null: no net, no money left today, no clear answer. Blocks for up to TIMEOUT_MS. */
+	Choice choose(String state, String ask, Map<String, String> criteria)
+	{
+		if (client == null) return null;
+		try
+		{
+			var reservation = budget.reserve();
+			if (reservation == null) return null;
+			var list = new java.util.StringJoiner(",");
+			criteria.forEach((name, about) -> list.add(AiLlm.jsonString(name) + ":" + AiLlm.jsonString(about)));
+			String body = "{\"model\":\"" + MODEL + "\",\"state\":" + AiLlm.jsonString(state) + ",\"questions\":{\"order\":{\"type\":\"choice\",\"instructions\":"
+				+ AiLlm.jsonString(ask) + ",\"criteria\":{" + list + "}}}}";
+			HttpResponse<String> reply = client.send(HttpRequest.newBuilder(address).timeout(Duration.ofMillis(TIMEOUT_MS))
+				.header("Content-Type", "application/json").header("Authorization", "Bearer " + key)
+				.POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+			if (reply.statusCode() != 200 || reply.body().length() > 16_384) throw new IOException("HTTP " + reply.statusCode());
+			Object json = AiData.parseJson(reply.body());
+			if (AiData.get(AiData.get(json, "usage"), "cost") instanceof Number cost && cost.doubleValue() >= 0) budget.settle(reservation, cost.doubleValue());
+			Object answer = AiData.get(AiData.get(json, "answers"), "order");
+			String name = AiData.getString(answer, "choice", "");
+			Object sure = AiData.get(answer, "confidence");
+			if (sure == null) sure = AiData.get(AiData.get(answer, "probabilities"), name);
+			return criteria.containsKey(name) && sure instanceof Number n ? new Choice(name, n.doubleValue()) : null;
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			return null;
+		}
+		catch (Exception e)
+		{
+			LOG.warning("Jev did not hear the order (" + e.getClass().getSimpleName() + ").");
+			return null;
+		}
 	}
 
 	private synchronized boolean permit(long now)

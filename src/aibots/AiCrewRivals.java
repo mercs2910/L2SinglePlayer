@@ -132,7 +132,7 @@ final class AiCrewRivals
 		{
 			_nextAt = now + Rnd.get(EVERY_MIN_MS, EVERY_MAX_MS);
 		}
-		if ((now < _nextAt) || (_visit != null) || (owner.getLevel() < FROM_LEVEL) || ((now - team.foughtAt) > 60_000) || (team.trip != null) || (team.campUntil > 0) || (AiCrew.busy(owner) != null) || owner.isInsideZone(ZoneId.PEACE) || (AiCrew.near(owner, 2000).size() < 2))
+		if ((now < _nextAt) || (_visit != null) || (owner.getLevel() < FROM_LEVEL) || ((now - team.foughtAt) > 60_000) || (team.trip != null) || (team.campUntil > 0) || (AiCrew.busy(owner) != null) || owner.isInsideZone(ZoneId.PEACE) || (AiCrew.near(owner, 2000).size() < 2) || AiCrewRaid.near(owner))
 		{
 			return;
 		}

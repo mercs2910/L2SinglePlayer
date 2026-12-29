@@ -35,6 +35,30 @@ final class AiBattleThrift
 		return arrowsOnly(p) || (p.isInParty() && (AiGroup.isTank(p) || AiBattleLine.bard(p)));
 	}
 
+	/** The captain, 28.12, by a raid boss: the archers shoot, a skill is only for the end (AiCrewOdds) and the last blow (overhit). */
+	static Skill blow(Player p, Monster m)
+	{
+		if (!arrowsOnly(p) || !AiCrewRaid.mine(m) || AiCrewRaid.stepping(p)) return null;
+		for (int id : p.getAutoUseSettings().getAutoSkills())
+		{
+			Skill s = AiTactics.ready(p, AiTactics.profile(p), id);
+			if (s != null && blows(p, m, s) && s.checkCondition(p, m, false)) return s;
+		}
+		return null;
+	}
+
+	static boolean blows(Player p, Monster m, Skill s)
+	{
+		return arrowsOnly(p) && AiCrewRaid.mine(m) && s.isOverhit() && !s.isMagic() && !s.isAOE()
+			&& (blows(m.getCurrentHp(), AiBattleSkills.damage(p, m, s)) || AiCrewOdds.finish(p));
+	}
+
+	/** Pure (test). The mana by a boss goes into the shots; a skill only for the last blow, the over-hit (the captain, 28.12). */
+	static boolean blows(double hp, double damage)
+	{
+		return hp <= damage;
+	}
+
 	/** A skill nobody in {@link AiBattle} ordered: stop it at the start of the cast. */
 	static boolean wasted(Player p, Skill s)
 	{
@@ -231,7 +255,7 @@ final class AiBattleThrift
 	static boolean turn(Player me, Skill s, long now)
 	{
 		if (me.getCurrentMp() < me.getStat().getMpConsume(s) + s.getMpInitialConsume()) return false;
-		if (me.getEffectList().getDanceCount() == 0 && AiBattleSet.petComing(me))
+		if (me.getEffectList().getDanceCount() == 0 && !AiCrewTrip.going(me) && !AiCrewRaid.fight(me) && AiBattleSet.petComing(me))
 		{
 			if (now - PET.computeIfAbsent(me, p -> now) < PET_MS) return false;
 		}

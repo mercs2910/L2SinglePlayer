@@ -1991,6 +1991,15 @@ public class AiBot
 		{
 			return null;
 		}
+		if (AiCrewRaid.stepping(player) || AiCrewRaid.draws(player))
+		{
+			return null;
+		}
+		final Monster raid = AiCrewRaid.focus(player);
+		if (raid != null)
+		{
+			return raid;
+		}
 		final Monster own = AiCrewFight.own(this, AiCrew.captain(this)); // Owner request 25.12: everyone his own.
 		if (own != null)
 		{
@@ -2037,6 +2046,10 @@ public class AiBot
 		// (AiAssist: the mode); a bot leader's target - as before.
 		if ((AiAssist.monster(player, leader) instanceof Creature target) && target.isMonster() && !target.isAlikeDead() && target.isAutoAttackable(player))
 		{
+			if (AiCrewRaid.waits(player, target))
+			{
+				return null;
+			}
 			return target;
 		}
 		return World.getNearestVisibleObjectInRange(player, Monster.class, THREAT_RANGE, m -> (onMe(m, leader) || onMe(m, player)) && !AiCrewFight.slept(m));

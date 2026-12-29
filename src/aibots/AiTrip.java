@@ -1694,6 +1694,12 @@ final class AiTrip
 		_trip = _trip.withoutJunk();
 		if (_toBuy.isEmpty())
 		{
+			final String marks = AiHenna.draw(me, spendable(me));
+			if (marks != null)
+			{
+				LOGGER.info("AiBot: " + _bot.getName() + " has symbols drawn: " + marks);
+				_bot.event("buy", "сделал" + _bot.getPersona().g("", "а") + " тату: " + marks);
+			}
 			nextStep();
 		}
 		_stepStarted = System.currentTimeMillis();

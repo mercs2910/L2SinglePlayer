@@ -133,7 +133,8 @@ final class AiBattleSkills
 		boolean disable = control(s);
 		boolean sleep = AiTacticsOdds.sleepKind(s);
 		boolean root = s.hasEffectType(EffectType.ROOT);
-		if (!AiBattle.normal(m) || !m.isAutoAttackable(p) || AiTacticsOdds.pvpOnly(s) || AiTactics.has(m, s)
+		// A boss and his servants resist it all: that mana is for the heals.
+		if (!AiBattle.normal(m) || AiCrewRaid.kind(m) || !m.isAutoAttackable(p) || AiTacticsOdds.pvpOnly(s) || AiTactics.has(m, s)
 			|| (disable && held(m)) || (deliberate && (!disable || AiTacticsOdds.harms(s)))
 			|| (p.getCurrentMp() - cost(s) < reserve(p, view.tactic())) || !canReach(p, m, s)) return null;
 		double base = AiTacticsOdds.landChance(p, m, s);

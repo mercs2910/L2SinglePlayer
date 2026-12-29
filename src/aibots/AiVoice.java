@@ -267,6 +267,18 @@ final class AiVoice
 		return line.codePoints().anyMatch(Character::isLetter) ? line : "";
 	}
 
+	/** Pure (test). "Фул баф" as the recognition writes it down: "Фулба", "Full Ball", "Full bar", "Дай футбол" (28.12). */
+	static String misheard(String line)
+	{
+		return line.replaceAll("(?iu)(?<!\\p{L})(?:фул+[ -]?б[аоу]\\p{L}{0,2}|футбол|full?[ -]?b[aou]\\p{L}{0,2})(?!\\p{L})", "фул баф").replaceAll("(?iu)^(?:go|gyo|гоу)[.!]*$", "го");
+	}
+
+	/** He has just said this by voice. */
+	static boolean justSaid(String text)
+	{
+		return text.equals(_lastHeard) && ((System.currentTimeMillis() - _lastHeardMs) < 3000);
+	}
+
 	/** The words of a line (letters and digits). */
 	static List<String> words(String text)
 	{
@@ -598,7 +610,7 @@ final class AiVoice
 	/** {@code POST /api/voice/say}: the line goes by {@link #decide}; a refused whisper - a system line to the player and "tell" to the helper. */
 	private static String sayJson(String body, String mode)
 	{
-		final String line = heardText(body);
+		final String line = misheard(heardText(body));
 		if (line.isEmpty())
 		{
 			return answer(false, WHY_EMPTY);

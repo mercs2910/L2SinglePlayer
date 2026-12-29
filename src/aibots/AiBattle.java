@@ -41,7 +41,12 @@ final class AiBattle
 	private static final Map<Object, AiBattle> GROUPS = new ConcurrentHashMap<>();
 	private record BuffTarget(Party party, int target, String effect) {}
 	private static final Map<BuffTarget, Long> BUFFS = new ConcurrentHashMap<>();
-	private static AiBattleJev jev;
+	private static volatile AiBattleJev jev;
+
+	static AiBattleJev jev()
+	{
+		return jev;
+	}
 	private static boolean initialized;
 	private static int pulse;
 	static boolean poleGuard;
@@ -68,6 +73,8 @@ final class AiBattle
 	private long seen, engaged;
 	private double dps;
 	private AiCrew.Team crew;
+	/** Our raid boss and his servants: the same rules, the targets and the places by {@link AiCrewRaid}. */
+	private volatile boolean raid;
 
 	static synchronized void init()
 	{
@@ -117,7 +124,7 @@ final class AiBattle
 
 	static boolean normal(Monster m)
 	{
-		return (m != null) && m.isSpawned() && !m.isAlikeDead() && !m.isRaid() && !m.isRaidMinion() && !m.isFakePlayer()
+		return (m != null) && m.isSpawned() && !m.isAlikeDead() && (!AiCrewRaid.kind(m) || AiCrewRaid.mine(m)) && !m.isFakePlayer()
 			&& m.isTargetable() && !m.isInsideZone(ZoneId.PEACE) && !m.isInsideZone(ZoneId.SIEGE);
 	}
 
@@ -270,7 +277,7 @@ final class AiBattle
 	private static Skill choose(Player p, Skill fallback)
 	{
 		if (!(p.getTarget() instanceof Monster m) || !TRACKED.containsKey(p) || !normal(m)) return fallback;
-		if (AiBattleThrift.plain(p) && AiTacticsOdds.offensive(fallback)) return null;
+		if (AiBattleThrift.plain(p) && AiTacticsOdds.offensive(fallback)) return AiBattleThrift.blow(p, m);
 		var battle = current(p);
 		if (battle == null || !coordinated(p) || !battle.view.threats.contains(m)) return fallback;
 		try
@@ -341,10 +348,12 @@ final class AiBattle
 		List<Player> party = key instanceof Party group ? List.copyOf(group.getMembers()) : List.of(anchor);
 		List<Player> actors = new ArrayList<>(), allies = new ArrayList<>();
 		crew = null;
+		raid = AiCrewRaid.fight(anchor);
+		int height = raid ? 700 : 350;
 		for (Player p : party)
 		{
 			if (p == null || !p.isOnline() || p.isAlikeDead() || p.isTeleporting() || (key(p) != key)
-				|| p.calculateDistance3D(anchor) > 1550 || Math.abs(p.getZ() - anchor.getZ()) > 350) continue;
+				|| p.calculateDistance3D(anchor) > 1550 || Math.abs(p.getZ() - anchor.getZ()) > height) continue;
 			allies.add(p);
 			var w = TRACKED.get(p);
 			if ((w != null) && w.participates()) actors.add(p);
@@ -355,7 +364,7 @@ final class AiBattle
 			}
 		}
 		if (actors.isEmpty() || (crew != null && (crew.puller != null || crew.retreatUntil > 0 || crew.campUntil > 0 ||
-			AiCrewPack.gathering(crew) || AiCrewTrip.engaged(crew) != null)))
+			AiCrewPack.gathering(crew) || (!raid && AiCrewTrip.engaged(crew) != null))))
 		{
 			end(now);
 			return;
@@ -365,12 +374,12 @@ final class AiBattle
 		{
 			if ((p.getTarget() instanceof Monster m) && normal(m) && (p.isAttackingNow() || p.isCastingNow() && p.getLastSkillCast() != null &&
 				AiTacticsOdds.offensive(p.getLastSkillCast()) || p.getAI().getIntention() == Intention.ATTACK)) engagedTargets.add(m);
-			if (p.getTarget() instanceof Creature c && c.isRaid()) { end(now); return; }
+			if (!raid && p.getTarget() instanceof Creature c && c.isRaid()) { end(now); return; }
 		}
 		List<Monster> threats = new ArrayList<>();
 		for (Monster m : World.getVisibleObjectsInRange(anchor, Monster.class, 1500))
 		{
-			if (!normal(m) || Math.abs(m.getZ() - anchor.getZ()) > 350 || !m.isAutoAttackable(anchor)
+			if (!normal(m) || Math.abs(m.getZ() - anchor.getZ()) > height || !m.isAutoAttackable(anchor)
 				|| (crew != null && AiCrewFight.ignored(crew, m))) continue;
 			Creature v = AiBot.victimOf(m);
 			Player victim = owner(v);
@@ -488,6 +497,7 @@ final class AiBattle
 	private Monster primary(List<Player> actors, List<Player> allies, List<Monster> threats, Map<Player, Integer> pressure,
 		long now, Tactic stance)
 	{
+		if (raid) return AiCrewRaid.focus(actors.stream().filter(p -> !AiGroup.isTank(p)).findFirst().orElse(actors.get(0)));
 		Player caller = null;
 		for (Player p : actors)
 		{
@@ -613,7 +623,7 @@ final class AiBattle
 		Player ally = members.stream().filter(v -> !v.isAlikeDead() && v.getCurrentHpPercent() < (view.attackers(v) >= 2 ? 85 : 73)
 			&& v.calculateDistance3D(p) < 900 && !ledger.healing(v, now) && GeoEngine.getInstance().canSeeTarget(p, v))
 			.min(Comparator.comparingInt(v -> AiBattleRules.healPriority(v.getCurrentHpPercent(), view.attackers(v)))).orElse(null);
-		if (ally == null || AiBattleThrift.spared(view, p, ally)) return;
+		if (ally == null || AiBattleThrift.spared(view, p, ally) || (raid && AiCrewRaid.enough(p, ally, ally.getCurrentHpPercent()))) return;
 		Skill s = AiTacticsPlan.heal(p, ally, ally.getCurrentHpPercent() < 48);
 		if (s != null && cast(p, ally, s, now)) ledger.healingUntil(ally, now + AiBattleSkills.castMs(p, s) + 250);
 	}
@@ -653,7 +663,7 @@ final class AiBattle
 				return;
 			}
 		}
-		Monster need = view.threats.stream().filter(m -> !AiBattleSkills.held(m) && !AiCrewFight.slept(m) &&
+		Monster need = raid ? AiCrewRaid.taunts(p, m -> taunted.containsKey(m)) : view.threats.stream().filter(m -> !AiBattleSkills.held(m) && !AiCrewFight.slept(m) &&
 			!ledger.pendingControl(m, now, false) && AiBot.victimOf(m) instanceof Player v && v != p &&
 			!AiGroup.isTank(v) && !taunted.containsKey(m) && p.calculateDistance3D(m) <= 620 &&
 			AiBattleThrift.taunt(this, p, v, m, now) && GeoEngine.getInstance().canSeeTarget(p, m))
@@ -666,7 +676,7 @@ final class AiBattle
 		Skill s = AiTactics.first(p, AiTactics.profile(p), "taunt", need, skill -> !skill.isAOE() &&
 			AiBattleSkills.canReach(p, need, skill));
 		if (s == null) return;
-		if (aura != null && AiBattleLine.gathering(p, view, aura.getAffectRange()) &&
+		if (aura != null && !(raid && !need.isRaidMinion()) && AiBattleLine.gathering(p, view, aura.getAffectRange()) &&
 			p.getCurrentMp() >= AiBattleSkills.cost(aura)) return;
 		if (cast(p, need, s, now))
 		{
@@ -687,7 +697,17 @@ final class AiBattle
 			if (p.getTarget() instanceof Monster selected && avoid(selected, now)) stop(p, selected);
 			return;
 		}
-		if (p.isInParty() && (AiGroup.isTank(p) || AiBattleLine.bard(p))) main = AiBattleLead.front(this, p, main, now);
+		if (raid)
+		{
+			if (AiCrewRaid.draws(p))
+			{
+				if (p.getAI().getIntention() == Intention.ATTACK) p.getAI().setIntentionActive();
+				p.setTarget(null); // Else the core's autoplay sends him to the boss again.
+				return;
+			}
+			if (AiGroup.isTank(p)) main = AiCrewRaid.focus(p);
+		}
+		else if (p.isInParty() && (AiGroup.isTank(p) || AiBattleLine.bard(p))) main = AiBattleLead.front(this, p, main, now);
 		if (main == null || !normal(main) || !main.isAutoAttackable(p) || p.calculateDistance3D(main) > 1500) return;
 		if (AiPilgrimQuest.letPilgrimFinish(p, main.getId()) || AiBattleLead.waits(p, main, now)
 			|| (w.bot != null && w.bot.getHunt().recovering(p) && !main.isRaid() && !main.isRaidMinion() && AiBattleLead.quiet(main)))
@@ -713,14 +733,14 @@ final class AiBattle
 		}
 		if (p.getTarget() != main) p.setTarget(main);
 		var pet = p.getSummon();
-		if (pet != null && !pet.isAlikeDead() && !pet.isCastingNow() && pet.hasAI() && pet.getAI().getAttackTarget() instanceof Monster other && other != main)
+		if (pet != null && (w.bot == null || !w.bot.getPet().holds(p)) && !pet.isAlikeDead() && !pet.isCastingNow() && pet.hasAI() && pet.getAI().getAttackTarget() instanceof Monster other && other != main)
 		{
 			pet.getAI().setIntentionActive();
 			if (GeoEngine.getInstance().canSeeTarget(pet, main)) pet.getAI().setIntentionAttack(main);
 		}
 		if (now < stepped.getOrDefault(p, 0L) || p.isMoving()) return;
 		// PlayerAI queues a move during bow wind-up and executes it after the arrow leaves.
-		if (position(p, now) || AiBattleKnot.gather(p, view, stepped, now) || p.isAttackingNow()) return;
+		if ((!raid && (position(p, now) || AiBattleKnot.gather(p, view, stepped, now))) || p.isAttackingNow()) return; // By a boss: AiCrewRaid.step.
 		boolean hand = w.bot != null ? w.bot.getHunt().handAllowed(p) : !AiGroup.isMystic(p);
 		if (hand && (p.getAI().getIntention() != Intention.ATTACK || p.getAI().getAttackTarget() != main) &&
 			p.getAI().getIntention() != Intention.CAST) p.getAI().setIntentionAttack(main);

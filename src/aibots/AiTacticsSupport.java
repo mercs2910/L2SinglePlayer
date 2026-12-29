@@ -102,7 +102,7 @@ final class AiTacticsSupport
 			}
 			final double hp = p.getCurrentHpPercent();
 			final boolean pressed = (pressure(p, 600) >= 2) || ((AiBot.victimOf(p) != null) && (AiBot.victimOf(p) == attackerOf(me))) || (p.isClanLeader() && p.isCastingNow() && AiSiege.isLeaderSealing(p));
-			if ((pressed && (hp < 85)) || (hp < 55))
+			if (((pressed && (hp < 85)) || (hp < 55)) && !AiCrewRaid.enough(me, p, hp))
 			{
 				final double score = pressed ? hp - 30 : hp;
 				if (score < bestHp)

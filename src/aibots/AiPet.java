@@ -131,6 +131,9 @@ final class AiPet
 	/** Core 07.12b: the buffer summon swap and the shots by type. */
 	private final AiPetBuffs _buffs;
 	private long _summonBlockedUntil;
+	/** Local 28.12: a servitor called in the middle of a boss fight waits beside its master so long for the buffs. */
+	private static final long DRESS_MS = 40_000;
+	private volatile long _calledAt;
 	/** Since when the best (corpse) summon waits for a corpse - after {@value #CORPSE_WAIT_MS} ms the next servitor is taken. */
 	private long _corpseWaitSince;
 	private static final long CORPSE_WAIT_MS = 120_000;
@@ -150,6 +153,47 @@ final class AiPet
 	{
 		_bot = bot;
 		_buffs = new AiPetBuffs(this, bot);
+	}
+
+	/** Local 28.12: below this it leaves the boss, with this it goes back. */
+	private static final int AWAY = 50, BACK = 85;
+	private volatile boolean _hurt;
+
+	/** The servitor stays beside its master in a boss fight: it is being buffed, or it is hurt and the master heals it away from the boss. */
+	boolean holds(Player me)
+	{
+		return hurt(me) || dressing(me);
+	}
+
+	private boolean hurt(Player me)
+	{
+		final Summon pet = me.getSummon();
+		// Only a master who can heal it and stands far from the boss himself.
+		if ((pet == null) || pet.isDead() || (AiTactics.role(me) != AiTactics.Role.SUMMONER) || !AiCrewRaid.fight(me) || me.getAllSkills().stream().noneMatch(AiPet::isHeal))
+		{
+			_hurt = false;
+			return false;
+		}
+		final boolean was = _hurt;
+		_hurt = leaves(was, pet.getCurrentHpPercent(), World.getFirstVisibleObjectInRange(pet, Monster.class, 600, m -> AiCrewRaid.kind(m) && !m.isDead() && (m.getTarget() == pet)) != null);
+		if (dbg() && (was != _hurt))
+		{
+			dbg("raid: " + pet.getName() + (_hurt ? " leaves the boss at " : " goes back at ") + pet.getCurrentHpPercent() + "% HP");
+		}
+		return _hurt;
+	}
+
+	/** Pure (test). */
+	static boolean leaves(boolean away, int hp, boolean bitten)
+	{
+		return hp < (away ? BACK : bitten ? 75 : AWAY);
+	}
+
+	/** Local 28.12 (the captain: "the new cat has no buffs"): by the boss no buffer reaches it, so it goes there dressed. */
+	private boolean dressing(Player me)
+	{
+		final Summon pet = me.getSummon();
+		return (pet != null) && ((System.currentTimeMillis() - _calledAt) < DRESS_MS) && AiCrewRaid.fight(me) && me.isInParty() && me.getParty().getMembers().stream().anyMatch(p -> AiCrewRaid.dresses(p, pet));
 	}
 
 	AiPetBuffs buffs()
@@ -497,6 +541,10 @@ final class AiPet
 		final boolean alive = (pet != null) && !pet.isDead();
 		if (alive && (me.calculateDistance3D(pet) <= 900))
 		{
+			if (holds(me))
+			{
+				pet.followOwner();
+			}
 			final boolean pressed = pet.isInCombat() || me.isInCombat() || fighting;
 			if ((pet.getCurrentHp() < (pet.getMaxHp() * (pressed ? HEAL_FIGHT : HEAL_CALM))) && cast(me, pet, best(me, s -> isHeal(s) && (!pressed || (s.getId() != AiSmithData.REPAIR))), "heal"))
 			{
@@ -549,7 +597,7 @@ final class AiPet
 			pet.followOwner(); // Left behind (a teleport, a long run): back to the owner.
 			return false;
 		}
-		if (!pet.isInCombat() && !me.isInCombat())
+		if ((!pet.isInCombat() && !me.isInCombat()) || ((me.getCurrentMpPercent() >= 40) && AiCrewRaid.fight(me)))
 		{
 			for (Skill s : me.getAllSkills())
 			{
@@ -681,7 +729,7 @@ final class AiPet
 	/** The best servitor the bot can summon now (crystals, MP, a corpse for the necromancer's). */
 	private boolean summon(Player me, long now)
 	{
-		if ((now < _summonBlockedUntil) || _bot.isUnderAttack() || me.isInCombat())
+		if ((now < _summonBlockedUntil) || me.hasSummon() /* the corpse still lies: the core refuses */ || _bot.isUnderAttack() || (me.isInCombat() && !AiCrewRaid.fight(me))) // A boss fight is long: a new one comes in it.
 		{
 			return false;
 		}
@@ -722,6 +770,7 @@ final class AiPet
 					_bot.event("pet", "призвал" + _bot.getPersona().g("", "а") + " " + s.getName().replace("Summon ", ""));
 				}
 				_summonBlockedUntil = now + 8000; // The cast runs; do not stack another order on it.
+				_calledAt = now;
 				return true;
 			}
 			// Core 17.11: one refused servitor no longer blocks the others (a corpse summon only waits for the next corpse).

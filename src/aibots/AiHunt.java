@@ -1385,6 +1385,15 @@ final class AiHunt
 		{
 			return null; // Owner report 11.12 (quiz 11.12): no new target while the bot sweeps a spoiled corpse (the core walked to the next monster).
 		}
+		if (AiCrewRaid.stepping(me) || AiCrewRaid.draws(me))
+		{
+			return null;
+		}
+		final Monster raid = AiCrewRaid.focus(me);
+		if (raid != null)
+		{
+			return raid;
+		}
 		final Monster own = AiCrewFight.own(_bot, AiCrew.captain(_bot)); // Owner request 25.12: everyone his own.
 		if (own != null)
 		{

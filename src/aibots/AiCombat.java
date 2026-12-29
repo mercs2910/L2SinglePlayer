@@ -155,6 +155,13 @@ final class AiCombat
 		401,
 		18
 	};
+	private static final int[] AGGRO_CROWD =
+	{
+		18,
+		28,
+		400,
+		401
+	};
 	private static final long PEEL_GAP_MS = 1500;
 	private static final int PEEL_RANGE = 900;
 	private volatile long _peelAt;
@@ -1319,17 +1326,23 @@ final class AiCombat
 	private boolean peel(Player me)
 	{
 		final long now = System.currentTimeMillis();
-		if (((now - _peelAt) < PEEL_GAP_MS) || !me.isInParty() || AiGroup.isSupport(me) || AiGroup.isMystic(me) || _bot.getBuffs().isDealing() || (_enemy != null))
+		if (((now - _peelAt) < PEEL_GAP_MS) || !me.isInParty() || AiGroup.isMystic(me) || _bot.getBuffs().isDealing() || (_enemy != null))
 		{
 			return false;
 		}
-		final org.l2jmobius.gameserver.entity.actor.instance.Monster mob = peelTarget(me, PEEL_RANGE);
+		final boolean raid = AiCrewRaid.fight(me);
+		final boolean bard = raid && AiBattleLine.bard(me);
+		if (AiGroup.isSupport(me) && !bard)
+		{
+			return false;
+		}
+		final org.l2jmobius.gameserver.entity.actor.instance.Monster mob = raid ? AiCrewRaid.peel(me) : peelTarget(me, PEEL_RANGE);
 		if (mob == null)
 		{
 			return false;
 		}
 		_peelAt = now;
-		for (int id : AGGRO_SKILLS)
+		for (int id : raid && AiCrewRaid.crowd(me) ? AGGRO_CROWD : AGGRO_SKILLS)
 		{
 			final Skill s = me.getKnownSkill(id);
 			if ((s == null) || me.isSkillDisabled(s) || (me.getCurrentMp() < (s.getMpConsume() + s.getMpInitialConsume())) || !recent(id, 4000))
@@ -1347,7 +1360,7 @@ final class AiCombat
 			}
 			return true;
 		}
-		if (me.getTarget() != mob)
+		if (!raid && (me.getTarget() != mob)) // By a raid boss they only provoke: the tank hits the boss, the bard the common target.
 		{
 			if (dbg())
 			{
@@ -1545,7 +1558,7 @@ final class AiCombat
 		final long now = System.currentTimeMillis();
 		final boolean siege = AiSiege.busy(_bot);
 		// Core 27.11j (user quiz 27.11, round 10): in a siege a buff every 1.5 s (between the heals and the hits).
-		if (((now - _partyBuffAt) < (siege ? SIEGE_BUFF_GAP_MS : PARTY_BUFF_GAP_MS)) || (!me.isInParty() && !siege) || !(_bot.getGroup().buffsParty() || (siege && (AiGroup.isBuffer(me) || AiBuffs.isDancer(me)))) || _bot.getBuffs().isDealing())
+		if (me.isSitting() || ((now - _partyBuffAt) < (siege ? SIEGE_BUFF_GAP_MS : PARTY_BUFF_GAP_MS)) || (!me.isInParty() && !siege) || !(_bot.getGroup().buffsParty() || (siege && (AiGroup.isBuffer(me) || AiBuffs.isDancer(me)))) || _bot.getBuffs().isDealing())
 		{
 			return false;
 		}
@@ -1577,7 +1590,11 @@ final class AiCombat
 		_partyBuffBlocked.values().removeIf(until -> until < now);
 		final boolean hasHeal = bestSkill(me, true, s -> s.hasEffectType(EffectType.HEAL)) != null;
 		final AiBuffs.Cast c = AiBuffs.nextPartyBuff(me, hasHeal, _partyBuffBlocked.keySet(), siege ? siegeAllies(me) : List.of());
-		if (c == null || (c.skill().isDance() && !AiBattleThrift.turn(me, c.skill(), now)) || (!siege && !AiBattle.claimBuff(me, c, now)))
+		if ((c != null) && !siege && !(c.skill().isDance() && AiCrewTrip.saves(me)) && AiBuffSpot.goes(me))
+		{
+			return true;
+		}
+		if (c == null || (c.skill().isDance() && (AiCrewTrip.saves(me) || !AiBattleThrift.turn(me, c.skill(), now))) || (!siege && !AiBattle.claimBuff(me, c, now)))
 		{
 			return false;
 		}
@@ -1586,6 +1603,11 @@ final class AiCombat
 		_lastPartyBuff = AiBuffs.castOnSelf(c.skill()) ? new AiBuffs.Cast(c.skill(), firstOtherMember(me, c.skill())) : c;
 		_lastPartyBuffAt = now;
 		return true;
+	}
+
+	java.util.Set<Integer> blockedBuffs()
+	{
+		return _partyBuffBlocked.keySet();
 	}
 
 	private long _spreadAt;
@@ -2025,6 +2047,7 @@ final class AiCombat
 		final Player me = _bot.getPlayer();
 		try
 		{
+			AiCrewRaid.drink(me);
 			if ((me == null) || me.isDead() || me.isTeleporting() || AiSocial.isSelling(me) || me.isCastingNow() || _bot.isEscaping())
 			{
 				return;
@@ -2041,6 +2064,21 @@ final class AiCombat
 			{
 				// It comes with a cast on the whole party and cuts his defence (owner 27.12).
 				me.getEffectList().stopSkillEffects(SkillFinishType.REMOVED, AbnormalType.BERSERKER);
+			}
+			if (me.isSitting() && AiCrewRaid.fight(me))
+			{
+				_bot.stand(); // Sitting, the core refuses every heal and the skill waits for minutes (28.12, Stepan at Cletu).
+				return;
+			}
+			if (AiCrewRaid.stepping(me) || AiCrewRaid.step(me))
+			{
+				return;
+			}
+			final Skill shield = AiCrewRaid.shield(me);
+			if (shield != null)
+			{
+				cast(me, me, shield, false);
+				return;
 			}
 			if (healAlly(me))
 			{
@@ -2080,7 +2118,7 @@ final class AiCombat
 			}
 			if (AiBattle.coordinated(me))
 			{
-				if (AiBuffs.isDancer(me) && AiBattleThrift.calm(me)) partyBuff(me);
+				if (AiBuffs.isDancer(me) ? AiBattleThrift.calm(me) : AiCrewRaid.rebuffs(me)) partyBuff(me);
 				return; // Save MP and casting time for triage, control and Recharge. Rebuff between pulls.
 			}
 			final Skill own = AiBattleSet.ownBuff(me, s -> usable(me, me, s));

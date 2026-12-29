@@ -895,7 +895,7 @@ public final class AiGoals
 			// Core 07.12b (user quiz 07.12): a resting member, or a mystic out of mana free to sit (AiMana.Step.SIT), keeps sitting while the
 			// party's fighters hold the monsters - only one it must fight (AiMana.mustFight: on it, its pet, an unheld mystic, a fighter low
 			// and alone) gets it up. The fighters pull to the camp meanwhile (AiPull) and the sitter gets the exp.
-			if ((threat != null) && (_assistResting || (_bot.getHunt().manaStep(me) == AiMana.Step.SIT)) && !_bot.getHunt().mustFight(me))
+			if ((threat != null) && !AiCrewRaid.fight(me) && (_assistResting || (_bot.getHunt().manaStep(me) == AiMana.Step.SIT)) && !_bot.getHunt().mustFight(me))
 			{
 				threat = null;
 			}

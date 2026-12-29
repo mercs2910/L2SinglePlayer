@@ -837,6 +837,11 @@ final class AiTactics
 		{
 			return; // Core 27.11e: a siege machine sent to a gate / wall stays on it (AiSiegeWar.engine), not on the owner's fight.
 		}
+		if (bot.getPet().holds(me))
+		{
+			pet.followOwner();
+			return;
+		}
 		final State st = state(bot);
 		final long now = System.currentTimeMillis();
 		if ((st.petTarget != enemy.getObjectId()) || ((now - st.lastPetOrder) > 4000))

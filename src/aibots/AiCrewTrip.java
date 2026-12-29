@@ -31,6 +31,8 @@ final class AiCrewTrip
 	/** Farther than this nobody walks: the teleport only. */
 	private static final int WALK = 25_000;
 	private static final int ARRIVE = 500;
+	/** A boss so close is the one he means. */
+	private static final int NEAR = 1600;
 	private static final long TRIP_MS = 20 * 60_000L;
 	private static final long BOSS_MS = 15 * 60_000L;
 	/** A raid boss this many levels below .. above the captain. */
@@ -54,6 +56,16 @@ final class AiCrewTrip
 		volatile long thereAt;
 		volatile Npc boss;
 		volatile boolean fight;
+		/** They get ready and wait for his word. */
+		volatile boolean hold;
+		/** The rest of the buffs is on, or he asked again: the bards may begin. */
+		volatile boolean dance;
+		volatile boolean told;
+		/** He was told that the healers still rest; when he gave his word. */
+		volatile boolean rests;
+		volatile long goAt;
+		/** Somebody still buffs. */
+		volatile long castAt;
 		volatile int blocked;
 
 		Trip(Place place, String guide, String chief)
@@ -152,7 +164,7 @@ final class AiCrewTrip
 		return Math.hypot(p.x() - owner.getX(), p.y() - owner.getY()) > WALK;
 	}
 
-	private static void window(Player owner, String title)
+	static void window(Player owner, String title)
 	{
 		final List<Place> places = AiCrew.team(owner).places;
 		final StringBuilder sb = new StringBuilder();
@@ -168,8 +180,138 @@ final class AiCrewTrip
 
 	// ---------------------------------------------------------------- the boss
 
+	/** The live raid bosses for his level, the nearest first. */
+	static java.util.stream.Stream<RaidBoss> raids(Player owner)
+	{
+		final int level = owner.getLevel();
+		return RaidBossSpawnManager.getInstance().getBosses().values().stream().filter(b -> (b != null) && b.isSpawned() && !b.isAlikeDead() && (b.getLevel() >= (level - RAID_BELOW)) && (b.getLevel() <= (level + RAID_ABOVE)) && !AiSignsRules.inDungeon(b.getX(), b.getY(), b.getZ())).sorted(Comparator.comparingDouble(b -> b.calculateDistance2D(owner)));
+	}
+
+	/** A raid boss for his level right here, {@code null} - none. */
+	static RaidBoss raidNear(Player owner)
+	{
+		return raids(owner).findFirst().filter(b -> b.calculateDistance2D(owner) < NEAR).orElse(null);
+	}
+
+	/** The crew stands by a raid boss and has not started yet. */
+	static boolean beside(Player owner)
+	{
+		return (AiCrew.team(owner).trip == null) && !AiCrew.near(owner, 6000).isEmpty() && (raidNear(owner) != null);
+	}
+
+	/** They stand ready (or get ready) and wait for his word. */
+	static boolean held(Player owner)
+	{
+		final Trip trip = AiCrew.team(owner).trip;
+		return (trip != null) && trip.hold && !trip.fight;
+	}
+
+	/** The dances last two minutes: before a boss they come after all the other buffs (AiCrewReady) or at his word. */
+	static boolean saves(Player bard)
+	{
+		final Player owner = captain(bard);
+		return (owner != null) && held(owner) && !AiCrew.team(owner).trip.dance;
+	}
+
+	static void dance(Player owner)
+	{
+		final Trip trip = AiCrew.team(owner).trip;
+		if (trip != null)
+		{
+			trip.dance = true;
+		}
+	}
+
+	/** The word is given, the last dances. */
+	static boolean going(Player bard)
+	{
+		final Player owner = captain(bard);
+		final Trip trip = owner == null ? null : AiCrew.team(owner).trip;
+		return (trip != null) && (trip.goAt > 0);
+	}
+
+	/** Somebody buffs now (or has just finished). */
+	static boolean buffing(Player owner)
+	{
+		final Trip trip = AiCrew.team(owner).trip;
+		return trip == null ? AiCrewBuff.running(owner) != null : (System.currentTimeMillis() - Math.max(trip.castAt, trip.thereAt)) < 8000;
+	}
+
+	private static Player captain(Player me)
+	{
+		final AiBot bot = AiBotManager.getInstance().getBot(me.getName());
+		return bot == null ? null : AiCrew.captain(bot);
+	}
+
+	/** "Let's go". @return {@code false} - nobody to go at */
+	static boolean start(Player owner)
+	{
+		if (!beside(owner) && !held(owner))
+		{
+			return false;
+		}
+		boss(owner);
+		return true;
+	}
+
+	/** "We get ready": the line, the buffs - and nobody starts before his word (on autobattle the tank starts by himself). @return {@code false} - no boss here */
+	static boolean prepare(Player owner)
+	{
+		final AiCrew.Team team = AiCrew.team(owner);
+		if (AiCrew.near(owner, 6000).isEmpty() || (raidNear(owner) == null) || (engaged(team) != null) || AiCrewRaid.fight(owner))
+		{
+			return false;
+		}
+		final Trip before = team.trip;
+		if ((before == null) || !before.there || (before.place.boss() == null))
+		{
+			boss(owner);
+			if ((team.trip == null) || (team.trip == before))
+			{
+				return true; // Told why.
+			}
+		}
+		team.trip.hold = !team.auto;
+		team.trip.dance = false;
+		team.trip.told = false;
+		team.trip.rests = false;
+		team.trip.goAt = 0;
+		if (team.trip.there)
+		{
+			team.trip.thereAt = team.trip.castAt = System.currentTimeMillis(); // The second time at the same boss: all anew.
+		}
+		AiCrewBuff.order(owner, null);
+		return true;
+	}
+
+	/** His word, or the autobattle: the tank starts as soon as all are ready. */
+	static void release(Player owner)
+	{
+		if (held(owner))
+		{
+			final AiCrew.Team team = AiCrew.team(owner);
+			AiCompanion.setPack(owner.getName(), ""); // One target for all is of AiCrewRaid.
+			if (AiCrewBuff.running(owner) == null)
+			{
+				AiCrewBuff.order(owner, null); // He waited long: the dances are over, they come back on the way.
+			}
+			team.trip.hold = false;
+			team.trip.goAt = team.trip.castAt = System.currentTimeMillis();
+			AiCrew.note(owner, "Танці - і починаємо.");
+		}
+	}
+
 	static void boss(Player owner)
 	{
+		if (held(owner))
+		{
+			release(owner);
+			return;
+		}
+		if (engaged(AiCrew.team(owner)) != null)
+		{
+			return; // They are at him already.
+		}
 		final List<AiBot> crew = AiCrew.near(owner, 6000);
 		if (crew.isEmpty())
 		{
@@ -178,7 +320,7 @@ final class AiCrewTrip
 		}
 		final int level = owner.getLevel();
 		final List<Place> places = new ArrayList<>();
-		final List<RaidBoss> raids = RaidBossSpawnManager.getInstance().getBosses().values().stream().filter(b -> (b != null) && b.isSpawned() && !b.isAlikeDead() && (b.getLevel() >= (level - RAID_BELOW)) && (b.getLevel() <= (level + RAID_ABOVE)) && !AiSignsRules.inDungeon(b.getX(), b.getY(), b.getZ())).sorted(Comparator.comparingDouble(b -> b.calculateDistance2D(owner))).limit(2).toList();
+		final List<RaidBoss> raids = raids(owner).limit(2).toList();
 		for (RaidBoss b : raids)
 		{
 			places.add(new Place(b.getName(), "рейд-босс, " + b.getLevel() + " уровень", b.getX(), b.getY(), b.getZ(), crew.get(places.size() % crew.size()).getName(), b, false));
@@ -196,6 +338,11 @@ final class AiCrewTrip
 			return;
 		}
 		AiCrew.team(owner).places = places;
+		if (!raids.isEmpty() && (raids.get(0).calculateDistance2D(owner) < NEAR))
+		{
+			go(owner, 0, false); // They stand by him: nothing to choose, the preparation and the fight.
+			return;
+		}
 		window(owner, "Йдемо на боса");
 		final Place p = places.get(0);
 		AiCrew.say(owner, p.who(), "капитан хочет на босса. Есть цель: " + p.name() + " (" + p.about() + "). Скажи план боя: кто держит, кто лечит, кто бьёт (сейчас вы " + AiCrewPack.about(owner.getName()) + "). Имя цели не переводи", "Є ціль: " + p.name() + ". Стаємо щільно, лікар позаду!");
@@ -342,6 +489,10 @@ final class AiCrewTrip
 		AiCompanion.setPack(owner.getName(), "");
 		final Trip trip = new Trip(place, place.who(), chief);
 		team.trip = trip;
+		if (!teleport && (place.boss() != null) && (place.boss().calculateDistance2D(owner) < NEAR))
+		{
+			return; // They stand by him already: nobody leads the way.
+		}
 		AiCrew.note(owner, "Йдемо: " + place.name() + ".");
 		if (!teleport)
 		{
@@ -382,9 +533,9 @@ final class AiCrewTrip
 		if (trip.fight)
 		{
 			final Npc boss = trip.boss;
-			if ((boss == null) || boss.isAlikeDead())
+			if ((boss == null) || boss.isAlikeDead() || (boss.isRaid() && (AiCrewRaid.fight(me))))
 			{
-				return false;
+				return false; // A raid boss: one target for all, his servants first (AiCrewRaid).
 			}
 			if (me.isSitting())
 			{
@@ -428,7 +579,7 @@ final class AiCrewTrip
 			return;
 		}
 		final boolean hunt = (trip.place.boss() != null) || trip.place.bounty();
-		if ((now - trip.since) > (hunt ? TRIP_MS + BOSS_MS : TRIP_MS))
+		if (((now - trip.since) > (hunt ? TRIP_MS + BOSS_MS : TRIP_MS)) && !(trip.fight && (trip.boss != null) && trip.boss.isInCombat()))
 		{
 			cancel(owner, "Похід затягнувся, зупиняємось тут.");
 			return;
@@ -441,7 +592,7 @@ final class AiCrewTrip
 		}
 		if (!trip.there)
 		{
-			if (owner.isTeleporting() || (Math.hypot(owner.getX() - trip.place.x(), owner.getY() - trip.place.y()) > (trip.place.boss() == null ? ARRIVE + 200 : 1600)))
+			if (owner.isTeleporting() || (Math.hypot(owner.getX() - trip.place.x(), owner.getY() - trip.place.y()) > (trip.place.boss() == null ? ARRIVE + 200 : NEAR)))
 			{
 				return;
 			}
@@ -458,6 +609,12 @@ final class AiCrewTrip
 				};
 				AiCompanion.setPack(owner.getName(), trip.chief);
 				AiCrew.say(owner, trip.guide, "вы пришли на место, которое ты предложил: " + trip.place.name() + ". Начинаете качаться. Похвастайся местом", "Прийшли! Качаємось.");
+				return;
+			}
+			AiCrew.note(owner, "Стаємо в стрій: танк попереду, за ним ближній бій, далі стрільці дугою, підтримка позаду.");
+			if (trip.hold)
+			{
+				jokes(owner, trip.place.name());
 				return;
 			}
 			AiCrew.say(owner, trip.guide, "вы у цели: " + trip.place.name() + ". Перед боем все лечатся и обновляют усиления, предупреди, что скоро начинаете", "Підлікувались, зараз почнемо.");
@@ -488,13 +645,47 @@ final class AiCrewTrip
 			}
 			AiCrew.note(owner, "Ось він: " + trip.boss.getName() + "!");
 		}
+		if (AiCrewBuff.running(owner) != null && AiCrew.near(owner, 2500).stream().anyMatch(b -> b.getPlayer().isCastingNow()))
+		{
+			trip.castAt = now;
+		}
+		final boolean buffed = ((now - trip.castAt) > 6_000) || (waited > 120_000);
 		final boolean ready = AiCrew.near(owner, 2500).stream().allMatch(b -> AiHunt.partyRested(b.getPlayer())) && AiHunt.partyRested(owner);
+		final boolean all = (waited > 12_000) && buffed && (AiCrewRaid.formed(owner) || (waited > 40_000)) && (ready || (waited > 60_000));
+		final String tank = AiCrewRaid.tankName(owner);
+		final boolean fresh = ((now - Math.max(trip.castAt, trip.thereAt)) > 180_000) || AiCrew.near(owner, 2500).stream().map(AiBot::getPlayer).noneMatch(p -> !p.isDead() && AiGroup.isSupport(p) && (p.getCurrentMpPercent() < 80));
+		if (trip.hold && all && !fresh && !trip.rests)
+		{
+			trip.rests = true;
+			AiCrew.note(owner, "Стоїмо в строю, підтримка добирає ману. Скажи «погнали», якщо чекати не хочеш.");
+		}
+		if (trip.hold && all && fresh && !trip.told && (trip.boss != null) && !trip.boss.isInCombat())
+		{
+			trip.told = true;
+			AiCrew.note(owner, "Усі готові. Скажи «погнали» або ввімкни автобій" + (tank == null ? "." : " - починає " + AiCompanion.title(tank) + "."));
+		}
 		// It came by itself: no more waiting.
-		if ((trip.boss != null) && (trip.boss.isInCombat() || ((waited > 12_000) && (ready || (waited > 60_000)))))
+		if ((trip.boss != null) && (trip.boss.isInCombat() || (trip.goAt > 0 ? ((now - trip.castAt) > 6_000) || ((now - trip.goAt) > 40_000) : all && !trip.hold)))
 		{
 			trip.fight = true;
 			AiCrew.note(owner, "До бою! Ціль: " + trip.boss.getName() + ".");
-			AiCrew.say(owner, null, "начинается бой с целью " + trip.boss.getName() + ", крикни боевой клич", "В атаку!");
+			AiCrew.say(owner, tank, tank == null ? "начинается бой с целью " + trip.boss.getName() + ", крикни боевой клич" : "ты танк и ведёшь бой с боссом " + trip.boss.getName() + ". Скажи, что начинаешь: собираешь всех на себя, а остальные бьют сначала его прислугу", tank == null ? "В атаку!" : "Починаю! Збираю всіх на себе, спершу б'ємо прислугу.");
+		}
+	}
+
+	/** Two lines before a boss, no more: one is sure, the other is not. */
+	private static void jokes(Player owner, String boss)
+	{
+		final List<AiBot> crew = new ArrayList<>(AiCrew.near(owner, 3000));
+		Collections.shuffle(crew);
+		if (crew.isEmpty())
+		{
+			return;
+		}
+		AiCrew.say(owner, crew.get(0).getName(), "вы строитесь перед рейд-боссом " + boss + ". Пошути уверенно и по-свойски, в духе «щас загасим РБ»", "Зараз загасимо РБ!");
+		if (crew.size() > 1)
+		{
+			ThreadPool.schedule(() -> AiCrew.say(owner, crew.get(1).getName(), "вы строитесь перед рейд-боссом " + boss + ", товарищ только что похвастался, что вы его загасите. Пошути в ответ с сомнением, в духе «или щас сами отхватим»", "Або зараз самі отримаємо."), 7000);
 		}
 	}
 

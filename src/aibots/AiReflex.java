@@ -144,6 +144,10 @@ final class AiReflex
 			want.add(1177);
 		}
 		want.removeIf(id -> AiBattleKit.off(player, id));
+		if (AiCrewRaid.saves(player))
+		{
+			want.clear();
+		}
 		if (!autoSkills.equals(want))
 		{
 			autoSkills.clear();

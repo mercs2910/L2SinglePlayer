@@ -6,7 +6,6 @@ package org.l2jmobius.gameserver.aibots;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -140,12 +139,20 @@ final class AiCrewGear
 					continue;
 				}
 				final long[] gains = all.stream().mapToLong(o -> (o != from) && TRIED.containsKey(item.getObjectId() + ">" + o.player().getObjectId()) ? 0 : gain(o, item, g)).toArray();
+				if ((gains[0] < AiWorth.REAL) && (from.bot() != null))
+				{
+					gains[0] = 0; // The captain is not loaded with things for later.
+				}
 				final int to = taker(gains);
 				if ((to < 0) || ((to == 0) && ((from.bot() == null) || !free(owner))) || TRIED.containsKey(item.getObjectId() + ">" + all.get(to).player().getObjectId()))
 				{
 					continue; // Nobody needs it, or the captain keeps it.
 				}
 				final One one = all.get(to);
+				if ((gains[to] < AiWorth.REAL) && ((gains[to] <= gains[all.indexOf(from)]) || ((from.bot() == null) && later(from, g, item))))
+				{
+					continue; // For later: it waits as well where it is.
+				}
 				if ((one.bot() != null) && (one.player().isCastingNow() || one.player().isAttackingNow()))
 				{
 					continue; // The next look: he puts it on at once.
@@ -177,43 +184,44 @@ final class AiCrewGear
 		return best;
 	}
 
+	/** How much stronger the piece makes him (millionths); below {@link AiWorth#REAL} - no use now, but he will wear it: a part of a better set, or the next grade. */
 	private static long gain(One one, Item item, AiData.Gear g)
 	{
-		if (((one.bot() != null) && (AiCrewGearDesk.manual(one.player().getObjectId(), System.currentTimeMillis()) != null)) || !AiSocial.wearable(one.player(), item))
+		final Player p = one.player();
+		if (((one.bot() != null) && (AiCrewGearDesk.manual(p.getObjectId(), System.currentTimeMillis()) != null)) || !AiSocial.wearable(p, item))
 		{
 			return 0;
 		}
-		final long[] worn = one.bot() == null ? withBag(one, item) : one.worn();
-		final Item hand = one.bot() == null ? one.player().getActiveWeaponInstance() : null;
-		final AiData.Gear mine = hand == null ? null : AiData.getGear(hand.getId());
-		if ((mine != null) && mine.kind().equals(g.kind()) && g.slot().equals("weapon") && (g.grade() <= AiBrain.gradeForLevel(one.player().getLevel())) && (g.price() > mine.price()))
+		if (g.kind().equals("BOW") && archer(one.profile()) && (p.getLevel() < BOW_LEVEL) && (p.getActiveWeaponItem() != null) && !p.getActiveWeaponItem().isBow())
 		{
-			return g.price(); // The captain fights with what he likes: a better one of the same kind is his, whatever his class.
-		}
-		if (g.kind().equals("BOW") && archer(one.profile()) && (one.player().getLevel() < BOW_LEVEL) && (one.player().getActiveWeaponItem() != null) && !one.player().getActiveWeaponItem().isBow())
-		{
-			final AiData.Gear held = AiData.getGear(one.player().getActiveWeaponItem().getId());
+			final AiData.Gear held = AiData.getGear(p.getActiveWeaponItem().getId());
 			return (g.grade() == 0) && ((held == null) || (g.price() >= (held.price() * 3L))) ? g.price() : 0; // A good early bow is worth a try.
 		}
-		final int slot = AiBrain.worstSlot(g.slot(), worn);
-		final long score = AiBrain.score(g, one.profile(), one.player().getLevel());
-		return (slot < 0) || (score <= 0) || !AiBrain.slotOpen(one.profile(), g) ? 0 : Math.max(0, score - worn[slot]);
+		// The captain fights with what he likes: a better one of the same kind is his, whatever his class.
+		final AiData.Gear mine = (one.bot() != null) || (p.getActiveWeaponInstance() == null) ? null : AiData.getGear(p.getActiveWeaponInstance().getId());
+		final long gain = AiWorth.gain(p, one.profile(), g, item, (mine != null) && g.slot().equals("weapon") && mine.kind().equals(g.kind()));
+		return (gain > 0) || (one.bot() == null) || !later(one, g, item) ? gain : 1;
 	}
 
-	/** The captain puts his things on when he likes: what he keeps in the bag for himself counts as worn, {@code but} the piece in question. */
-	private static long[] withBag(One one, Item but)
+	/** The same for a piece nobody has yet ({@link AiCrewWish}); {@code bot} - {@code null} for the captain. */
+	static long wants(AiBot bot, Player p, AiData.Gear g)
 	{
-		final long[] worn = one.worn().clone();
-		for (Item i : one.player().getInventory().getItems())
+		if ((g.temp() > 0) || !wearable(p, g.id()) || ((bot != null) && (AiCrewGearDesk.manual(p.getObjectId(), System.currentTimeMillis()) != null)))
 		{
-			final AiData.Gear g = i.isEquipped() || (i == but) || !AiSocial.wearable(one.player(), i) ? null : AiData.getGear(i.getId());
-			final int slot = g == null ? -1 : AiBrain.worstSlot(g.slot(), worn);
-			if (slot >= 0)
-			{
-				worn[slot] = Math.max(worn[slot], AiBrain.score(g, one.profile(), one.player().getLevel()));
-			}
+			return 0;
 		}
-		return worn;
+		final AiData.Gear mine = (bot != null) || (p.getActiveWeaponInstance() == null) ? null : AiData.getGear(p.getActiveWeaponInstance().getId());
+		return AiWorth.gain(p, AiSocial.profile(p), g, null, (mine != null) && g.slot().equals("weapon") && mine.kind().equals(g.kind()));
+	}
+
+	/** A piece of the next grade for his class he has nothing like. */
+	private static boolean later(One one, AiData.Gear g, Item item)
+	{
+		if ((g.grade() != (AiBrain.gradeForLevel(one.player().getLevel()) + 1)) || (AiBrain.score(g, one.profile(), 99) <= 0))
+		{
+			return false;
+		}
+		return one.player().getInventory().getItems().stream().filter(i -> i != item).map(i -> AiData.getGear(i.getId())).noneMatch(h -> (h != null) && h.slot().equals(g.slot()) && (h.grade() == g.grade()) && (AiBrain.score(h, one.profile(), 99) >= AiBrain.score(g, one.profile(), 99)));
 	}
 
 	private static boolean give(Player owner, One from, One to, Item item, long now)
@@ -237,6 +245,14 @@ final class AiCrewGear
 			return true;
 		}
 		wear(to.bot(), p);
+		if (!item.isEquipped())
+		{
+			if (from != to)
+			{
+				AiCrew.note(owner, "Здобич: " + name + " поки береже " + AiCompanion.title(p.getName()) + ", знадобиться згодом.");
+			}
+			return true;
+		}
 		AiCrew.note(owner, "Здобич: " + name + " дістається тому, кому потрібніше: " + AiCompanion.title(p.getName()) + ".");
 		if ((now - TALKED_AT.getOrDefault(owner.getObjectId(), 0L)) > TALK_MS)
 		{
@@ -250,14 +266,15 @@ final class AiCrewGear
 	private static void wear(AiBot bot, Player p)
 	{
 		final AiBrain.Profile profile = AiSocial.profile(p);
-		final Item bow = p.getInventory().getItems().stream().filter(i -> i.getItemType() == WeaponType.BOW).max(Comparator.comparingLong(i -> AiBrain.score(AiData.getGear(i.getId()), profile, p.getLevel()))).orElse(null);
-		if ((bow != null) && !bow.isEquipped() && archer(profile))
+		if (archer(profile))
 		{
-			final int grade = AiData.getGear(bow.getId()).grade();
-			arrows(p, grade, FEW_ARROWS);
-			if (p.getInventory().getInventoryItemCount(AiBrain.arrowFor(grade), -1) <= 0)
+			for (Item bow : p.getInventory().getItems())
 			{
-				return;
+				final AiData.Gear g = bow.isEquipped() || (bow.getItemType() != WeaponType.BOW) ? null : AiData.getGear(bow.getId());
+				if ((g != null) && (AiWorth.gain(p, profile, g, bow, false) >= AiWorth.REAL))
+				{
+					arrows(p, g.grade(), FEW_ARROWS);
+				}
 			}
 		}
 		bot.equipBestNow();
@@ -363,7 +380,7 @@ final class AiCrewGear
 			{
 				continue; // Includes refused deposits and partial stacks reserved for crafting.
 			}
-			if (i.isEquipped() || AiCrewGearDesk.kept(i))
+			if (i.isEquipped() || AiCrewGearDesk.kept(i) || helps(owner, i))
 			{
 				continue;
 			}
@@ -398,12 +415,28 @@ final class AiCrewGear
 		{
 			return; // The profession first, no dreams of gear.
 		}
+		final String marks = AiCrewGearDesk.manual(p.getObjectId(), System.currentTimeMillis()) != null ? null : AiHenna.draw(p, p.getAdena());
+		if (marks != null)
+		{
+			AiCrew.note(owner, AiCompanion.title(p.getName()) + " робить тату за свої: " + marks + ".");
+		}
 		final Ware dream = dream(wares, AiSocial.equippedScores(p, profile)[0]);
 		final Integer before = dream == null ? DREAMS.remove(p.getName()) : DREAMS.put(p.getName(), dream.id());
 		if ((dream != null) && (dream.price() > p.getAdena()) && ((before == null) || (before != dream.id())))
 		{
 			AiCrew.note(owner, AiCompanion.title(p.getName()) + " збирає на " + ItemData.getInstance().getTemplate(dream.id()).getName() + ": є " + p.getAdena() + " з " + dream.price() + ".");
 		}
+	}
+
+	/** Somebody of the crew or the captain gets stronger with it: not for sale, {@link #share} hands it over. */
+	private static boolean helps(Player owner, Item item)
+	{
+		final AiData.Gear g = AiData.getGear(item.getId());
+		if ((g == null) || (g.temp() > 0) || !item.isTradeable())
+		{
+			return false;
+		}
+		return (gain(One.of(null, owner), item, g) > 0) || AiCrew.crew(owner).stream().anyMatch(b -> gain(One.of(b, b.getPlayer()), item, g) > 0);
 	}
 
 	/** Buys what he lacks for his own adena, {@code keep} of it stays. @return what was bought */
@@ -557,6 +590,10 @@ final class AiCrewGear
 			{
 				continue;
 			}
+			if ((worn[slot] > 1) && (AiWorth.gain(p, profile, g, null, false) < AiWorth.REAL) && ((AiBrain.planSet(profile, g, p.getLevel()) <= 0) || waits(p, profile, g, score)))
+			{
+				continue; // Dearer, not stronger. A part of the set of his class he may buy ahead, once.
+			}
 			final long price = price(g);
 			if ((price > 0) && (price < Integer.MAX_VALUE) && (!g.kind().equals("BOW") || (p.getLevel() >= BOW_LEVEL)))
 			{
@@ -564,6 +601,13 @@ final class AiCrewGear
 			}
 		}
 		return out;
+	}
+
+	/** Such a part lies in his bag already, or has no place under a full armor. */
+	private static boolean waits(Player p, AiBrain.Profile profile, AiData.Gear g, long score)
+	{
+		final AiWorth.Piece chest = AiWorth.worn(p)[1];
+		return (g.slot().equals("legs") && (chest != null) && AiData.getGear(chest.id()).full()) || p.getInventory().getItems().stream().filter(i -> !i.isEquipped()).map(i -> AiData.getGear(i.getId())).anyMatch(h -> (h != null) && h.slot().equals(g.slot()) && (AiBrain.score(h, profile, p.getLevel()) >= score));
 	}
 
 	private static boolean wearable(Player p, int id)
@@ -583,17 +627,14 @@ final class AiCrewGear
 	/** What the worn pieces cost, by {@link AiBrain#SLOTS}. */
 	private static long[] prices(Player p)
 	{
-		final Map<Long, Long> byScore = new HashMap<>();
-		final AiBrain.Profile profile = AiSocial.profile(p);
-		for (Item i : p.getInventory().getItems())
+		final AiWorth.Piece[] worn = AiWorth.worn(p);
+		final long[] out = new long[worn.length];
+		for (int i = 0; i < worn.length; i++)
 		{
-			final AiData.Gear g = i.isEquipped() ? AiData.getGear(i.getId()) : null;
-			if (g != null)
-			{
-				byScore.put(Math.max(1, AiBrain.score(g, profile, p.getLevel())), (long) g.price());
-			}
+			final AiWorth.Piece w = (i == 2) && (worn[2] == null) ? worn[1] : worn[i]; // A full armor is the legs too.
+			out[i] = w == null ? 0 : AiData.getGear(w.id()).price();
 		}
-		return java.util.Arrays.stream(AiSocial.equippedScores(p, profile)).map(s -> byScore.getOrDefault(s, 0L)).toArray();
+		return out;
 	}
 
 	/**

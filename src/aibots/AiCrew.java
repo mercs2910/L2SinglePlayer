@@ -17,6 +17,7 @@ import org.l2jmobius.commons.util.Rnd;
 import org.l2jmobius.gameserver.entity.World;
 import org.l2jmobius.gameserver.entity.actor.Creature;
 import org.l2jmobius.gameserver.entity.actor.Player;
+import org.l2jmobius.gameserver.entity.actor.instance.Monster;
 import org.l2jmobius.gameserver.entity.actor.enums.player.MacroType;
 import org.l2jmobius.gameserver.entity.actor.enums.player.ShortcutType;
 import org.l2jmobius.gameserver.entity.actor.holders.player.Macro;
@@ -65,6 +66,11 @@ final class AiCrew
 		volatile int raised;
 		volatile long idleSince;
 		volatile String puller;
+		/** The servant or the boss all of the crew hit (AiCrewRaid). */
+		volatile Monster raidFocus;
+		/** The raid fight: since when, and when it was last seen. */
+		volatile long raidAt;
+		volatile long raidSeen;
 		volatile Creature prey;
 		volatile boolean dragging;
 		volatile long preySince;
@@ -102,6 +108,8 @@ final class AiCrew
 		volatile long wolfAskedAt;
 		/** The hero without a crew was shown the choice of the pack at this entry. */
 		volatile Player offered;
+		/** The hero the crew has greeted at this entry: one voice for all. */
+		Player greeted;
 		final java.util.Set<String> fewArrows = ConcurrentHashMap.newKeySet();
 		final Map<Integer, Long> outOfReach = new ConcurrentHashMap<>();
 	}
@@ -135,6 +143,7 @@ final class AiCrew
 		}
 		_started = true;
 		AiCrewLife.load();
+		AiCrewLessons.load();
 		installHandlers();
 		ThreadPool.scheduleAtFixedRate(AiCrew::tick, 10_000, 1000);
 	}
@@ -270,6 +279,23 @@ final class AiCrew
 		AiBotManager.getInstance().tells(bot, owner, outcome + ". Одной короткой фразой", plain);
 	}
 
+	/** The captain is back in the game: this one joins his party, and one of them all says hello - once per entry. */
+	static void welcome(Player owner, AiBot bot)
+	{
+		gather(owner, bot);
+		final Team team = team(owner);
+		synchronized (team)
+		{
+			if (team.greeted == owner)
+			{
+				return;
+			}
+			team.greeted = owner;
+		}
+		// They are beside him by then: say() takes one who is near.
+		ThreadPool.schedule(() -> say(owner, null, "капитан только что вошёл в игру, вы все уже у него в пати и рядом. Поприветствуй его за всех, по-свойски", "О, капітан! Ми всі тут."), 6000);
+	}
+
 	/** A line of the game itself, in his chat window. */
 	static void note(Player owner, String text)
 	{
@@ -281,8 +307,11 @@ final class AiCrew
 	 * AiBotManager.heard, a line of a live player in the general / party chat, by voice or whispered to his companion.
 	 * @return {@code true} = an order of the crew, done here
 	 */
-	static boolean onChat(Player sender, ChatType type, Player target, String text)
+	static boolean onChat(Player sender, ChatType type, Player target, String said)
 	{
+		// Typed with the wrong keyboard ("фул ,fa"), but an order all the same.
+		final String typed = AiCrewWords.layout(said);
+		final String text = (AiCrewWords.parse(said) == null) && (AiCrewWords.parse(typed) != null) ? typed : said;
 		if (((type != ChatType.GENERAL) && (type != ChatType.PARTY) && (type != ChatType.WHISPER)) || AiBotManager.getInstance().isBot(sender))
 		{
 			return false;
@@ -296,9 +325,32 @@ final class AiCrew
 			AiBotManager.getInstance().crewHeard(sender, text);
 			return true;
 		}
-		final AiCrewWords.Order order = AiCrewWords.parse(text);
+		if (!crew(sender).isEmpty() && AiCrewLessons.heard(sender, text))
+		{
+			AiBotManager.getInstance().crewHeard(sender, text);
+			return true;
+		}
+		if ((type != ChatType.WHISPER) && AiCrewWords.prepare(text) && AiCrewTrip.prepare(sender))
+		{
+			AiBotManager.getInstance().crewHeard(sender, text);
+			return true;
+		}
+		final AiCrewWords.Order order = AiCrewLessons.parse(sender.getName(), text);
+		if (((order == null) || AiCrewWords.vague(order, text)) && !crew(sender).isEmpty() && AiCrewLessons.ask(sender, type, target, text, order))
+		{
+			return true;
+		}
+		if ((order == null) && AiCrewWords.start(text) && (type != ChatType.WHISPER) && AiCrewTrip.start(sender))
+		{
+			AiBotManager.getInstance().crewHeard(sender, text);
+			return true;
+		}
 		if ((order == null) || (crew(sender).isEmpty() && (order.cmd() != AiCrewWords.Cmd.SQUAD) && (order.cmd() != AiCrewWords.Cmd.MENU) && (order.cmd() != AiCrewWords.Cmd.WOLF_OFF) && (order.cmd() != AiCrewWords.Cmd.PROF_OFF) && (order.cmd() != AiCrewWords.Cmd.QUEST_OFF)))
 		{
+			if ((order == null) && !crew(sender).isEmpty() && (AiCrewEar.ask(sender, type, target, text) || (((AiBattle.jev() == null) || !AiBattle.jev().ready()) && unheard(sender, text))))
+			{
+				return true;
+			}
 			return false;
 		}
 		final String who = (order.who() == null) && (type == ChatType.WHISPER) ? target.getName() : order.who();
@@ -309,6 +361,18 @@ final class AiCrew
 			return true;
 		}
 		return run(sender, new AiCrewWords.Order(order.cmd(), who, order.number(), order.what()));
+	}
+
+	/** By a boss a short word is an order the microphone spoilt: asked again at once, no jokes about it. */
+	static boolean unheard(Player sender, String text)
+	{
+		if (!AiVoice.justSaid(text) || (AiVoice.words(text).size() > 3) || AiCrewLessons.talk(text) || !AiCrewRaid.near(sender) || crew(sender).isEmpty())
+		{
+			return false;
+		}
+		AiBotManager.getInstance().crewHeard(sender, text);
+		AiSocial.say(crew(sender).get(0).getPlayer(), ChatType.PARTY, "Не розчули, повтори.");
+		return true;
 	}
 
 	/** @return {@code false} - it means nothing now (the usual way takes the line) */
@@ -383,6 +447,7 @@ final class AiCrew
 			case NORMAL -> stance(owner, Stance.NORMAL, who);
 			case PLACES -> AiCrewTrip.places(owner);
 			case BOSS -> AiCrewTrip.boss(owner);
+			case WISH -> AiCrewWish.show(owner);
 			case GOAL -> AiCrewLife.goals(owner);
 			case GOAL_LEVEL -> AiCrewLife.goalLevel(owner, order.number());
 			case GOAL_ADENA -> AiCrewLife.goalAdena(owner, order.number(), null);
@@ -428,6 +493,19 @@ final class AiCrew
 				AiCrewQuest.cancel(owner, order.what() != null ? order.what() : who);
 			}
 			case TACTIC -> AiCrewTactics.wish(owner, order.what());
+			case BUFF ->
+			{
+				AiCrewTrip.dance(owner); // He asks while they wait before a boss: the dances too.
+				AiCrewBuff.order(owner, order.what());
+			}
+			case BUFF_OFF ->
+			{
+				if (!AiCrewBuff.stop(owner))
+				{
+					return false;
+				}
+				note(owner, "Бригада: баф зупинено.");
+			}
 		}
 		return true;
 	}
@@ -525,10 +603,25 @@ final class AiCrew
 			return false;
 		}
 		final Team team = team(owner);
-		return AiCrewRivals.crewTick(bot, me, owner) || AiCrewTrip.crewTick(bot, me, owner, team) || AiCrewFight.pullTick(bot, me, owner, team) || AiCrewPack.crowdTick(bot, me, owner, team);
+		return AiCrewRivals.crewTick(bot, me, owner) || AiCrewRaid.tick(bot, me, owner) || AiCrewTrip.crewTick(bot, me, owner, team) || AiCrewFight.pullTick(bot, me, owner, team) || AiCrewPack.crowdTick(bot, me, owner, team);
 	}
 
 	// ---------------------------------------------------------------- the tick
+
+	/** The captain, 28.12: a servitor of the crew stays until it is dismissed or falls, and eats no crystals. */
+	private static void keep(Player owner)
+	{
+		final List<Player> all = new ArrayList<>(List.of(owner));
+		crew(owner).stream().map(AiBot::getPlayer).filter(java.util.Objects::nonNull).forEach(all::add);
+		for (Player p : all)
+		{
+			if (p.getSummon() instanceof org.l2jmobius.gameserver.entity.actor.instance.Servitor s)
+			{
+				s.setLifeTimeRemaining(s.getLifeTime());
+				s.setItemConsumeInterval(0);
+			}
+		}
+	}
 
 	private static void tick()
 	{
@@ -579,8 +672,12 @@ final class AiCrew
 				{
 					team.foughtAt = now;
 				}
+				keep(p);
 				AiCrewFight.tick(p, team, now);
 				AiCrewTrip.tick(p, team, now);
+				AiCrewReady.tick(p, now);
+				AiCrewOdds.tick(p, now);
+				AiCrewWish.tick(p, team, now);
 				AiCrewLife.tick(p, team, now);
 				AiCrewPack.tick(p, team, now);
 				AiCrewRivals.schedule(p, team, now);
@@ -834,7 +931,7 @@ final class AiCrew
 		sb.append(head("Бій"));
 		sb.append(grid("Качаємось", "pack", "Врозсип", "spread", "Мій асист", "assist", team.puller == null ? "Тягни" : "Не тягни", "pull", "Приспи", "sleep", "Відступ", "retreat", "За мною", "follow", "Обережно", "stance CAREFUL", "Звичайно", "stance NORMAL", "Жорстко", "stance HARD"));
 		sb.append(head("Пригоди"));
-		sb.append(grid("Куди підемо", "places", "На боса", "boss", "Ціль вечора", "goal menu", "Суперники", "fight", "Привал", "camp", "Хто набив", "score", "Парі", "bet menu", "Збір", "gather", "Чекайте", "stay"));
+		sb.append(grid("Куди підемо", "places", "На боса", "boss", "Кому що треба", "wish", "Ціль вечора", "goal menu", "Суперники", "fight", "Привал", "camp", "Хто набив", "score", "Парі", "bet menu", "Збір", "gather", "Чекайте", "stay"));
 		window(owner, "Бригада", sb.toString());
 	}
 

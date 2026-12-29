@@ -508,6 +508,7 @@ final class AiCrewFight
 
 	static void auto(Player owner, boolean on, String chief)
 	{
+		AiCrewBuff.auto(owner);
 		final AiCrew.Team team = AiCrew.team(owner);
 		if (!on)
 		{
@@ -532,6 +533,11 @@ final class AiCrewFight
 		drive(owner);
 		final String leads = AiCompanion.picker(owner.getName());
 		AiCrew.note(owner, "Автобій увімкнено. Веде " + AiCompanion.title(leads) + ", твоїм персонажем керує сервер.");
+		if (AiCrewTrip.held(owner))
+		{
+			AiCrewTrip.release(owner); // The tank says the rest when he starts.
+			return;
+		}
 		AiCrew.say(owner, leads, "капитан отошёл от клавиатуры, его персонаж дерётся сам, а ты ведёшь пачку и выбираешь цели. Прими командование", "Командую я. Бийте мою ціль!");
 		if (owner.isInsideZone(ZoneId.PEACE))
 		{
@@ -596,9 +602,18 @@ final class AiCrewFight
 		{
 			return foe;
 		}
+		if (AiCrewRaid.stepping(owner))
+		{
+			return null;
+		}
+		final Monster raid = AiCrewRaid.focus(owner);
+		if (raid != null)
+		{
+			return raid;
+		}
 		final AiCrew.Team team = AiCrew.team(owner);
 		final Creature boss = AiCrewTrip.engaged(team);
-		if (boss != null)
+		if ((boss != null) && !boss.isRaid())
 		{
 			return boss;
 		}
@@ -704,6 +719,10 @@ final class AiCrewFight
 		if (owner.isTeleporting() || (team.campUntil > 0))
 		{
 			return;
+		}
+		if (AiCrewRaid.step(owner))
+		{
+			return; // Under the autobattle he keeps the distance as the others do.
 		}
 		final Creature want = target(owner);
 		owner.getAutoPlaySettings().setNextTargetMode(want instanceof Player ? 2 : (want != null) && want.isRaid() ? 0 : 1);

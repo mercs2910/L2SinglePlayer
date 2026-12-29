@@ -537,6 +537,12 @@ final class AiCompanionService
 		}
 		if (absence == AiCompanionCall.Absence.Act.GREET)
 		{
+			if (AiCrew.crew(boss).contains(bot))
+			{
+				AiCrew.welcome(boss, bot); // Local 28.12: the captain begins where he left, with his pack beside him.
+				startCall(bot, owner, 0, 0, 0, true);
+				return true;
+			}
 			AiSocial.whisper(me, boss, Math.hypot(me.getX() - AiCompanion.HOME_X, me.getY() - AiCompanion.HOME_Y) <= AiCompanion.HOME_NEAR ? AiCompanionWords.SAY_BACK_ON_SQUARE : AiCompanionWords.SAY_BACK_WAITING);
 		}
 		// c. Every round: the owner's level and the kit of his grade (hers only - AiCompanionBody.levelTo and AiCompanionKit.serve check it); whether to see the buffer.

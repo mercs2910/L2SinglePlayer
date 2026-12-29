@@ -217,7 +217,7 @@ public final class AiSignsRules
 	/** {@code true} if the player may enter a dungeon of this kind now. */
 	public static boolean canEnter(Player player, boolean necro)
 	{
-		return whyNot(player, necro) == null;
+		return (whyNot(player, necro) == null) && !AiSocial.townsWith(List.of(necro ? NECRO_GUIDE : CATA_GUIDE)).isEmpty(); // Without the guides (Scripts.xml) the bots have no way in.
 	}
 
 	/** The week's state in a short English line (the guides' windows, the GM page). */

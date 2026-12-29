@@ -17,6 +17,17 @@ public class CrewTest
 		check(text, want, got);
 	}
 
+	private static void buff(String text, String want)
+	{
+		final AiCrewWords.Order o = AiCrewWords.parse(text);
+		check(text, want, o == null ? "null" : o.cmd() + (o.what() == null ? "" : " " + o.what()));
+	}
+
+	private static AiWorth.Numbers worth(double pAtk, double mSpd, double pDef)
+	{
+		return new AiWorth.Numbers(pAtk, 350, 80, 1, 0, 80, 200, mSpd, 20, 2500, 1000, 5, pDef, 200, 80, 0, 0, 130, 1500);
+	}
+
 	private static void check(String what, Object want, Object got)
 	{
 		if (!String.valueOf(want).equals(String.valueOf(got)))
@@ -47,6 +58,85 @@ public class CrewTest
 
 	public static void main(String[] args) throws Exception
 	{
+		buff("дайте фул баф", "BUFF");
+		buff("Дай full баф", "BUFF");
+		buff("фулбаф", "BUFF");
+		buff("баф", "BUFF");
+		buff("киньте баф", "BUFF");
+		buff("бафайте", "BUFF");
+		buff("накиньте тільки на біг", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("тільки на біг", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("Киньте усім на ману і на біг", "BUFF WIND_WALK,BERSERKER,SONG_WIND,BLESSED_SOUL");
+		buff("киньте всім на біг і ману", "BUFF WIND_WALK,BERSERKER,SONG_WIND,BLESSED_SOUL");
+		buff("дайте на швидкість атаки", "BUFF HASTE");
+		buff("Ауріель, кинь на біг", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("дай баф на хп", "BUFF BLESSED_BODY");
+		buff("накинь на бег", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("Всем бафы на скорость раздай", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("Всем бафы на скорость раздайте: берс, э-э-э, песню на скорость", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("И берство же", "BUFF +BERSERKER");
+		lessons();
+		buff("дай віндволк", "BUFF WIND_WALK");
+		buff("і берс теж", "BUFF +BERSERKER");
+		buff("дай берс", "BUFF BERSERKER");
+		buff("и на ману тоже", "BUFF +BLESSED_SOUL");
+		buff("ще на захист", "BUFF +SHIELD");
+		buff("бард, станцюй на біг", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("берс", "null");
+		buff("і на ману не вистачає", "null");
+		buff("і біжимо", "RETREAT");
+		buff("у мене берс спав", "null");
+		buff("Відступаємо, киньте на біг", "RETREAT");
+		buff("Не тягни, баф спав", "PULL_OFF");
+		buff("давай приспи берсерка", "SLEEP");
+		buff("Привал, давай на ману почекаємо", "CAMP");
+		buff("Мене ще не бафнули, дайте баф", "BUFF");
+		buff("Не забудьте баф", "null");
+		buff("не бафайте на ману, тільки на біг", "null");
+		buff("Дайте швидкість", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("дай скорость", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("дай баф скорости", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("Дайте швидкість, берс", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("повісь на біг", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("давай на атаку", "null");
+		buff("На атаку!", "null");
+		buff("давай на захист хіла", "null");
+		buff("Давай зачекаємо на ману", "null");
+		buff("дай зброю на крит", "null");
+		buff("дай банку на хп", "null");
+		buff("на ману чекаємо", "null");
+		buff("На скорость проходим", "null");
+		buff("Дякую за баф на біг", "null");
+		buff("у мене фул баф вже є", "null");
+		buff("У нас повний баф, поїхали", "null");
+		buff("давай без бафа", "null");
+		buff("Давай потім баф", "null");
+		buff("баф всім", "BUFF");
+		buff("бафи всім, будь ласка", "BUFF");
+		buff("Потрібен баф", "BUFF");
+		buff("забафайте мене", "BUFF");
+		buff("Раскидай бафы", "BUFF");
+		buff("додай берс", "BUFF +BERSERKER");
+		buff("а ще берс", "BUFF +BERSERKER");
+		buff("и берса тоже дайте", "BUFF +BERSERKER");
+		buff("Ще берсерк!", "null");
+		buff("давай на берсерка", "null");
+		buff("швидкість", "null");
+		buff("мана", "null");
+		buff("Киньте усім на ману і на біг, щоб ми швиденько підбігли, і поки добігаємо до місця локації, у нас уже мана була фулова", "BUFF WIND_WALK,BERSERKER,SONG_WIND,BLESSED_SOUL");
+		buff("не тягни, поки баф не дали", "PULL_OFF");
+		buff("не треба бафів", "BUFF_OFF");
+		buff("дай крит", "BUFF FOCUS,DEATH_WHISPER");
+		buff("слухайте, пацани, дайте нормальний баф на біг", "BUFF WIND_WALK,BERSERKER,SONG_WIND");
+		buff("досить бафати", "BUFF_OFF");
+		buff("не бафайте", "BUFF_OFF");
+		buff("у мене баф спав", "null");
+		buff("де наш бафер", "null");
+		buff("бафнись", "null");
+		buff("назбираємо на лук", "GOAL_WEAPON BOW");
+		buff("який у нас баф?", "null");
+		buff("біжимо", "RETREAT");
+		buff("на місці", "null");
 		check("new game", null, AiNewGame.refusal(true, false));
 		check("new game: starting", true, AiNewGame.refusal(false, false) != null);
 		check("new game: playing", true, AiNewGame.refusal(true, true) != null);
@@ -81,6 +171,11 @@ public class CrewTest
 		order("жорстко, без пауз", "HARD");
 		order("Куди підемо?", "PLACES");
 		order("куда пойдем качаться?", "PLACES");
+		order("Кому що треба?", "WISH");
+		order("кому что нужно", "WISH");
+		order("де вибити кращий шмот?", "WISH");
+		order("куди підемо по шмот?", "WISH");
+		order("що треба робити?", "-");
 		order("Йдемо на боса", "BOSS");
 		order("пойдем на рейд босса", "BOSS");
 		order("візьмемо 10 рівень", "GOAL_LEVEL 10");
@@ -193,6 +288,15 @@ public class CrewTest
 		worn[0] = 600;
 		prices[0] = 100;
 		check("dream", bow, AiCrewGear.dream(shop, worn[0]));
+		final AiHenna.Dyes weak = new AiHenna.Dyes(46, List.of(1, 1, 2));
+		final AiHenna.Dyes full = new AiHenna.Dyes(56, List.of(3, 4, 5));
+		final List<AiHenna.Dyes> dyes = List.of(weak, full);
+		check("no symbols yet", null, AiHenna.next(dyes, 45, List.of()));
+		check("the first symbols", weak, AiHenna.next(dyes, 46, List.of()));
+		check("drawn already", null, AiHenna.next(dyes, 55, List.of(2, 1, 1)));
+		check("stronger symbols", full, AiHenna.next(dyes, 56, List.of(2, 1, 1)));
+		check("stronger than the level", null, AiHenna.next(dyes, 46, List.of(5, 4, 3)));
+		check("the captain's own symbols", null, AiHenna.next(dyes, 60, List.of(9)));
 		check("the weapon first", bow, AiCrewGear.pick(shop, worn, prices, 1200));
 		check("the best he can pay", top, AiCrewGear.pick(shop, worn, prices, 6000));
 		check("saves for the weapon", null, AiCrewGear.pick(shop, worn, prices, 900));
@@ -373,6 +477,94 @@ public class CrewTest
 		check("a kill that costs something is the killer's own", "false false true true false", AiCrewQuest.shared(415) + " " + AiCrewQuest.shared(334) + " " + AiCrewQuest.risky(420, 20589) + " " + AiCrewQuest.risky(224, 27090) + " " + AiCrewQuest.risky(420, 20600));
 		final java.util.Set<String> page = new java.util.LinkedHashSet<>(List.of("a", "b", "c"));
 		check("his click, what moves, the first", "c b a null", AiCrewQuest.choose(page, java.util.Set.of(), "c", java.util.Set.of("b")) + " " + AiCrewQuest.choose(page, java.util.Set.of(), "x", java.util.Set.of("b")) + " " + AiCrewQuest.choose(page, java.util.Set.of("b"), null, java.util.Set.of("b")) + " " + AiCrewQuest.choose(page, page, null, java.util.Set.of()));
+	}
+
+	/** He says it once, adds what they missed, and next time the first words are enough. */
+	private static void lessons()
+	{
+		final String me = "Tester";
+		final AiCrewBuff.Order run = AiCrewBuff.next(me, null, "WIND_WALK", 0);
+		final AiCrewBuff.Order more = AiCrewBuff.next(me, run, "+BERSERKER", 0);
+		check("an addition is a lesson, the same again is none", "true false", AiCrewBuff.learns(run, more, "+BERSERKER") + " " + AiCrewBuff.learns(more, AiCrewBuff.next(me, more, "+BERSERKER", 0), "+BERSERKER"));
+		AiCrewLessons.put(me, more.base(), AiCrewLessons.key(more.only()));
+		check("the tank provokes before he is overtaken", "true false", AiCrewRaid.slips(71301, 68223) + " " + AiCrewRaid.slips(80000, 68223));
+		check("a hurt servitor leaves, comes back healed", "true false true false true", AiPet.leaves(false, 49, false) + " " + AiPet.leaves(false, 60, false) + " " + AiPet.leaves(true, 60, false) + " " + AiPet.leaves(true, 85, false) + " " + AiPet.leaves(false, 70, true));
+		final AiWorth.Role shoot = AiWorth.role("ARCHER", false, false), hold = AiWorth.role("TANK", false, true), heal = AiWorth.role("HEALER", true, false);
+		org.l2jmobius.gameserver.config.PlayerConfig.MAX_PATK_SPEED = 1500;
+		org.l2jmobius.gameserver.config.PlayerConfig.MAX_MATK_SPEED = 1999;
+		org.l2jmobius.gameserver.config.PlayerConfig.MAX_PCRIT_RATE = 500;
+		org.l2jmobius.gameserver.config.PlayerConfig.MAX_MCRIT_RATE = 200;
+		final AiWorth.Numbers now = worth(400, 300, 400), sharp = worth(480, 300, 400), thick = worth(400, 300, 480), quick = worth(400, 360, 400);
+		check("a stronger bow is worth it to the archer, hardly to the healer", "true false", (AiWorth.worth(shoot, sharp, 46) > (AiWorth.worth(shoot, now, 46) * AiWorth.edge(shoot, true, false))) + " " + (AiWorth.worth(heal, sharp, 46) > AiWorth.worth(heal, now, 46)));
+		check("armor means more to the tank, casting speed to the healer", "true true", ((AiWorth.worth(hold, thick, 46) / AiWorth.worth(hold, now, 46)) > (AiWorth.worth(shoot, thick, 46) / AiWorth.worth(shoot, now, 46))) + " " + (AiWorth.worth(heal, quick, 46) > AiWorth.worth(heal, now, 46)));
+		check("a set is not broken for a trifle", true, AiWorth.edge(hold, false, true) > AiWorth.edge(hold, false, false));
+		final long g = 1_000_000_000L;
+		check("nobody buys what is weaker than the worn one, and still wants the better", (g + 50) + " " + (g + 10) + " " + (g + 10) + " " + ((2 * g) + 5), AiWorth.lift(g + 10, List.of(g + 50, g + 90), g + 70) + " " + AiWorth.lift(g + 10, List.of((2 * g) + 5), (2 * g) + 9) + " " + AiWorth.lift(g + 10, List.of(), Long.MAX_VALUE) + " " + AiWorth.lift(g + 10, List.of((2 * g) + 5), Long.MAX_VALUE));
+		final AiCrewWish.Prize a = new AiCrewWish.Prize("Bow", 13, "ти", 5), b = new AiCrewWish.Prize("Bow", 13, "Робін", 8), rare = new AiCrewWish.Prize("Ring", 0.2, "ти", 50), none = new AiCrewWish.Prize("Robe", 20, "ти", 0);
+		check("what a boss drops - to whom it helps most", "[Bow 13% - Робін +8%]", AiCrewWish.best(List.of(a, b, rare, none)).stream().map(AiCrewWish.Prize::text).toList());
+		final AiCrewOdds.Sample lost = new AiCrewOdds.Sample(0, 230_000, 2600, 900), lostNow = new AiCrewOdds.Sample(40_000, 200_000, 2000, 700);
+		check("the lost fight at Cletu is seen as lost, the won one as won", "LOSE WIN LOSE", AiCrewOdds.verdict(AiCrewOdds.need(lost, lostNow), AiCrewOdds.left(2600, 2000, 40_000), true) + " " + AiCrewOdds.verdict(80, 400, true) + " " + AiCrewOdds.verdict(80, 400, false));
+		check("dry archers take longer", "20 35", (int) AiCrewOdds.need(new AiCrewOdds.Sample(0, 3000, 0, 9000), new AiCrewOdds.Sample(10_000, 2000, 0, 8900)) + " " + (int) AiCrewOdds.need(new AiCrewOdds.Sample(0, 3000, 0, 200), new AiCrewOdds.Sample(10_000, 2000, 0, 100)));
+		check("out of mana is not 'the buffs are done'", "true false true", AiCrewReady.noMana(18, .15) + " " + AiCrewReady.noMana(25, .15) + " " + AiCrewReady.noMana(62, .6));
+		check("next time both, 'only' is only", "[WIND_WALK, BERSERKER] [WIND_WALK]", AiCrewBuff.next(me, null, "WIND_WALK", 0).only() + " " + AiCrewBuff.next(me, null, "=WIND_WALK", 0).only());
+		check("the keyboard", "фул баф фул баф баф", AiCrewWords.layout("фул ,fa") + " " + AiCrewWords.layout("aek ,fa") + " " + AiCrewWords.layout("баф"));
+		check("the voice", "фул баф|фул баф|фул баф|фул баф|Дай фул баф|Дай фул баф всім|го|фулпак", String.join("|", java.util.stream.Stream.of("Фулба", "Full Ball", "Full bar", "Full buff", "Дай футбол", "Дай фулл бафф всім", "Go!", "фулпак").map(AiVoice::misheard).toList()));
+		check("the line before a boss", "-450 -370 0 110 | 110 -110 220 | -110 0 110", AiCrewRaid.depth(true, true, false) + " " + AiCrewRaid.depth(false, true, false) + " " + AiCrewRaid.depth(false, false, false) + " " + AiCrewRaid.depth(false, false, true) + " | " + AiCrewRaid.side(0, 3, true) + " " + AiCrewRaid.side(1, 3, true) + " " + AiCrewRaid.side(2, 3, true) + " | " + AiCrewRaid.side(0, 3, false) + " " + AiCrewRaid.side(1, 3, false) + " " + AiCrewRaid.side(2, 3, false));
+		check("over everything", "true [BERSERKER] false", AiCrewBuff.next(me, AiCrewBuff.next(me, null, null, 0), "+BERSERKER", 0).full() + " " + AiCrewBuff.next(me, AiCrewBuff.next(me, null, null, 0), "+BERSERKER", 0).only() + " " + run.full());
+		check("only", "=WIND_WALK,BERSERKER,SONG_WIND", AiCrewLessons.parse(me, "лише на біг").what());
+		check("forget the last", "WIND_WALK null", AiCrewLessons.forget(me, "забудь", System.currentTimeMillis()) + " " + AiCrewLessons.get(me, "WIND_WALK"));
+		check("nothing to forget", "null null", AiCrewLessons.forget(me, "забудь", System.currentTimeMillis()) + " " + AiCrewLessons.forget(me, "Клер, не забудь про квест", 0));
+		for (String said : List.of("Запам'ятай: розгін — це біг, берс і мана", "запомни разгон это бег берс и мана", "Каель, запам'ятай, розгін - біг, берс і мана"))
+		{
+			final String[] l = AiCrewLessons.taught(said);
+			check(said, "WIND_WALK,BERSERKER,SONG_WIND,BLESSED_SOUL", l == null ? null : l[1]);
+			AiCrewLessons.put(me, l[0], l[1]);
+		}
+		check("no lesson", "null null null", AiCrewLessons.taught("запам'ятай: стоп — це біг") + " " + AiCrewLessons.taught("запам'ятай: завтра — це п'ятниця") + " " + AiCrewLessons.taught("запам'ятай це місце"));
+		for (String said : List.of("дай розгін", "всім розгон, будь ласка", "бафніть розгін"))
+		{
+			final AiCrewWords.Order o = AiCrewLessons.parse(me, said.replace("розгон", "розгін"));
+			check(said, "BUFF WIND_WALK,BLESSED_SOUL,BERSERKER,SONG_WIND", o == null ? "-" : o.cmd() + " " + o.what());
+		}
+		check("his word elsewhere", "null", String.valueOf(AiCrewLessons.parse(me, "який був гарний розгін на трасі")));
+		check("forget by name", "розгін", AiCrewLessons.forget(me, "забудь про розгін", 0));
+		for (String said : List.of("запам'ятай, коли я кажу розгін, то це біг і берс", "запам'ятай коли кажу розгін це біг", "запам'ятай слово розгін це біг", "запомни розгін это значит бег и берс", "розгін, запомни: розгін - бег"))
+		{
+			final String[] l = AiCrewLessons.taught(said);
+			check(said, "розгін WIND_WALK,BERSERKER,SONG_WIND", l == null ? null : l[0] + " " + l[1]);
+		}
+		for (String said : List.of("запам'ятай розгін це повний баф", "запомни розгін это полный баф"))
+		{
+			final String[] l = AiCrewLessons.taught(said);
+			check(said, "розгін||", l == null ? null : String.join("|", l));
+		}
+		check("every buff of a list", "бойовий режим|HASTE,P_ATK,FOCUS,DEATH_WHISPER| по бойовому|VAMPIRIC,FOCUS,DEATH_WHISPER,BERSERKER|чіпси", String.join("|", AiCrewLessons.taught("запам'ятай бойовий режим це атака, крит і швидкість атаки")) + " " + String.join("|", AiCrewLessons.taught("запам'ятай: по-бойовому — це крит, вампірик, чіпси, берс")));
+		check("not to be taught", "null null", AiCrewLessons.taught("запам'ятай баф це біг") + " " + AiCrewLessons.taught("запам'ятай клер це мана"));
+		AiCrewLessons.put(me, "розгін", "WIND_WALK");
+		check("with others", "+WIND_WALK =WIND_WALK WIND_WALK,BLESSED_SOUL =BERSERKER", AiCrewLessons.parse(me, "ще розгін").what() + " " + AiCrewLessons.parse(me, "тільки розгін").what() + " " + AiCrewLessons.parse(me, "дай розгін і ману").what() + " " + AiCrewLessons.parse(me, "лише берс").what());
+		check("do not forget", "null null null розгін", AiCrewLessons.forget(me, "Не забудьте розгін!", 0) + " " + AiCrewLessons.forget(me, "не забудь", System.currentTimeMillis()) + " " + AiCrewLessons.forget(me, "не забудь баф на біг", 0) + " " + AiCrewLessons.forget(me, "забудь слово розгін", 0));
+		check("a buff nobody knows here goes to the model", "true false false", AiCrewWords.vague(AiCrewWords.parse("бафніть грейтер шилд"), "бафніть грейтер шилд") + " " + AiCrewWords.vague(AiCrewWords.parse("дайте фул баф, пацани"), "дайте фул баф, пацани") + " " + AiCrewWords.vague(AiCrewWords.parse("баф всім"), "баф всім"));
+		AiCrewLessons.put(me, "SHIELD", "HASTE,SHIELD");
+		AiCrewLessons.put(me, "SHIELD", "HASTE,FOCUS,SHIELD");
+		check("one word takes back the whole lesson", "SHIELD null", AiCrewLessons.forget(me, "забудь", System.currentTimeMillis()) + " " + AiCrewLessons.get(me, "SHIELD"));
+		check("let's go", "true true true false false false", AiCrewWords.start("го") + " " + AiCrewWords.start("Ну все, погнали!") + " " + AiCrewWords.start("валимо його") + " " + AiCrewWords.start("го в Гіран") + " " + AiCrewWords.start("го?") + " " + AiCrewWords.start("вперед не йдіть"));
+		for (String s : List.of("Починаємо бити РБ", "Начинаем бить РБ", "Погнали, валимо боса!", "бий РБ", "давай починай", "Б'ємо РБ", "все, починаємо"))
+		{
+			check("start: " + s, "true false", AiCrewWords.start(s) + " " + AiCrewWords.prepare(s));
+		}
+		check("blows by a boss: only the last one", "false true", AiBattleThrift.blows(9000, 500) + " " + AiBattleThrift.blows(400, 500));
+		check("the room to a boss", "-150.0 100.0", AiCrewRaid.room(300, 450) + " " + AiCrewRaid.room(900, 450));
+		check("how sure Jev has to be", "true false true false", AiCrewEar.sure(new AiBattleJev.Choice("START", 0.54)) + " " + AiCrewEar.sure(new AiBattleJev.Choice("RETREAT", 0.54)) + " " + AiCrewEar.sure(new AiBattleJev.Choice("RETREAT", 0.9)) + " " + AiCrewEar.sure(null));
+		for (String s : List.of("Готуємся до атаки, до РБ", "Готуємось до бою", "готовимся к РБ", "Приготувались!", "бойове построєніє", "Пацани, стаємо в стрій", "підготовка до РБ"))
+		{
+			check("get ready: " + s, "false true", AiCrewWords.start(s) + " " + AiCrewWords.prepare(s));
+		}
+		for (String s : List.of("не починаємо", "не готуємось", "всі його", "готуємось?", "бити чи не бити", "готуйте баф", "РБ", "всі на рб"))
+		{
+			check("neither: " + s, "false false", AiCrewWords.start(s) + " " + AiCrewWords.prepare(s));
+		}
+		check("the model", "+WIND_WALK,BERSERKER|null||null", String.join("|", java.util.stream.Stream.of("{\"buff\":true,\"full\":false,\"add\":true,\"slots\":[\"WIND_WALK\",\"BERSERKER\",\"NONSENSE\"]}", "{\"buff\":false,\"full\":true,\"add\":false,\"slots\":[]}", "{\"buff\":true,\"full\":true,\"add\":false,\"slots\":[]}", "{\"buff\":true,\"full\":false,\"add\":false,\"slots\":[]}").map(j -> String.valueOf(AiCrewLessons.read(AiData.parseJson(j)))).toList()));
+		check("whom to ask", "true false true false", AiCrewWords.buffish("накиньте баф для забігу", false) + " " + AiCrewWords.buffish("і політ теж", false) + " " + AiCrewWords.buffish("і політ теж", true) + " " + AiCrewWords.buffish("клер привіт", true));
 	}
 
 	private static AiData.Zone zone(int id, String name, int x, int level)

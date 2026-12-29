@@ -618,7 +618,8 @@ final class AiBuffs
 			{
 				return k; // Stronger than ours: ours would be refused.
 			}
-			if ((k.getAbnormalLevel() >= s.getAbnormalLevel()) && (info.getTime() >= keep))
+			// A herb is not renewed early (the captain, 28.12): the core brings the buff under it back, and without one ours comes when it ends.
+			if ((k.getAbnormalLevel() >= s.getAbnormalLevel()) && ((info.getTime() >= keep) || (!fresh && k.isAbnormalInstant())))
 			{
 				return k;
 			}
@@ -745,7 +746,8 @@ final class AiBuffs
 			{
 				return true;
 			}
-			if ((k.getAbnormalLevel() >= s.getAbnormalLevel()) && (info.getTime() >= keep))
+			// A herb is not renewed early (the captain, 28.12): the core brings the buff under it back, and without one ours comes when it ends.
+			if ((k.getAbnormalLevel() >= s.getAbnormalLevel()) && ((info.getTime() >= keep) || (!fresh && k.isAbnormalInstant())))
 			{
 				return true;
 			}
@@ -5983,6 +5985,11 @@ final class AiBuffs
 		{
 			return null;
 		}
+		if (allies.isEmpty() && AiCrewBuff.silent(me))
+		{
+			return null; // Local 28.12: the crew buffs only by the captain's word.
+		}
+		final Set<Slot> only = AiCrewBuff.only(me);
 		final double mpKeep = hasHeal ? me.getMaxMp() * 0.35 : 0;
 		// Core 15.11f (user: "live players first"): a live member of the party is buffed before the bots.
 		final List<Player> members = new ArrayList<>(me.isInParty() ? me.getParty().getMembers() : List.of(me));
@@ -5990,6 +5997,14 @@ final class AiBuffs
 		// stands nearly naked (risen after a resurrection) first, then the healers, the damage dealers, the tanks, the buffers; a live
 		// player before a bot of the same rank; the siege allies after the party, by the same order.
 		members.sort(java.util.Comparator.comparingInt(AiBuffs::buffRank).thenComparing(m -> AiBotManager.getInstance().isBot(m)));
+		if (me.isInParty() && allies.isEmpty() && (only != null))
+		{
+			final Cast named = AiBattleSet.next(me, members, blocked, 0, only);
+			if ((named != null) || !AiCrewBuff.full(me))
+			{
+				return named;
+			}
+		}
 		if (me.isInParty() && allies.isEmpty() && isDancer(me) && me.getKnownSkill(AiRhythms.POWER) != null)
 		{
 			return AiRhythms.next(me, members, blocked);
@@ -6006,7 +6021,7 @@ final class AiBuffs
 		members.addAll(others);
 		if (me.isInParty() && allies.isEmpty())
 		{
-			return AiBattleSet.next(me, members, blocked, hasHeal ? me.getMaxMp() * AiBattleSet.kept(me) : 0);
+			return AiBattleSet.next(me, members, blocked, hasHeal ? me.getMaxMp() * AiBattleSet.kept(me) : 0, null);
 		}
 		for (Player m : members)
 		{

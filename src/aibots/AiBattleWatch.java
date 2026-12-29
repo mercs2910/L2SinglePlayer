@@ -151,7 +151,7 @@ final class AiBattleWatch
 		long now = System.currentTimeMillis();
 		boolean ordered = event.getCaster() == player && event.getTarget() instanceof Monster m && battle != null && battle.ledger.isOwner(player, m, skill, now);
 		if (!ordered && event.getCaster() == player && event.getTarget() instanceof Monster foe && AiBattle.normal(foe)
-			&& AiBattleThrift.wasted(player, skill)) return STOP;
+			&& AiBattleThrift.wasted(player, skill) && !AiBattleThrift.blows(player, foe, skill)) return STOP;
 		if (!ordered && !participates()) return null;
 		if (skill.isAOE() && (AiTacticsOdds.harms(skill) || AiTacticsOdds.control(skill)) && event.getTargets() != null)
 		{
