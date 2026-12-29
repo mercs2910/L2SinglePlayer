@@ -385,7 +385,8 @@ public class SignsCrewTest
 		{
 			fails.add("C10 AiHunt.findTarget: the crew's crowd rule inside");
 		}
-		if (!body(hunt, "Creature autoPlayTarget(Player me, Creature core)").contains("(picked instanceof Monster pm) && AiPull.crewCrowded(_bot, me, pm)"))
+		if (!body(hunt, "Creature autoPlayTarget(Player me, Creature core)").contains("chooseAutoPlayTarget(me, core)")
+			|| !body(hunt, "private Creature chooseAutoPlayTarget(Player me, Creature core)").contains("(picked instanceof Monster pm) && AiPull.crewCrowded(_bot, me, pm)"))
 		{
 			fails.add("C10b AiHunt.autoPlayTarget: no crowd for the autoplay of the leader inside");
 		}

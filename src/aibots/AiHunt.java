@@ -287,8 +287,8 @@ final class AiHunt
 	}
 
 	/**
-	 * ADR-0129: the nearest monster the bot may take now, as the core's autoplay chooses it, with the bot's own refusals; the geodata only for
-	 * the two nearest. {@code null} - none (the wider search is {@link #seekNow}).
+	 * ADR-0129: the nearest monster the bot may take now, as the core's autoplay chooses it, with the bot's own refusals; check the whole
+	 * visible group before considering a detour. {@code null} - none (the wider search is {@link #seekNow}).
 	 */
 	Monster nearestFree(Player me, int range)
 	{
@@ -296,23 +296,7 @@ final class AiHunt
 		final Set<Integer> questMobs = (zone != null) && (zone == _questZone) ? _questMobs : Set.of();
 		final Set<Integer> farmMobs = (zone != null) && (zone == _farmZone) ? _farmMobs : Set.of();
 		final boolean any = me.isInParty() || (questMobs.isEmpty() && farmMobs.isEmpty()); // Alone on a quest / a farm: its monsters, not the nearest.
-		Monster blocked = null; // Behind a wall: the next nearest one.
-		for (int i = 0; i < 2; i++)
-		{
-			final Monster not = blocked;
-			final Monster m = World.getNearestVisibleObjectInRange(me, Monster.class, range, o -> (o != not) && (any || questMobs.contains(o.getId()) || farmMobs.contains(o.getId())) && !o.isAlikeDead() && !o.isRaid() && !o.isRaidMinion() && o.isTargetable() && (Math.abs(o.getZ() - me.getZ()) < 800) && !_pickIgnore.containsKey(o.getObjectId()) && ((AiBot.victimOf(o) == null) || AiBot.onMe(o, me)) && o.isAutoAttackable(me) && !o.isInsideZone(ZoneId.PEACE) && !tooStrong(me, o) && !killedMe(me, o) && (pickAccess(o, me) == AiHuntPick.Access.OPEN));
-			if (m == null)
-			{
-				return null;
-			}
-			final GeoEngine geo = GeoEngine.getInstance();
-			if (geo.canSeeTarget(me, m) && geo.canMoveToTarget(me.getX(), me.getY(), me.getZ(), m.getX(), m.getY(), m.getZ(), me.getInstanceId()))
-			{
-				return m;
-			}
-			blocked = m;
-		}
-		return null;
+		return AiBattlePath.nearest(me, World.getVisibleObjectsInRange(me, Monster.class, range, o -> (any || questMobs.contains(o.getId()) || farmMobs.contains(o.getId())) && !o.isAlikeDead() && !o.isRaid() && !o.isRaidMinion() && o.isTargetable() && (Math.abs(o.getZ() - me.getZ()) < 800) && !_pickIgnore.containsKey(o.getObjectId()) && ((AiBot.victimOf(o) == null) || AiBot.onMe(o, me)) && o.isAutoAttackable(me) && !o.isInsideZone(ZoneId.PEACE) && !tooStrong(me, o) && !killedMe(me, o) && (pickAccess(o, me) == AiHuntPick.Access.OPEN)));
 	}
 
 	/**
@@ -489,7 +473,7 @@ final class AiHunt
 			{
 				break;
 			}
-			if (GeoEngine.getInstance().canSeeTarget(me, m) && _bot.getMove().canReach(m.getX(), m.getY(), m.getZ()) && (me.isInParty() || (World.getVisibleObjectsInRange(m, Monster.class, CROWD_RANGE, o -> !o.isAlikeDead() && o.isAggressive()).size() < 2)))
+			if (AiBattlePath.direct(me, m, AiBattlePath.radius(me, m, me.getPhysicalAttackRange())) && (me.isInParty() || (World.getVisibleObjectsInRange(m, Monster.class, CROWD_RANGE, o -> !o.isAlikeDead() && o.isAggressive()).size() < 2)))
 			{
 				if (dbg())
 				{
@@ -1641,7 +1625,12 @@ final class AiHunt
 		final WorldObject leaderTarget = ofPair != null ? ofPair : member ? leader.getTarget() : null;
 		final boolean ownOnly = _bot.getGroup().supportOnly();
 		final long now = System.currentTimeMillis();
-		final List<Monster> left = new ArrayList<>(press);
+		// Preserve the party's choice of victim and skill priorities among attackers we can engage.
+		final List<Monster> left = new ArrayList<>();
+		for (var option : AiBattlePath.options(me, press, press.size()))
+		{
+			left.add(option.mob());
+		}
 		while (!left.isEmpty())
 		{
 			final List<Press> view = new ArrayList<>(left.size());
@@ -2163,7 +2152,7 @@ final class AiHunt
 	/** Core 04.12 (AiBot.findThreat, a party member in ASSIST): a monster hitting the pet of the bot or of its party, nearest; or {@code null}. */
 	static Monster petThreat(Player player, int range)
 	{
-		return World.getNearestVisibleObjectInRange(player, Monster.class, range, m -> (AiBot.victimOf(m) instanceof org.l2jmobius.gameserver.entity.actor.Summon s) && !s.isDead() && ((s.getOwner() == player) || (player.isInParty() && (s.getOwner() != null) && player.getParty().containsPlayer(s.getOwner()))));
+		return AiBattlePath.nearest(player, World.getVisibleObjectsInRange(player, Monster.class, range, m -> (AiBot.victimOf(m) instanceof org.l2jmobius.gameserver.entity.actor.Summon s) && !s.isDead() && ((s.getOwner() == player) || (player.isInParty() && (s.getOwner() != null) && player.getParty().containsPlayer(s.getOwner())))));
 	}
 
 	/** Core 04.12: {@code p} (or his pet) attacks {@code pet} right now. */
@@ -2595,6 +2584,13 @@ final class AiHunt
 			dropPick("");
 			return null;
 		}
+		if (AiBattlePath.unavailable(player, m))
+		{
+			dropPick("no combat route");
+			_seekNow = true;
+			letGo(player, m);
+			return null;
+		}
 		if (pick.hold().over(now))
 		{
 			dropPick("not on the way to it any more");
@@ -2708,11 +2704,21 @@ final class AiHunt
 				mobs.add(new AiHuntPick.Mob(id, AiHuntPick.weight(dist, extra.applyAsDouble(m) - (held == AiHuntPick.Held.MATE ? AiHuntPick.HELP_BONUS : 0), habit.seed(), id), high.test(m), access));
 			}
 		}
-		final AiHuntPick.Mob best = AiHuntPick.choose(mobs, id ->
+		mobs.sort(AiHuntPick.ORDER);
+		final var ordered = mobs.stream().map(m -> byId.get(m.id())).toList();
+		final Map<Integer, Double> cost = new java.util.HashMap<>();
+		int open = 0;
+		while ((open < mobs.size()) && (mobs.get(open).access() == AiHuntPick.Access.OPEN))
 		{
-			final Monster m = byId.get(id);
-			return _bot.getMove().canReach(m.getX(), m.getY(), m.getZ());
-		}, Rnd.nextDouble());
+			open++;
+		}
+		for (var option : AiBattlePath.preferred(player, ordered, AiHuntPick.CHECKS, open))
+		{
+			cost.put(option.mob().getObjectId(), option.extra());
+		}
+		mobs.removeIf(m -> !cost.containsKey(m.id()));
+		mobs.replaceAll(m -> new AiHuntPick.Mob(m.id(), m.weight() + cost.get(m.id()), m.high(), m.access()));
+		final AiHuntPick.Mob best = AiHuntPick.choose(mobs, id -> true, Rnd.nextDouble());
 		final Monster pick = best == null ? null : byId.get(best.id());
 		_pickHolder = null;
 		if (pick != null)
@@ -4989,7 +4995,7 @@ final class AiHunt
 			focusPress(player, press);
 			return true;
 		}
-		final Monster mob = World.getNearestVisibleObjectInRange(player, Monster.class, SEEK_RANGE, m -> !m.isAlikeDead() && _questMobs.contains(m.getId()));
+		final Monster mob = AiBattlePath.nearest(player, World.getVisibleObjectsInRange(player, Monster.class, SEEK_RANGE, m -> !m.isAlikeDead() && _questMobs.contains(m.getId())));
 		if (mob != null)
 		{
 			_queue.sawMob(now);
@@ -5827,7 +5833,8 @@ final class AiHunt
 			takePick(player, monster); // ADR-0108 (owner quiz 24.12): claimed - the other bots choose another one.
 		}
 		final double d = player.calculateDistance2D(monster);
-		if ((d <= ENGAGE_RANGE) && GeoEngine.getInstance().canSeeTarget(player, monster))
+		final int radius = AiBattlePath.radius(player, monster, AiBattlePath.range(player));
+		if ((d <= ENGAGE_RANGE) && AiBattlePath.direct(player, monster, radius))
 		{
 			final Pick pick = _pick;
 			if (human && (pick != null) && (pick.mob() == monster))
@@ -5856,7 +5863,16 @@ final class AiHunt
 		{
 			letGo(player, old); // ADR-0108: the autoplay would run to the dropped one (not hit yet - the callers check).
 		}
-		if (_bot.getMove().go(monster.getX(), monster.getY(), monster.getZ(), 300, TO_MOB + monster.getName()) == AiMove.Result.BLOCKED)
+		// A 300-unit stopping radius can end on the wrong side of the wall. Keep AiMove's danger checks.
+		final var route = d <= ENGAGE_RANGE ? AiBattlePath.plan(player, monster, radius) : null;
+		if ((d <= ENGAGE_RANGE) && (route == null))
+		{
+			if (human) dropPick("no combat route");
+			_seekNow = true;
+			return;
+		}
+		final Location to = route == null ? monster.getLocation() : route.step();
+		if (_bot.getMove().go(to.getX(), to.getY(), to.getZ(), route == null ? 300 : 8, TO_MOB + monster.getName()) == AiMove.Result.BLOCKED)
 		{
 			if (_bot.getMove().blockedByDeadly())
 			{
@@ -5968,8 +5984,7 @@ final class AiHunt
 		}
 		// The wishes of the bot and the crowd around the monster, on top of the distance.
 		final ToDoubleFunction<Monster> extra = m -> (crowd.getOrDefault(m, 0) >= 2 ? CROWD_PENALTY : 0) - (spoils && AiData.isSpoilable(m.getId()) ? SPOIL_TARGET_BONUS : 0) - (questMobs.contains(m.getId()) ? QUEST_TARGET_BONUS : 0) - (farmMobs.contains(m.getId()) ? FARM_TARGET_BONUS : 0) - (fat.test(m) ? AiFatMobs.TARGET_BONUS : 0); // ADR-0116: the x2-x4 monsters of a melee fighter.
-		// Owner 10.12 (quiz 10.12): the monsters not below the bot's level first (in the same order, the 5 nearest of them checked), a lower
-		// one (the 5 nearest) only when none of them can be reached; a quest monster and one that fights the bot count with the first.
+		// Within the clear approaches, give the usual priority to high-level, quest, farm and attacking monsters.
 		final Predicate<Monster> high = m -> notBelow(m.getLevel(), aim) || fat.test(m) || questMobs.contains(m.getId()) || farmMobs.contains(m.getId()) || AiBot.onMe(m, player);
 		final Comparator<Monster> priority = artisanPriority(player);
 		if (human)
@@ -5979,23 +5994,10 @@ final class AiHunt
 		found.sort(Comparator.comparingDouble(m -> player.calculateDistance2D(m) + extra.applyAsDouble(m)));
 		if (priority != null)
 		{
-			found.sort(priority); // Stable within each shortage rank. Keep the usual level and reachability checks.
+			found.sort(priority); // Stable within each shortage rank.
 		}
 		final List<Monster> ordered = higherFirst(found, high);
-		int highChecked = 0;
-		int lowChecked = 0;
-		for (Monster m : ordered)
-		{
-			if (high.test(m) ? (highChecked++ >= 5) : (lowChecked++ >= 5))
-			{
-				continue;
-			}
-			if (_bot.getMove().canReach(m.getX(), m.getY(), m.getZ()))
-			{
-				return m;
-			}
-		}
-		return null;
+		return AiBattlePath.first(player, ordered);
 	}
 
 	private Comparator<Monster> artisanPriority(Player hunter)

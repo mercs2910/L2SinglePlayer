@@ -1,7 +1,7 @@
 # Optional module callbacks. An unmodified AutoUse rotation and skill handling remain valid
 # when the bot module is absent. Keep the same anchors on the Windows and Mac installers.
 param([Parameter(Mandatory=$true)][string]$GameSources, [switch]$BeforeCombinedBuffs, [switch]$BeforeSpoiler, [switch]$BeforeSmith, [switch]$BeforeFamilies, [switch]$BeforePartyPets, [switch]$BeforePartyPotions, [string]$Family,
-      [ValidateSet('H36', 'H41')][string]$ArtisanPlayer)
+      [ValidateSet('H36', 'H41')][string]$ArtisanPlayer, [switch]$BeforeNavigation)
 $ErrorActionPreference = "Stop"
 
 function Add-CombatHook([string]$File, [string]$Id, [string]$Anchor, [string]$Inserted) {
@@ -62,6 +62,9 @@ function Set-ArtisanPlayer {
 }
 
 if ($ArtisanPlayer) { Set-ArtisanPlayer }
+if (!($BeforeCombinedBuffs -or $BeforeSpoiler -or $BeforeSmith -or $BeforeFamilies -or $BeforePartyPets -or $BeforePartyPotions -or $BeforeNavigation)) {
+    . (Join-Path $PSScriptRoot 'navigation.ps1')
+}
 
 if (!$BeforeCombinedBuffs) {
     & (Join-Path $PSScriptRoot '../combined_buffs/hooks.ps1') -GameSources $GameSources

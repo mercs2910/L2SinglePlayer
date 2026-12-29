@@ -233,7 +233,7 @@ final class AiAgentRun
 		{
 			return;
 		}
-		final Creature foe = World.getNearestVisibleObjectInRange(me, Monster.class, 1200, m -> !m.isDead() && AiBot.onMe(m, me));
+		final Creature foe = AiBattlePath.nearest(me, World.getVisibleObjectsInRange(me, Monster.class, 1200, m -> !m.isDead() && AiBot.onMe(m, me)));
 		if (foe != null)
 		{
 			bot.getCombat().engage(foe, "агент: отбивается");
@@ -401,7 +401,7 @@ final class AiAgentRun
 			case "attack":
 			case "kill":
 			{
-				final Creature c = seen(me, first);
+				final Creature c = seen(me, first, true);
 				return c == null ? now(line, "не вышло: не вижу рядом «" + first + "»") : kill(line, c);
 			}
 			case "hunt":
@@ -677,10 +677,25 @@ final class AiAgentRun
 	/** The nearest live monster of this number or name; else whoever is named so (the fight then refuses him). */
 	static Creature seen(Player me, String who)
 	{
+		return seen(me, who, false);
+	}
+
+	static Creature seen(Player me, String who, boolean attack)
+	{
 		final int id = number(who, 0);
 		final String q = AiKb.norm(who);
-		final Creature m = World.getNearestVisibleObjectInRange(me, Monster.class, SEE, x -> !x.isDead() && ((x.getId() == id) || (!q.isEmpty() && AiKb.norm(x.getName()).contains(q))));
-		return m != null ? m : AiAct.findCreature(me, who);
+		final java.util.function.Predicate<Monster> match = x -> !x.isDead() && ((x.getId() == id) || (!q.isEmpty() && AiKb.norm(x.getName()).contains(q)));
+		if (attack)
+		{
+			final var mobs = World.getVisibleObjectsInRange(me, Monster.class, SEE, match);
+			if (!mobs.isEmpty()) return AiBattlePath.nearest(me, mobs);
+		}
+		else
+		{
+			final Creature m = World.getNearestVisibleObjectInRange(me, Monster.class, SEE, match);
+			if (m != null) return m;
+		}
+		return AiAct.findCreature(me, who);
 	}
 
 	private Doing kill(String line, Creature c)
@@ -749,7 +764,7 @@ final class AiAgentRun
 					return "убито " + n[0] + " (" + who + ")";
 				}
 			}
-			now[0] = World.getNearestVisibleObjectInRange(me, Monster.class, SEE, m -> !m.isDead() && ids.contains(m.getId()));
+			now[0] = AiBattlePath.nearest(me, World.getVisibleObjectsInRange(me, Monster.class, SEE, m -> !m.isDead() && ids.contains(m.getId())));
 			if (now[0] != null)
 			{
 				return null;

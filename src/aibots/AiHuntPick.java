@@ -117,7 +117,7 @@ final class AiHuntPick
 	private static volatile long _nextSweep;
 
 	/** The free ones first, the taken ones after them; not below the level first; the smaller weight; the id - for a stable order. */
-	private static final Comparator<Mob> ORDER = Comparator.comparing(Mob::access).thenComparing(m -> m.high() ? 0 : 1).thenComparingDouble(Mob::weight).thenComparingInt(Mob::id);
+	static final Comparator<Mob> ORDER = Comparator.comparing(Mob::access).thenComparing(m -> m.high() ? 0 : 1).thenComparingDouble(Mob::weight).thenComparingInt(Mob::id);
 
 	private AiHuntPick()
 	{

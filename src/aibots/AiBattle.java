@@ -80,6 +80,7 @@ final class AiBattle
 	{
 		if (initialized) return;
 		initialized = true;
+		AiBattleNavigation.init();
 		AiBattleMemory.init();
 		jev = AiBattleJev.configured();
 		try
@@ -118,6 +119,7 @@ final class AiBattle
 		if (p == null) return;
 		var watch = TRACKED.remove(p);
 		if (watch != null) watch.close();
+		AiBattleNavigation.leave(p);
 		AiBattleThrift.forget(p);
 		GROUPS.remove(p);
 	}
@@ -220,6 +222,7 @@ final class AiBattle
 
 	static Creature allowed(Player p, Creature choice)
 	{
+		if (choice instanceof Monster mob && AiBattlePath.unavailable(p, mob)) return null;
 		if (choice instanceof Monster chosen && choice == assigned(p, System.currentTimeMillis())) return blocked(p, chosen) ? null : choice;
 		if (choice instanceof Monster m && normal(m) && blocked(p, m)) choice = null;
 		// The tank does not run to the monster nearest to him when another stands beside the archers.
@@ -321,6 +324,8 @@ final class AiBattle
 	private static void tick()
 	{
 		long now = System.currentTimeMillis();
+		if (pulse % 2 == 0) AiBattleNavigation.tick(now);
+		if (pulse % 25 == 0) AiBattlePath.expire(now);
 		Set<Object> visited = new HashSet<>();
 		for (var watch : TRACKED.values())
 		{
@@ -750,8 +755,8 @@ final class AiBattle
 		if (!p.isMoving() && !p.isMovementDisabled() && now >= stepped.getOrDefault(p, 0L) && AiBattleRoute.blocked(p, main))
 		{
 			stepped.put(p, now + 900);
-			var next = AiBattleRoute.corner(p.getX(), p.getY(), p.getZ(), main.getX(), main.getY(), main.getZ(), p.getInstanceId());
-			if (next != null) p.getAI().setIntentionMoveTo(next);
+			var route = AiBattlePath.plan(p, main, AiBattlePath.radius(p, main, AiBattlePath.range(p)));
+			if (route != null) p.getAI().setIntentionMoveTo(route.step());
 			return;
 		}
 		if (!GeoEngine.getInstance().canSeeTarget(p, main)) return;

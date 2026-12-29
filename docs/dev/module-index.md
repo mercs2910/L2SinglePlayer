@@ -5,7 +5,7 @@
 раздел `18zzh` — файл `docs/architecture/18zzh-*.md`, оглавление — `docs/ARCHITECTURE.md`), в каких ADR (`docs/adr`) и харнессах
 (`tools/<имя>_test`). Правила файла — `CLAUDE.md`, раздел 2 п. 3 (поиск по имени файла).
 
-Файлов модуля: 368.
+Файлов модуля: 370.
 
 | Файл | О чём | Разделы архитектуры | ADR | Харнессы |
 |---|---|---|---|---|
@@ -37,7 +37,7 @@
 | [AiBanterTalk.java](../../src/aibots/AiBanterTalk.java) | Banter of the companions (ADR-0038, section 3): the pure part of the family AiBanter - the numbers of the rules, who may speak, the topics, the quarrel by the… | 18zzj | 0038 | banter_test, wiring_test |
 | [AiBards.java](../../src/aibots/AiBards.java) | Swordsinger and Bladedancer: what their skills need beyond the XML, and when a companion uses them. See tools/bards/README.md. | — | — | — |
 | [AiBardsData.java](../../src/aibots/AiBardsData.java) | — | — | — | — |
-| [AiBattle.java](../../src/aibots/AiBattle.java) | One local decision per party (or solo hunter). The encounter owns the focus, reservations and landing evidence. Only the actor's existing attack, useMagic,… | — | — | — |
+| [AiBattle.java](../../src/aibots/AiBattle.java) | One local decision per party (or solo hunter). The encounter owns the focus, reservations and landing evidence. Only the actor's existing attack, useMagic,… | 7 | — | — |
 | [AiBattleBudget.java](../../src/aibots/AiBattleBudget.java) | One UTC-day allowance for the whole installation. Only the advisor thread accesses the file. | — | — | — |
 | [AiBattleJev.java](../../src/aibots/AiBattleJev.java) | Jev advises on the shape of a fight. All targets, skills and safety checks stay in the game. | — | — | crew_test |
 | [AiBattleKit.java](../../src/aibots/AiBattleKit.java) | What a character keeps in use: his own buffs and attack skills, and the buffs he asks for. The tables of {@link AiBattleSet.Role} decide it by themselves; once… | — | — | — |
@@ -47,6 +47,8 @@
 | [AiBattleLine.java](../../src/aibots/AiBattleLine.java) | Positions are relative to the direction of travel, never absolute map coordinates. | — | — | — |
 | [AiBattleLoot.java](../../src/aibots/AiBattleLoot.java) | The drop falls where the bards fight, so they take it between two monsters. The healers and the buffers stay with the archers. | — | — | — |
 | [AiBattleMemory.java](../../src/aibots/AiBattleMemory.java) | Per-character evidence from resolved effects, independent of the short-lived object ids of monsters. | — | — | — |
+| [AiBattleNavigation.java](../../src/aibots/AiBattleNavigation.java) | One mover for the client's attack, an offensive cast, the captain and offline players. | 7 | — | — |
+| [AiBattlePath.java](../../src/aibots/AiBattlePath.java) | A short combat route ends where the attack becomes legal. Sight alone does not imply walkability (a ledge), and a walkable route to a monster does not mean the… | 7 | — | hunt_pick_test |
 | [AiBattleReview.java](../../src/aibots/AiBattleReview.java) | The debriefing: the game counts ten minutes of fighting itself, and only when something went wrong a language model reads the one short summary and turns a few… | — | — | — |
 | [AiBattleRoute.java](../../src/aibots/AiBattleRoute.java) | Short combat moves only. The next decision rechecks the path against the moving target. | — | — | — |
 | [AiBattleRules.java](../../src/aibots/AiBattleRules.java) | Shared combat policy, in milliseconds, points of damage, MP and percentage points. | — | — | — |
@@ -252,7 +254,7 @@
 | [AiPartyPairs.java](../../src/aibots/AiPartyPairs.java) | ADR-0108 (owner quiz 24.12, round 3: "a party of bots splits into pairs - a tank or a melee one with a mage or an archer, every pair its own monster near the… | 18zzzu | 0108 | party_pairs_test |
 | [AiPartyPets.java](../../src/aibots/AiPartyPets.java) | Party-only summon snapshots. The normal 0x52 prefix identifies the owner and remains readable by Interlude. | — | — | — |
 | [AiPartyStats.java](../../src/aibots/AiPartyStats.java) | ADR-0114 (user 25.12: "the AI must take the data of such parties, look at their kill rate with the same gear and weapons, who is more productive an hour"):… | 18zzzt | 0114 | party_mix_test |
-| [AiPath.java](../../src/aibots/AiPath.java) | Geodata path search without the core's length limit (Core 06.11b, user: "they must always find the way"). Part of the bot body: like AiMove it may call the… | 18zzzze, 18zzzx, 18zzu, 18zzt, 18zzr, 18zzp, 18zzk, 18zzh, 18zp, 18zo, 18zn, 18zj, 18x, 18o, 18k, 18h, 17c, 13b, 4 | 0136, 0126, 0062, 0059, 0056, 0054, 0046, 0045, 0044, 0036 | companion_test, coverage_test, deadly_road_test, goal_roads_pierce_test, goal_roads_test, move_stuck_test, path_queue_test, quest_work_test, reach_test, siege_plan_test, walk_test, walls_test |
+| [AiPath.java](../../src/aibots/AiPath.java) | Geodata path search without the core's length limit (Core 06.11b, user: "they must always find the way"). Part of the bot body: like AiMove it may call the… | 18zzzze, 18zzzx, 18zzu, 18zzt, 18zzr, 18zzp, 18zzk, 18zzh, 18zp, 18zo, 18zn, 18zj, 18x, 18o, 18k, 18h, 17c, 13b, 7, 4 | 0136, 0126, 0062, 0059, 0056, 0054, 0046, 0045, 0044, 0036 | companion_test, coverage_test, deadly_road_test, goal_roads_pierce_test, goal_roads_test, move_stuck_test, path_queue_test, quest_work_test, reach_test, siege_plan_test, walk_test, walls_test |
 | [AiPersona.java](../../src/aibots/AiPersona.java) | Who the bot is: character traits, race, calling, a fantasy biography that grows chapter by chapter, relations with every person it met and memories. Saved to… | 18zzzm, 18zzzk, 18zzzg, 18zzzf, 18zzx, 18zy, 18zm, 18zl, 18zc, 18zb, 18f, 18a, 18, 4 | 0090, 0075, 0022 | crew_test, fit_test, hunt_pick_test, outfit_test, run_fixes_test, supply_test |
 | [AiPet.java](../../src/aibots/AiPet.java) | Core 15.11e (user 15.11: "do the bots use their summons - cats, unicorns, the necromancer his skeleton - do they use shots, buff the pet, buy buffs for it,… | 18zze, 18zza, 18zz, 18zr, 18za, 18z, 18x, 18u, 11, 4 | 0033, 0030 | crew_test, pet_buffs_test, supply_test |
 | [AiPetBuffs.java](../../src/aibots/AiPetBuffs.java) | Core 07.12b (user quiz 07.12): the main summon of a summoner is always a fighter; the buffer summons (Feline Queen 1331, Unicorn Seraphim 1332) are called only… | 18zze | 0033 | pet_buffs_test |

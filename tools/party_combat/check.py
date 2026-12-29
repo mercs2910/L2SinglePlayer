@@ -11,6 +11,7 @@ import tempfile
 from zipfile import ZipFile
 
 from families import FAMILIES, foreign
+from navigation import verify as verify_navigation
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -20,6 +21,7 @@ JAR = LIB / 'GameServer.jar'
 PACKAGE = Path('org/l2jmobius/gameserver')
 VENDOR = ROOT / 'L2J_Mobius/L2J_Mobius_CT_0_Interlude/java' / PACKAGE
 CORE = ('mechanics/skill/Skill.java', 'taskmanagers/AutoUseTaskManager.java', 'entity/actor/Creature.java',
+        'ai/CreatureAI.java', 'taskmanagers/CreatureFollowTaskManager.java', 'taskmanagers/AutoPlayTaskManager.java',
         'network/serverpackets/CharInfo.java', 'entity/actor/holders/creature/EffectList.java')
 MODIFIED = {'AiBot', 'AiBotManager', 'AiBuffs', 'AiCombat', 'AiCrew', 'AiCrewDesk', 'AiCrewFight', 'AiCrewLife', 'AiCrewPack', 'AiHunt', 'AiNames', 'AiPetBuffs', 'AiReflex', 'AiTacticsFight', 'AiTacticsKite', 'AiTacticsOdds', 'AiTacticsPlan'}
 
@@ -30,6 +32,7 @@ CORE = tuple(dict.fromkeys((*CORE, 'entity/actor/holders/creature/EffectList.jav
 MODIFIED.update(('AiBuffs', 'AiCombined', 'AiCombinedData', 'AiRhythms', 'AiPartyEffects', 'AiPartyPets', 'AiTanks',
                  'AiCrewTactics', 'AiMana', 'AiSpoiler', 'AiSpoilerData', 'AiBrain', 'AiSmith', 'AiSmithData', 'AiPet', 'AiFamily'))
 MODIFIED.update(('AiCompanion', 'AiCrewGear', 'AiCrewGearDesk', 'AiCrewOrders', 'AiCrewTransfer', 'AiStoreBox', 'AiWorth'))
+MODIFIED.update(('AiHuntPick', 'AiPull', 'AiAgentRun', 'AiPath'))
 # The artisan desk also uses AiBot, AiHunt and AiStoreBox, already checked above.
 MODIFIED.update(('AiArtisanDesk', 'AiArtisans', 'AiSpoilTrip', 'AiArtisanLog', 'AiAfterRes', 'AiNotices', 'AiLoot',
                  'AiStore', 'AiArtisanMission', 'AiArtisanRoute', 'AiStoreAuto', 'AiStoreHunt'))
@@ -64,7 +67,7 @@ def combat_sources(folder, *, before=None, family=None):
         shutil.copyfile(source, target)
         paths.append(target)
     apply = ['pwsh', '-NoProfile', '-File', HERE / 'hooks.ps1', '-GameSources', folder,
-             '-ArtisanPlayer', 'H36' if before else 'H41']
+             '-ArtisanPlayer', 'H36' if before and before != 'Navigation' else 'H41']
     if before:
         apply.append(f'-Before{before}')
     if family:
@@ -87,13 +90,14 @@ def offline(work, runtime):
     sp.run([JDK / 'java', '-ea', '-Djava.awt.headless=true', f'-Duser.home={game}', '-cp',
             str(classes) + os.pathsep + cp, 'org.l2jmobius.gameserver.aibots.BattleTest'],
            cwd=game, env={'L2_LOCAL_ONLY': '1', 'PATH': os.environ['PATH']}, check=True)
+    verify_navigation(runtime)
 
 
 def build(work, family=None):
     original = compile_java(work / 'original', [VENDOR / name for name in CORE])
     # The installed jar may stop at any earlier generation of the hooks.
     earlier = [original, *(compile_java(work / f'previous-{name}', combat_sources(work / f'before-{name}', before=name))
-                           for name in ('CombinedBuffs', 'Spoiler', 'Smith', 'Families', 'PartyPets', 'PartyPotions'))]
+                           for name in ('CombinedBuffs', 'Spoiler', 'Smith', 'Families', 'PartyPets', 'PartyPotions', 'Navigation'))]
     sources = combat_sources(work / 'engine', family=family)
     rebuilt = compile_java(work / 'classes', [*bot_sources(work, family), *sources])
     with ZipFile(JAR) as installed:

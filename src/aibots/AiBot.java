@@ -1688,22 +1688,9 @@ public class AiBot
 		{
 			return null;
 		}
-		Monster best = null;
-		double bestD = Double.MAX_VALUE;
-		for (Monster m : World.getVisibleObjectsInRange(victim, Monster.class, 900, m -> onMe(m, victim)))
-		{
-			if ((me.calculateDistance2D(m) > range) || m.isInsideZone(ZoneId.PEACE) || !m.isAutoAttackable(me))
-			{
-				continue;
-			}
-			final double d = victim.calculateDistance2D(m);
-			if (d < bestD)
-			{
-				best = m;
-				bestD = d;
-			}
-		}
-		return best;
+		final var attackers = World.getVisibleObjectsInRange(victim, Monster.class, 900, m -> onMe(m, victim)
+			&& me.calculateDistance2D(m) <= range && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(me));
+		return AiBattlePath.first(me, attackers.stream().sorted(java.util.Comparator.comparingDouble(victim::calculateDistance2D)).toList());
 	}
 
 	/** Name of whom the creature fights, "?" if nobody (debug lines). */
@@ -2283,7 +2270,7 @@ public class AiBot
 			}
 			return target;
 		}
-		return World.getNearestVisibleObjectInRange(player, Monster.class, THREAT_RANGE, m -> !AiCrewFight.slept(m) && ((onMe(m, leader) && !AiQuestMates.handsOff(player, m) && !AiHunt.tooStrong(player, m)) || onMe(m, player)));
+		return AiBattlePath.nearest(player, World.getVisibleObjectsInRange(player, Monster.class, THREAT_RANGE, m -> !AiCrewFight.slept(m) && ((onMe(m, leader) && !AiQuestMates.handsOff(player, m) && !AiHunt.tooStrong(player, m)) || onMe(m, player))));
 	}
 
 	/**
@@ -2303,7 +2290,7 @@ public class AiBot
 		}
 		final int max = player.getLevel() + 3;
 		final int min = player.getLevel() - 12;
-		return World.getNearestVisibleObjectInRange(player, Monster.class, THREAT_RANGE, m -> !m.isAlikeDead() && !m.isRaid() && (m.getLevel() <= max) && (m.getLevel() >= min) && (Math.abs(m.getZ() - player.getZ()) < 400) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && (m.calculateDistance3D(leader) <= leash) && freeFor(m, player) && !AiQuestMates.handsOff(player, m));
+		return AiBattlePath.nearest(player, World.getVisibleObjectsInRange(player, Monster.class, THREAT_RANGE, m -> !m.isAlikeDead() && !m.isRaid() && (m.getLevel() <= max) && (m.getLevel() >= min) && (Math.abs(m.getZ() - player.getZ()) < 400) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(player) && (m.calculateDistance3D(leader) <= leash) && freeFor(m, player) && !AiQuestMates.handsOff(player, m)));
 	}
 
 	/** Core 18.11: nobody fights the monster, or the bot / its party member does. */
