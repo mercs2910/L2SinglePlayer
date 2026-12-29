@@ -117,9 +117,16 @@ final class AiCrewFight
 		final Comparator<Monster> priority = team.orders.priority();
 		final Comparator<Monster> byDistance = Comparator.comparingDouble(m -> m.calculateDistance3D(me));
 		final var nearest = World.getVisibleObjectsInRange(me, Monster.class, range, m -> !m.isAlikeDead() && !m.isRaid() && !m.isRaidMinion() && m.isTargetable() && (m.getLevel() >= min) && (m.getLevel() <= max) && (Math.abs(m.getZ() - me.getZ()) < 400) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(me) && (m.calculateDistance3D(owner) <= range) && ((team.anchor == null) || (!team.auto && (team.puller == null)) || (Math.hypot(m.getX() - team.anchor[0], m.getY() - team.anchor[1]) <= ROAM)) && AiBot.freeFor(m, me) && !ignored(team, m) && !slept(m) && also.test(m)) //
-			.stream().sorted(priority == null ? byDistance : priority.thenComparing(byDistance)).limit(6);
-		final var planned = AiStoreHunt.prefer(owner, nearest);
-		return (priority == null ? planned : planned.sorted(priority)).filter(m -> AiMove.reach(me.getX(), me.getY(), me.getZ(), m.getX(), m.getY(), m.getZ(), me.getInstanceId()) != null).findFirst().orElse(null);
+			.stream().sorted(priority == null ? byDistance : priority.thenComparing(byDistance)).toList();
+		// Apply the six-monster stock limit after visibility. Six neighbours behind a wall must not hide the seventh.
+		int preferred = 0;
+		while (priority != null && preferred < nearest.size() && priority.compare(nearest.get(0), nearest.get(preferred)) == 0)
+		{
+			preferred++;
+		}
+		final var reachable = AiBattlePath.preferred(me, nearest, 6, preferred).stream().map(AiBattlePath.Option::mob);
+		final var planned = AiStoreHunt.prefer(owner, reachable);
+		return (priority == null ? planned : planned.sorted(priority)).findFirst().orElse(null);
 	}
 
 	/**
@@ -205,22 +212,22 @@ final class AiCrewFight
 		}
 		final List<Monster> all = World.getVisibleObjectsInRange(me, Monster.class, FAR_TARGET, m -> !m.isAlikeDead() && !m.isRaid() && !m.isRaidMinion() && m.isTargetable() && m.isAutoAttackable(me) && !m.isInsideZone(ZoneId.PEACE) && !slept(m) && !ignored(team, m) && (m.calculateDistance3D(owner) <= FAR_TARGET));
 		final Comparator<Monster> nearest = Comparator.comparingDouble(m -> m.calculateDistance3D(me));
-		final Monster onMe = all.stream().filter(m -> AiBot.onMe(m, me)).min(Comparator.<Monster, Boolean> comparing(m -> m != now).thenComparing(nearest)).orElse(null);
+		final Monster onMe = AiBattlePath.first(me, all.stream().filter(m -> AiBot.onMe(m, me)).sorted(Comparator.<Monster, Boolean> comparing(m -> m != now).thenComparing(nearest)).toList());
 		if (onMe != null)
 		{
 			return onMe;
 		}
-		final Monster trouble = all.stream().filter(m -> (AiBot.victimOf(m) instanceof Player v) && ours(v, owner) && ((v.getCurrentHp() < (v.getMaxHp() * TROUBLE)) || (AiGroup.isSupport(v) && !taken.contains(m)))).min(nearest).orElse(null);
+		final Monster trouble = AiBattlePath.nearest(me, all.stream().filter(m -> (AiBot.victimOf(m) instanceof Player v) && ours(v, owner) && ((v.getCurrentHp() < (v.getMaxHp() * TROUBLE)) || (AiGroup.isSupport(v) && !taken.contains(m)))).toList());
 		if (trouble != null)
 		{
 			return trouble;
 		}
 		final int leash = team.auto ? SEARCH : OWN_RANGE;
-		if ((now != null) && all.contains(now) && !taken.contains(now) && ((now.getCurrentHp() < now.getMaxHp()) || (now.calculateDistance3D(owner) <= (leash + 300))) && AiBot.freeFor(now, me))
+		if ((now != null) && all.contains(now) && !AiBattlePath.unavailable(me, now) && !taken.contains(now) && ((now.getCurrentHp() < now.getMaxHp()) || (now.calculateDistance3D(owner) <= (leash + 300))) && AiBot.freeFor(now, me))
 		{
 			return now;
 		}
-		final Monster loose = all.stream().filter(m -> ours(AiBot.victimOf(m), owner) && !taken.contains(m)).min(nearest).orElse(null);
+		final Monster loose = AiBattlePath.nearest(me, all.stream().filter(m -> ours(AiBot.victimOf(m), owner) && !taken.contains(m)).toList());
 		if (loose != null)
 		{
 			return loose;
@@ -638,7 +645,7 @@ final class AiCrewFight
 		{
 			return shared;
 		}
-		final Monster onMe = World.getNearestVisibleObjectInRange(owner, Monster.class, 900, m -> AiBot.onMe(m, owner) && !slept(m) && m.isAutoAttackable(owner));
+		final Monster onMe = AiBattlePath.nearest(owner, World.getVisibleObjectsInRange(owner, Monster.class, 900, m -> AiBot.onMe(m, owner) && !slept(m) && m.isAutoAttackable(owner)));
 		if (onMe != null)
 		{
 			return onMe;
@@ -657,7 +664,7 @@ final class AiCrewFight
 		{
 			return mine;
 		}
-		final Monster onUs = World.getNearestVisibleObjectInRange(owner, Monster.class, 900, m -> ours(AiBot.victimOf(m), owner) && !slept(m) && m.isAutoAttackable(owner));
+		final Monster onUs = AiBattlePath.nearest(owner, World.getVisibleObjectsInRange(owner, Monster.class, 900, m -> ours(AiBot.victimOf(m), owner) && !slept(m) && m.isAutoAttackable(owner)));
 		if (onUs != null)
 		{
 			return onUs;

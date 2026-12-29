@@ -163,6 +163,15 @@ final class AiPull
 		return !m.isAlikeDead() && !m.isRaid() && (m.getLevel() <= (me.getLevel() + 3)) && (m.getLevel() >= (me.getLevel() - 10)) && (Math.abs(m.getZ() - me.getZ()) < 400) && !m.isInsideZone(ZoneId.PEACE) && m.isAutoAttackable(me) && (AiBot.victimOf(m) == null) && !CLAIMS.containsKey(m.getObjectId());
 	}
 
+	/** Prefer a clear approach, then the nearest suitable monster to the resting party. */
+	static Monster campTarget(Player me, int[] camp, boolean careful)
+	{
+		final var nearby = World.getVisibleObjectsInRange(me, Monster.class, PULL_RADIUS + CAMP_RANGE,
+			m -> pullable(m, me) && dist(m, camp) <= PULL_RADIUS);
+		return AiBattlePath.first(me, nearby.stream().filter(m -> !careful || !packNear(m))
+			.sorted(java.util.Comparator.comparingDouble(m -> dist(m, camp))).toList());
+	}
+
 	private static boolean packNear(Monster m)
 	{
 		return World.getVisibleObjectsInRange(m, Monster.class, PACK_RANGE, o -> (o != m) && !o.isAlikeDead() && o.isAggressive()).size() > 0;
@@ -233,17 +242,7 @@ final class AiPull
 				return false; // Tired, or a monster it must fight first (the party's own fight logic).
 			}
 			final boolean careful = careful(me, sitters);
-			Monster best = null;
-			double bestD = Double.MAX_VALUE;
-			for (Monster m : World.getVisibleObjectsInRange(me, Monster.class, PULL_RADIUS + CAMP_RANGE, m -> pullable(m, me)))
-			{
-				final double d = dist(m, camp);
-				if ((d <= PULL_RADIUS) && (d < bestD) && (!careful || !packNear(m)))
-				{
-					best = m;
-					bestD = d;
-				}
-			}
+			final Monster best = campTarget(me, camp, careful);
 			if (best == null)
 			{
 				return false;
@@ -261,7 +260,7 @@ final class AiPull
 			bot.event("pull", "пока " + sitters.get(0).getName() + (sitters.size() > 1 ? " и ещё " + (sitters.size() - 1) : "") + " сид" + (sitters.size() > 1 ? "ят" : "ит") + ", тяну к лагерю " + best.getName() + (st.want > 1 ? " (и ещё одного)" : "") + (careful ? " - осторожно, по одному" : ""));
 			if (AiDebugLog.on(bot.getName()))
 			{
-				AiDebugLog.log(bot.getName(), "PULL", "start: " + best.getName() + " Lv" + best.getLevel() + " " + (int) bestD + " from the camp " + camp[0] + "," + camp[1] + " (" + sitters.size() + " sitting), want " + st.want + (careful ? ", careful (healer/buffer sits)" : ""));
+				AiDebugLog.log(bot.getName(), "PULL", "start: " + best.getName() + " Lv" + best.getLevel() + " " + (int) dist(best, camp) + " from the camp " + camp[0] + "," + camp[1] + " (" + sitters.size() + " sitting), want " + st.want + (careful ? ", careful (healer/buffer sits)" : ""));
 			}
 		}
 		switch (st.phase)
@@ -274,7 +273,7 @@ final class AiPull
 					final boolean low = me.getCurrentHp() < (me.getMaxHp() * STOP_HP);
 					if ((st.mobs.size() < st.want) && !low)
 					{
-						final Monster second = World.getNearestVisibleObjectInRange(me, Monster.class, SECOND_RANGE, m -> pullable(m, me) && (dist(m, camp) <= (PULL_RADIUS + 300)));
+						final Monster second = AiBattlePath.nearest(me, World.getVisibleObjectsInRange(me, Monster.class, SECOND_RANGE, m -> pullable(m, me) && (dist(m, camp) <= (PULL_RADIUS + 300))));
 						if (second != null)
 						{
 							st.mobs.add(second);

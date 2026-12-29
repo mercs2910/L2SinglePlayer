@@ -115,7 +115,7 @@ final class AiBattleLead
 			// Beside the archers first: there nobody has to move, and the heals, songs and dances reach everybody.
 			double d = way + (archer == null ? 0 : 1.5 * archer.calculateDistance2D(m));
 			if (way >= PULL_RANGE || d >= near || !AiBattle.normal(m) || !quiet(m) || m.isSleeping() || !m.isAutoAttackable(tank) || Math.abs(m.getZ() - tank.getZ()) > 200
-				|| !GeoEngine.getInstance().canMoveToTarget(tank.getX(), tank.getY(), tank.getZ(), m.getX(), m.getY(), m.getZ(), tank.getInstanceId())) continue;
+				|| !AiBattlePath.direct(tank, m, AiBattlePath.radius(tank, m, tank.getPhysicalAttackRange()))) continue;
 			int crowd = 0;
 			for (Monster o : around) if (o != m && !o.isAlikeDead() && quiet(o) && o.calculateDistance2D(m) < 300) crowd++;
 			if (crowd > 2) continue;

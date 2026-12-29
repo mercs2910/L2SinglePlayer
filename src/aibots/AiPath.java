@@ -106,6 +106,8 @@ final class AiPath
 		volatile boolean done;
 		volatile List<int[]> pts;
 		volatile int expanded;
+		// Set before the ticket enters the queue. Short combat misses must not poison the travel cache.
+		int limit = MAX_EXPAND;
 		volatile long ms;
 		volatile String why = "";
 		/** E10: no path because the search ran out of its budget of cells (not: the reachable cells ran out - no way at all). */
@@ -390,6 +392,20 @@ final class AiPath
 			_failsKept.incrementAndGet();
 			return t;
 		}
+		ensureWorker();
+		QUEUE.offerLast(t);
+		return t;
+	}
+
+	/** A nearby monster can be several corridors away. A small second search runs on the normal workers, behind existing trips. */
+	static Ticket requestCombat(int x, int y, int z, int tx, int ty, int tz, int instanceId)
+	{
+		if ((QUEUE.size() >= 16) || (Math.abs(z - tz) > 96) || (Math.hypot(tx - x, ty - y) > 1500))
+		{
+			return null;
+		}
+		final Ticket t = new Ticket(x, y, z, tx, ty, tz, 32, instanceId, List.of(), List.of(), "combat");
+		t.limit = 8000;
 		ensureWorker();
 		QUEUE.offerLast(t);
 		return t;
@@ -693,13 +709,14 @@ final class AiPath
 				final long start = System.currentTimeMillis();
 				t.started = start;
 				final int walls = AiWalls.stamp(); // ADR-0059: taken BEFORE the search - a path found across a change of walls is not served.
+				search.limit = t.limit;
 				final List<int[]> pts = search.find(t);
 				t.ms = System.currentTimeMillis() - start;
 				t.expanded = search.expanded;
 				t.pts = pts;
 				_searches.incrementAndGet();
 				_totalMs.addAndGet(t.ms);
-				final boolean cacheable = t.avoid.isEmpty() && t.danger.isEmpty() && t.deadly.isEmpty() && !t.plan && t.pass.isEmpty();
+				final boolean cacheable = (t.limit == MAX_EXPAND) && t.avoid.isEmpty() && t.danger.isEmpty() && t.deadly.isEmpty() && !t.plan && t.pass.isEmpty();
 				if (pts != null)
 				{
 					_found.incrementAndGet();
