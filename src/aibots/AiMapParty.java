@@ -62,39 +62,32 @@ final class AiMapParty
 	}
 
 	/** An explicit ID never falls back to whoever is currently online. */
+	private static List<Player> locals(String player)
+	{
+		if (player == null)
+		{
+			return World.getPlayers().stream().filter(AiMapParty::localPlayer).toList();
+		}
+		final long id = player.matches("[1-9][0-9]{0,9}") ? Long.parseLong(player) : 0;
+		final Player p = (id > 0) && (id <= Integer.MAX_VALUE) ? World.getPlayer((int) id) : null;
+		return localPlayer(p) ? List.of(p) : List.of();
+	}
+
+	/** The local live player with this ID; without an ID - the only local one. {@code null} - nobody fits. */
+	static Player self(String player)
+	{
+		final List<Player> found = locals(player);
+		return found.size() == 1 ? found.get(0) : null;
+	}
+
 	static String json(String player)
 	{
-		Player self = null;
-		if (player != null)
+		final List<Player> found = locals(player);
+		if (found.size() != 1)
 		{
-			if (!player.matches("[1-9][0-9]{0,9}"))
-			{
-				return OFFLINE;
-			}
-			final long id = Long.parseLong(player);
-			if (id <= Integer.MAX_VALUE)
-			{
-				self = World.getPlayer((int) id);
-			}
+			return found.isEmpty() ? OFFLINE : AMBIGUOUS;
 		}
-		else
-		{
-			for (Player p : World.getPlayers())
-			{
-				if (localPlayer(p))
-				{
-					if (self != null)
-					{
-						return AMBIGUOUS;
-					}
-					self = p;
-				}
-			}
-		}
-		if (!localPlayer(self))
-		{
-			return OFFLINE;
-		}
+		final Player self = found.get(0);
 		final boolean night = GameTimeTaskManager.getInstance().isNight();
 		final Party party = self.getParty();
 		final List<Map<String, Object>> members = new ArrayList<>();

@@ -1154,15 +1154,16 @@ final class AiLife
 				user.append("О ").append(h).append(": ").append(b.getPersona().raceWord()).append(", ").append(b.getPersona().storyText(140)).append('\n');
 			}
 		}
-		user.append("Напиши следующую главу о ЭТИХ событиях. Ответь JSON:\n- title: новое название главы, не похожее на прошлые;\n- text: 4-7 предложений, художественно, связывая эти события в одну историю и развивая 1-2 нити саги. Назови героев по именам, как в списке (латиницей). Смерти, победы и встречи — только из списка; фантазия — в толковании, знамениях, слухах, чувствах и загадках;\n");
-		user.append("- heroes: для героев главы — name и line (одна фраза в его личную биографию, в голосе барда);\n- threads: какие нити продвинулись — id и development (новое состояние нити, 1 фраза).");
-		final String schema = schema("title:{\"type\":\"string\",\"maxLength\":80}", "text:{\"type\":\"string\",\"maxLength\":1000}", //
-			"heroes:{\"type\":\"array\",\"maxItems\":6,\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"maxLength\":20},\"line\":{\"type\":\"string\",\"maxLength\":160}},\"required\":[\"name\",\"line\"]}}", //
-			"threads:{\"type\":\"array\",\"maxItems\":2,\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"maxLength\":30},\"development\":{\"type\":\"string\",\"maxLength\":160}},\"required\":[\"id\",\"development\"]}}");
+		// Local: the owner reads the chapters in Ukrainian; the lines of the heroes and the threads go into the Russian prompts of the bots.
+		user.append("Напиши следующую главу о ЭТИХ событиях. Ответь JSON:\n- title: новое название главы НА УКРАИНСКОМ ЯЗЫКЕ, не похожее на прошлые;\n- text: НА ЖИВОМ ЛИТЕРАТУРНОМ УКРАИНСКОМ ЯЗЫКЕ, без русских слов (девизы кланов тоже переведи), 4-7 предложений, художественно, связывая эти события в одну историю и развивая 1-2 нити саги. Назови героев по именам, как в списке (латиницей). Смерти, победы и встречи — только из списка; фантазия — в толковании, знамениях, слухах, чувствах и загадках;\n");
+		user.append("- heroes: для героев главы — name и line_ru (одна фраза ПО-РУССКИ в его личную биографию, в голосе барда);\n- threads: какие нити продвинулись — id и development_ru (новое состояние нити, 1 фраза ПО-РУССКИ).\nЯзык полей: title и text — украинский; line_ru и development_ru — русский, например «Пережил гибель друга и поклялся отомстить».");
+		final String schema = schema("title:{\"type\":\"string\",\"maxLength\":80}", "text:{\"type\":\"string\",\"maxLength\":1400}", //
+			"heroes:{\"type\":\"array\",\"maxItems\":6,\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"maxLength\":20},\"line_ru\":{\"type\":\"string\",\"maxLength\":160}},\"required\":[\"name\",\"line_ru\"]}}", //
+			"threads:{\"type\":\"array\",\"maxItems\":2,\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"maxLength\":30},\"development_ru\":{\"type\":\"string\",\"maxLength\":160}},\"required\":[\"id\",\"development_ru\"]}}");
 		_chronicleRunning = true;
 		final long askedBefore = _chapterAskedAt;
 		_chapterAskedAt = System.currentTimeMillis();
-		final boolean ok = llm.requestJson(logBot, "CHRONICLE chapter (" + chosen.size() + " events)", system, user.toString(), schema, 0.85, 900, json ->
+		final boolean ok = llm.requestJson(logBot, "CHRONICLE chapter (" + chosen.size() + " events)", system, user.toString(), schema, 0.85, 1300, json ->
 		{
 			try
 			{
@@ -1207,7 +1208,7 @@ final class AiLife
 				for (Object h : AiData.getList(json, "heroes"))
 				{
 					final String name = AiData.getString(h, "name", "");
-					final String line = AiLlm.cleanup(AiData.getString(h, "line", ""));
+					final String line = russian(AiData.getString(h, "line_ru", ""));
 					final AiBot b = AiBotManager.getInstance().getBot(name);
 					if (heroes.stream().anyMatch(x -> x.equalsIgnoreCase(name)))
 					{
@@ -1221,7 +1222,7 @@ final class AiLife
 				final Map<String, String> threads = new LinkedHashMap<>();
 				for (Object t : AiData.getList(json, "threads"))
 				{
-					threads.put(AiData.getString(t, "id", ""), AiLlm.cleanup(AiData.getString(t, "development", "")));
+					threads.put(AiData.getString(t, "id", ""), russian(AiData.getString(t, "development_ru", "")));
 				}
 				final AiChronicle.Chapter c = AiChronicle.addChapter(title, text, names.isEmpty() ? heroes : names, chosen, threads);
 				for (String h : c.heroes())
@@ -1248,6 +1249,12 @@ final class AiLife
 	}
 
 	/** Core 20.11: a title without its numbering and punctuation («Имя, что зовёт: XII» -> «имя что зовёт»), to catch a repeated one. */
+	/** A line for the prompts of the bots; one the model wrote in Ukrainian all the same is dropped. */
+	static String russian(String line)
+	{
+		return line.matches("(?iu).*[іїєґ].*") ? "" : AiLlm.cleanup(line);
+	}
+
 	private static String titleBase(String title)
 	{
 		if (title == null)

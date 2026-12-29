@@ -101,6 +101,7 @@ final class AiMap
 			_pool = pool;
 			_port = port;
 			AiMapRank.startHistory();
+			AiAdenDiary.start();
 			LOGGER.info("AiMap: the route map editor is at http://127.0.0.1:" + port + "/ (this computer only).");
 		}
 		catch (IOException e)
@@ -253,7 +254,8 @@ final class AiMap
 				default ->
 				{
 					final String api = AiMapApi.handle(path, post, q, body); // ADR-0059: quests, quest lab, hot spots, reports, junk routes.
-					yield api != null ? api : path.startsWith(AiConsole.PREFIX) ? AiConsole.handle(path, post, q, body) : null; // ADR-0037: the "AI and companions" page.
+					yield api != null ? api : path.startsWith(AiConsole.PREFIX) ? AiConsole.handle(path, post, q, body) // ADR-0037: the "AI and companions" page.
+						: path.startsWith(AiAdenApi.PREFIX) ? AiAdenApi.handle(path, post, q, body) : null; // The world and the hero in the Alt+B window.
 				}
 			};
 			if (json == null)

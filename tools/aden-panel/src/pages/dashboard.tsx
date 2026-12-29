@@ -10,11 +10,13 @@ import { IconButton } from '@astryxdesign/core/IconButton'
 import {
   type LucideIcon,
   ArrowLeft,
+  BookMarked,
   BookOpen,
   ChartNoAxesCombined,
   Compass,
   Calculator,
   Castle,
+  Flame,
   Gem,
   Map,
   Maximize2,
@@ -25,6 +27,8 @@ import {
   Signal,
   SignalZero,
   Sparkles,
+  Store,
+  Swords,
   Trophy,
   Users,
   X,
@@ -34,6 +38,12 @@ import { type Filters } from '../data.ts'
 import { Roster, type RosterView } from '../roster.tsx'
 import { Statistics } from '../stats.tsx'
 import { s } from '../styles.ts'
+import { Today } from '../today.tsx'
+import { ChroniclePage } from '../chronicle.tsx'
+import { ClanPage } from '../clan.tsx'
+import { SiegesPage } from '../sieges.tsx'
+import { DiaryPage } from '../diary.tsx'
+import { MarketPage } from '../market.tsx'
 import { useWorld } from '../feed.ts'
 import { prepareTool } from '../tools.ts'
 
@@ -48,8 +58,15 @@ const tools = {
   dps: 'aden-dps.html',
 }
 type Tool = keyof typeof tools
-type Page = RosterView | 'stats' | Tool
+type Aden = 'today' | 'diary' | 'chronicle' | 'sieges' | 'market' | 'clan'
+type Page = RosterView | 'stats' | Aden | Tool
 const sections: Record<Page, [string, LucideIcon]> = {
+  today: ['Сьогодні', Flame],
+  diary: ['Щоденник', BookMarked],
+  chronicle: ['Літопис', BookOpen],
+  sieges: ['Облоги', Swords],
+  market: ['Ринок', Store],
+  clan: ['Клан', Shield],
   rank: ['Рейтинг', Trophy],
   bots: ['Боти', Users],
   clans: ['Клани', Shield],
@@ -63,8 +80,9 @@ const sections: Record<Page, [string, LucideIcon]> = {
   report: ['Повний звіт', ChartNoAxesCombined],
 }
 const groups: [string, Page[]][] = [
-  ['Світ', ['rank', 'bots', 'clans', 'stats', 'map']],
-  ['Інструменти', ['dps', 'quests', 'crystals']],
+  ['Герой', ['today', 'diary']],
+  ['Світ', ['chronicle', 'sieges', 'rank', 'bots', 'clans', 'stats', 'map']],
+  ['Інструменти', ['market', 'dps', 'quests', 'crystals']],
   ['Сервер', ['server', 'ai']],
 ]
 const nativeBridge = () =>
@@ -72,6 +90,8 @@ const nativeBridge = () =>
     ? undefined
     : (window as Window & { webkit?: { messageHandlers?: { aden?: { postMessage: (s: string) => void } } } })
         .webkit?.messageHandlers?.aden
+const isAden = (page: Page): page is Aden =>
+  page in ({ today: 1, diary: 1, chronicle: 1, sieges: 1, market: 1, clan: 1 } satisfies Record<Aden, 1>)
 const isRoster = (page: Page): page is RosterView => page === 'rank' || page === 'bots' || page === 'clans'
 function confirmLeave() {
   return (
@@ -120,7 +140,8 @@ function calculatorUrl() {
 function Contents() {
   const [bridge, connect] = useState<ReturnType<typeof nativeBridge>>()
   useEffect(() => connect(nativeBridge()), [])
-  const [page, set] = useState<Page>('rank')
+  const [page, set] = useState<Page>('today')
+  const [clan, openClan] = useState('')
   const [who, locate] = useState('')
   const [roster, selectRoster] = useState<{ view: RosterView; initial: Partial<Filters>; id: number }>({
     view: 'rank',
@@ -138,6 +159,12 @@ function Contents() {
     link(url)
     set(next)
   }
+  function showClan(name: string) {
+    openClan(name)
+    go('clan')
+  }
+  const showHero = (name: string) => go('rank', { query: name })
+  const showPlace = (x: number, y: number, z: number) => go('map', {}, tools.map + '?goto=' + [x, y, z].join(','))
   function exitBoard() {
     if (confirmLeave()) bridge?.postMessage('board')
   }
@@ -164,7 +191,7 @@ function Contents() {
   }
   function item(id: Page) {
     const [name, Icon] = sections[id]
-    const current = page === id || (page === 'report' && id === 'stats')
+    const current = page === id || (page === 'report' && id === 'stats') || (page === 'clan' && id === 'clans')
     return (
       <button
         key={id}
@@ -239,7 +266,7 @@ function Contents() {
                 }}
               />
             )}
-            <h1 {...p(s.tooltitle)}>{page === 'dps' ? 'Калькулятор білдів' : sections[page][0]}</h1>
+            <h1 {...p(s.tooltitle)}>{page === 'dps' ? 'Калькулятор білдів' : page === 'clan' ? clan : sections[page][0]}</h1>
             {page === 'stats' && <Button size="sm" label="Повний звіт" onClick={() => go('report')} />}
             {page === 'report' && <Button size="sm" label="Огляд" onClick={() => go('stats')} />}
           </header>
@@ -269,6 +296,7 @@ function Contents() {
               start={roster.initial}
               map={showMap}
               go={go}
+              clan={showClan}
               reload={reload}
               loading={loading}
             />
@@ -279,7 +307,21 @@ function Contents() {
             <Statistics rank={rank} onFilter={(filter) => go('rank', filter)} />
           </section>
         )}
-        {page !== 'stats' && !isRoster(page) && page !== 'dps' && (
+        {page === 'today' && <Today go={go} map={showPlace} />}
+        {page === 'diary' && <DiaryPage />}
+        {page === 'chronicle' && <ChroniclePage hero={showHero} />}
+        {page === 'sieges' && <SiegesPage clan={showClan} />}
+        {page === 'market' && <MarketPage board={bridge ? exitBoard : undefined} />}
+        {page === 'clan' && (
+          <ClanPage
+            key={clan}
+            name={clan}
+            back={() => (roster.view === 'clans' ? set('clans') : go('clans'))}
+            hero={showHero}
+            members={() => go('rank', { clan })}
+          />
+        )}
+        {page !== 'stats' && !isRoster(page) && !isAden(page) && page !== 'dps' && (
           <iframe
             key={page}
             title={sections[page][0]}

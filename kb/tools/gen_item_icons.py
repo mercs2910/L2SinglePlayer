@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Item icons for the crystal list page (ADR-0103): the icons of every D-S piece of kb/gear.json out of the client's Icon.utx.
+"""Item icons for the crystal list page (ADR-0103): the icons of every item of the datapack out of the client's Icon.utx.
 
     python kb/tools/gen_item_icons.py --kb kb --datapack kb/source/datapack.zip --client client --out src/aibots/web/icons
 
@@ -195,7 +195,7 @@ def png(px):
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b'')
 
 
-def icon_names(datapack, wanted):
+def icon_names(datapack):
     """{item id: icon name without "icon."} of the datapack's item XML files."""
     out = {}
     item = re.compile(r'<item\s+id="(\d+)"[^>]*>(.*?)</item>', re.S)
@@ -207,7 +207,7 @@ def icon_names(datapack, wanted):
             for m in item.finditer(z.read(n).decode('utf-8', 'replace')):
                 i = int(m.group(1))
                 found = icon.search(m.group(2))
-                if i in wanted and found:
+                if found:
                     out[i] = found.group(1).split('.')[-1]
     return out
 
@@ -222,7 +222,8 @@ def main():
 
     gear = json.load(open(os.path.join(a.kb, 'gear.json'), encoding='utf-8'))['items']
     wanted = {int(g['id']) for g in gear if g.get('grade') in GRADES}
-    icons = icon_names(a.datapack, wanted)
+    icons = icon_names(a.datapack)
+    wanted |= icons.keys()  # The market and the diary of the Alt+B window show every item, not only the gear.
     dec = utx_load(os.path.join(a.client, 'systextures', 'Icon.utx'))
     names, exports = utx_tables(dec)
 

@@ -684,7 +684,7 @@ final class AiCrewLife
 		AiCrew.say(owner, null, "капитан поставил цель на вечер: " + words + ". Поддержи и настрой всех", "Зробимо!");
 	}
 
-	private static long now(Player owner, Book b)
+	static long now(Player owner, Book b)
 	{
 		return switch (b.goal)
 		{

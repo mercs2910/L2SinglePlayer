@@ -40,7 +40,7 @@ final class AiChronicle
 	private static final Logger LOGGER = Logger.getLogger(AiChronicle.class.getName());
 	private static final Path FILE = Path.of("data", "aibots", "chronicle.json");
 	private static final int MAX_PENDING = 60;
-	private static final int MAX_CHAPTERS = 400;
+	static final int MAX_CHAPTERS = 400;
 
 	/** One chapter of the chronicle. */
 	record Chapter(int number, long time, String title, String text, List<String> heroes)
@@ -347,6 +347,18 @@ final class AiChronicle
 			sb.append("- ").append(id).append(" «").append(AiData.getString(t, "title", "")).append("»: ").append(THREADS.getOrDefault(id, AiData.getString(t, "premise", ""))).append('\n');
 		}
 		return sb.toString();
+	}
+
+	/** Plot threads for the panel: id, title and the latest development. */
+	static synchronized List<Object> threads()
+	{
+		final List<Object> out = new ArrayList<>();
+		for (Object t : AiData.getList(AiData.get(_lore, "saga"), "threads"))
+		{
+			final String id = AiData.getString(t, "id", "?");
+			out.add(Map.of("id", id, "title", AiData.getString(t, "title", ""), "text", THREADS.getOrDefault(id, AiData.getString(t, "premise", ""))));
+		}
+		return out;
 	}
 
 	/** Seeds (possible developments) of a thread, for the chapter prompt. */

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
+import { answer, world } from './fixtures.mjs'
 import { empty, filterPeople, filterClans, ordered } from '../src/data.ts'
 
 const person = {
@@ -55,6 +56,8 @@ async function open(t, failed = false, party = null) {
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1190, height: 710 } })
+  const aden = world()
+  aden.today = { ...aden['today?player=42'], error: 'offline', hero: null, crew: [], goal: null, day: null }
   const errors = [],
     requests = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -70,6 +73,7 @@ async function open(t, failed = false, party = null) {
       requests.push(req.method() + ' ' + u.href)
       return route.abort()
     }
+    if (answer(route, aden)) return
     if (party && u.pathname === '/api/party-build') {
       if (u.search !== '?player=42') requests.push(u.href)
       return route.fulfill({ json: party })
@@ -97,6 +101,8 @@ async function open(t, failed = false, party = null) {
   await page.goto('http://127.0.0.1:8797/aden.html' + (party ? '?player=42' : ''))
   const button = (name) => page.getByRole('button', { name, exact: true })
   const click = (name) => button(name).click()
+  await page.getByText('Що нового у світі').first().waitFor()
+  await click('Рейтинг')
   return { page, button, click }
 }
 test('the game panel recovers after a failed fetch, stays responsive and uses the native bridge', async (t) => {
@@ -130,6 +136,9 @@ test('clan members, text search, player detail and back from map keep selection'
   const { page, click } = await open(t)
   await click('Клани')
   await page.locator('tbody button').first().click()
+  await page.getByRole('heading', { name: 'Pines', level: 1 }).waitFor()
+  await page.getByText('Слово дано — слово сдержано.', { exact: false }).waitFor()
+  await click('У рейтингу')
   await page.getByRole('heading', { name: 'Рейтинг героїв' }).waitFor()
   assert.equal(await page.getByLabel('Усі клани').inputValue(), 'Pines')
   await page.getByLabel('Пошук', { exact: true }).fill('Vega')

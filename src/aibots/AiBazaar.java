@@ -2055,6 +2055,7 @@ public final class AiBazaar
 					LOGGER.warning("AiBazaar: lot #" + lotId + " deal of " + taker.getName() + " FAILED in a move - rolled back " + done.size() + " piece(s).");
 					return Result.fail("The deal failed and was rolled back - try again.");
 				}
+				AiAdenMarket.sold(lot, q, offer != null);
 				// The lot.
 				final String got = goodsWords(ownerGives, ownerAdena, lot.kind == Kind.SELL);
 				final String gave = goodsWords(takerGives, 0, (lot.kind == Kind.BUY) || (offer != null)); // Core 16.11d: an offer names exact enchants.

@@ -110,6 +110,7 @@ public class AiBotManager
 
 		AiDebugLog.init();
 		AiData.loadKb();
+		AiData.craftersStand = !AiSocial.townsWith(List.of(AiCraftChain.RESOURCE_CRAFTER)).isEmpty();
 		AiBattle.init();
 		plugAutoPlayTarget(); // Core 04.12c: the socket of core hook H17 - the bots' choice of the autoplay's new target.
 		plugTradeRange(); // Core 10.12 (owner quiz 10.12): the socket of core hook H19 - the trade distance x2.
@@ -834,6 +835,8 @@ public class AiBotManager
 		{
 			AiCompanion.onWipe();
 			AiCrew.forgetAll();
+			AiAdenDiary.forgetAll();
+			AiAdenMarket.forgetAll();
 			AiBattle.reset();
 		}
 		for (AiBot bot : getBots())
@@ -2416,8 +2419,13 @@ public class AiBotManager
 					return;
 				}
 				final String lower = say.toLowerCase();
+				final String captain = AiCompanion.serving(bot) ? AiCompanion.owner(bot) : null;
 				for (AiBot other : _bots.values())
 				{
+					if ((captain != null) && AiCompanion.serving(other) && captain.equalsIgnoreCase(AiCompanion.owner(other)))
+					{
+						continue; // Local 28.12 (the captain: "just spam"): one answers him, the crew does not answer each other. Their own talk is AiBanter.
+					}
 					final Player op = other.getPlayer();
 					if ((other == bot) || (op == null) || !other.isSpawned() || op.isDead() || !mentions(lower, other.getName()))
 					{

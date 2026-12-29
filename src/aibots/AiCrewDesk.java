@@ -207,7 +207,7 @@ final class AiCrewDesk
 		return m;
 	}
 
-	private static Map<String, Object> one(Player owner, AiBot bot)
+	static Map<String, Object> one(Player owner, AiBot bot)
 	{
 		final Player p = bot.getPlayer();
 		final Inventory bag = p.getInventory();

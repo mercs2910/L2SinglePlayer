@@ -198,10 +198,11 @@ type Props = {
   start: Partial<Filters>
   map: (name: string) => void
   go: (page: RosterView, start?: Partial<Filters>) => void
+  clan: (name: string) => void
   reload: () => void
   loading: boolean
 }
-export function Roster({ rank, live, view, start, map, go, reload, loading }: Props) {
+export function Roster({ rank, live, view, start, map, go, clan, reload, loading }: Props) {
   const clans = view === 'clans',
     bots = view === 'bots'
   const defaults = { ...empty, who: bots ? ('bots' as const) : ('all' as const) }
@@ -256,13 +257,13 @@ export function Roster({ rank, live, view, start, map, go, reload, loading }: Pr
     return false
   }
   const action = (r: Person | Clan) =>
-    'cls' in r ? select(r.name === selected ? '' : r.name) : go('rank', { clan: r.name })
+    'cls' in r ? select(r.name === selected ? '' : r.name) : clan(r.name)
   const dataCell = (row: Person | Clan, key: SortKey) => {
     if (key === 'name')
       return (
         <button
           {...p(s.name)}
-          title={'cls' in row ? 'Картка персонажа' : 'Показати учасників'}
+          title={'cls' in row ? 'Картка персонажа' : 'Картка клану'}
           onClick={() => action(row)}
         >
           <Sigil row={row} live={live} />
@@ -288,7 +289,7 @@ export function Roster({ rank, live, view, start, map, go, reload, loading }: Pr
     if (key === 'cls' && 'cls' in row) return profession(row.cls)
     if (key === 'clan' && 'clan' in row)
       return row.clan ? (
-        <button {...p(s.link)} onClick={() => go('clans', { query: row.clan })}>
+        <button {...p(s.link)} onClick={() => clan(row.clan)}>
           <Shield size={14} {...p(s.gold)} />
           {row.clan}
         </button>
