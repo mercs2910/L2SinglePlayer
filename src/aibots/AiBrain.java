@@ -458,9 +458,10 @@ public final class AiBrain
 			case "chest":
 			case "legs":
 			{
-				// Core 08.12: the armor type of the variant the bot picked for the grade; a typed piece of another type is no use.
+				// Follow the chosen armor type. A heavy fighter can wear starter leather until better armor is available.
 				final String type = p.armorFor(counted);
-				if ((!g.atype().isEmpty() && !g.atype().equals(type)) || ((p.outfit() != null) && p.outfit().foreign(g.id(), type)))
+				final boolean meanwhile = (g.grade() == 0) && "HEAVY".equals(type) && "LIGHT".equals(g.atype());
+				if (!meanwhile && ((!g.atype().isEmpty() && !g.atype().equals(type)) || ((p.outfit() != null) && p.outfit().foreign(g.id(), type))))
 				{
 					return 0;
 				}

@@ -449,14 +449,14 @@ public class GearFixTest
 		final String counts = body(social, "public static boolean countsAsGear(Player player, Item item)");
 		r.put("A2 countsAsGear: worn, not gear, or wearable", counts.contains("item.isEquipped()") && counts.contains("AiData.getGear(item.getId()) == null") && counts.contains("wearable(player, item)") ? "" : "not so");
 		r.put("A2 warehouseGear does not take what does not count", body(social, "public static List<Item> warehouseGear(Player player, AiBrain.Profile profile)").contains("!countsAsGear(player, it)") ? "" : "not so");
-		final String sort = body(social, "private static Map<AiBrain.Use, List<Item>> sortBag(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish, List<Item> heldOut, List<Item> stuckOut)");
+		final String sort = body(social, "private static Map<AiBrain.Use, List<Item>> sortBag(Player player, AiBrain.Profile profile, java.util.Set<Integer> wish, List<Item> heldOut, List<Item> stuckOut, boolean forStore)");
 		r.put("A2 sortBag stores the unwearable kept piece", sort.contains("better && !countsAsGear(player, item) ? AiBrain.Use.STORE") ? "" : "not so");
 		r.put("A2 lastingScores counts no unwearable spare", body(social, "public static long[] lastingScores(").contains("!countsAsGear(player, item)") ? "" : "not so");
 		r.put("A2 the outfit choice by the same rule", body(social, "public static AiBrain.Profile profile(Player player)").contains("countsAsGear(player, it)") ? "" : "not so");
 		r.put("A2 one rule: wearable( only in countsAsGear and equipBest", count(code(social), "wearable(player, ") == 2 ? "" : count(code(social), "wearable(player, ") + " calls");
 		r.put("A2 snapshot asks the quest decision", snapshot.contains("bot.getQuest().profByQuestNow()") && snapshot.contains("bot.getQuest().proofStart(player)") ? "" : "not so");
 		final String brain = src.getOrDefault("AiBrain.java", "");
-		final String plan = body(brain, "public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold)");
+		final String plan = body(brain, "static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold, boolean recoveryFirst)");
 		r.put("A2 planTrip: the weapon fund by AiGearDeal.weaponFirst", plan.contains("AiGearDeal.weaponFirst(s) ? Math.max(0, budget + saveAdena + bank - reserve - waits) : gearFund") && plan.contains("AiGearDeal.pickBuys(gearOf, counts, planned, gearFund, weaponFund, (long) budget + saveAdena + bank, why)") ? "" : "not so");
 		final String deal = src.getOrDefault("AiGearDeal.java", "");
 		final String buys = body(deal, "static Buys pickBuys(");

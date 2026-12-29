@@ -854,10 +854,16 @@ public class GearDealTest
 		// ADR-0088: the fourth buyFromNpc is clanStep - the piece of the dressing queue, the clan's treasury pays the whole price at the counter.
 		r.put("AiTripGear buys only through AiSocial.buyFromNpc (ADR-0076: the crystals of the Luxury Shop - also AiTraders.buy and the Market)", (count(gear, "AiSocial.buyFromNpc(") == 4) && (count(gear, "AiSocial.buyFromNpc(me, order.item(), 1, price, merchant, me.getClan(), price)") == 1) && (count(gear, "AiTraders.buy(") == 1) && (count(gear, "AiSupplyShare.buyOnMarket(") == 1) && !Pattern.compile("addItem\\(|reduceAdena\\(|transferItem\\(|destroyItem|giveItem|giveAdena").matcher(gear).find() ? "" : "another way to move items / adena");
 		final String brain = src.getOrDefault("AiBrain.java", "");
-		r.put("AiBrain.planTrip takes the gear of AiGearDeal.pickBuys", body(brain, "public static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold)").contains("AiGearDeal.pickBuys(gearOf, counts, planned, gearFund, weaponFund, (long) budget + saveAdena + bank, why)") ? "" : "not so"); // A2 (14.12 evening): + the weapon fund
+		r.put("AiBrain.planTrip takes the gear of AiGearDeal.pickBuys", body(brain, "static TripPlan planTrip(Snapshot s, int saveShare, AiSupply.Rates rates, boolean weaponUnsold, boolean recoveryFirst)").contains("AiGearDeal.pickBuys(gearOf, counts, planned, gearFund, weaponFund, (long) budget + saveAdena + bank, why)") ? "" : "not so"); // A2 (14.12 evening): + the weapon fund
 		r.put("AiCraft.candidatesAt filters every list through AiGearDeal.craftPieces", count(body(craft, "private static List<Target> candidatesAt("), "AiGearDeal.craftPieces(") == 4 ? "" : "not 4 calls");
 		final String trip = src.getOrDefault("AiTrip.java", "");
-		r.put("AiTrip: GM_SHOP and GEAR_SHOP by AiTripGear; the plan unpaused twice", trip.contains("_gear.step(me, _tripStep == TripStep.GM_SHOP, _trip.townGear())") && trip.contains("case GEAR_SHOP -> _gear.left(_trip.townGear());") && (count(trip, "_gear.unpaused(AiBrain.planTrip(") == 2) ? "" : "not so");
+		// The initial plan may prioritize recovery. Replanning after a sale still uses the regular overload.
+		final String initial = "_gear.unpaused(recovery ? AiBrain.planTrip(snap, _bot.getCareer().saveShare(), rates, _gear.weaponUnsold(), true)"
+			+ " : AiBrain.planTrip(snap, _bot.getCareer().saveShare(), rates, _gear.weaponUnsold()))";
+		r.put("AiTrip: GM_SHOP and GEAR_SHOP by AiTripGear; the plan unpaused twice",
+			trip.contains("_gear.step(me, _tripStep == TripStep.GM_SHOP, _trip.townGear())") && trip.contains("case GEAR_SHOP -> _gear.left(_trip.townGear());")
+			&& (count(trip, "_gear.unpaused(") == 2) && trip.replaceAll("\\s+", " ").contains(initial)
+			&& trip.contains("_gear.unpaused(AiBrain.planTrip(AiSocial.snapshot(") ? "" : "not so");
 		boolean facade = true;
 		for (String sig : List.of("static int craftGrade(AiBrain.Snapshot s)", "static int armorTarget(AiBrain.Snapshot s, String bot)", "static int weaponTarget(AiBrain.Snapshot s, String bot)", "static boolean holdsB(AiBrain.Snapshot s)", "static boolean throughB(String bot)", "static int setGrade(AiBrain.Snapshot s)", "static int chosenSet(AiData.GearPlan plan, AiBrain.Snapshot s, int grade)", "static AiData.Gear sealedOf(int id)"))
 		{
@@ -891,6 +897,9 @@ public class GearDealTest
 			check(e.getValue().isEmpty(), "text: " + e.getKey() + (e.getValue().isEmpty() ? "" : " - " + e.getValue()));
 		}
 		System.out.println("S spoiled copies");
+		spoil(src, "AiBrain.java", "AiGearDeal.pickBuys(gearOf, counts, planned, gearFund, weaponFund,", "AiGearDeal.pickBuys(gearOf, counts, planned, gearFund, gearFund,", "AiBrain.planTrip takes");
+		spoil(src, "AiTrip.java", "_gear.unpaused(recovery", "_gear.unpaused(false", "AiTrip: GM_SHOP");
+		spoil(src, "AiTrip.java", "_gear.unpaused(AiBrain.planTrip(AiSocial.snapshot(", "_gear.unpaused(null); AiBrain.planTrip(AiSocial.snapshot(", "AiTrip: GM_SHOP");
 		spoil(src, "AiClanStock.java", "(g.grade() >= AiCraft.GRADE_B)", "(g.grade() >= AiCraft.MIN_GRADE)", "no MIN_GRADE");
 		spoil(src, "AiCraftGrade.java", "== AiCraft.GRADE_B)", "== AiCraft.CRAFT_FROM)", "GRADE_B in holdsB");
 		spoil(src, "AiBazaarBot.java", "(g.grade() < AiCraft.GRADE_B)", "(g.grade() < AiCraft.CRAFT_FROM)", "GRADE_B in AiBazaarBot");
