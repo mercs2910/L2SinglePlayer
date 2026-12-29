@@ -58,6 +58,7 @@ def patch(actor, command, player, party, rule):
             if (!_command.startsWith("lv_autoloot status"))
             {
                 vars.set(_command.contains(" herbs ") ? "LineageVAutoHerbs" : "LineageVAutoLoot", _command.contains(" on"));
+                vars.saveNow(); // The store of a logout waits a minute: a stopped server loses it.
             }
             if (Character.isDigit(_command.charAt(_command.length() - 1)))
             {

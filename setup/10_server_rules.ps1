@@ -296,6 +296,21 @@ try {
     Log "  $xml : aibot added (no confirmDlg)"
   }
 
+  # 9b. Standard NPCs only (user 28.12): no crafters, GM shop / class / event / market NPCs, dungeon guides and permanent Mammons in the towns.
+  Log "`n== 9b. Standard NPCs only (Scripts.xml) =="
+  foreach ($base in (Join-Path $Server 'game\config'), (Join-Path $Chron 'dist\game\config')) {
+    $xml = Join-Path $base 'Scripts.xml'
+    if (-not (Test-Path $xml)) { Log "  not found: $xml"; continue }
+    $c = [IO.File]::ReadAllText($xml)
+    foreach ($script in 'GiranCrafters', 'LiveServer', 'SevenSignsGuides') {
+      if ($c -match "<exclude file=`"$script`"") { continue }
+      $c = $c.Replace('<exclude file="handlers" />', "<exclude file=`"handlers`" />`n`t<exclude file=`"$script`" />")
+      if ($c -notmatch "<exclude file=`"$script`"") { throw "handlers line not found in $xml (Mobius changed?) - tell Claude." }
+    }
+    [IO.File]::WriteAllText($xml, $c, $Utf8NoBom)
+    Log "  $xml : custom town NPCs off"
+  }
+
   # 10. Clans (user quizzes 18.11): member requirements, no waiting, war / alliance limits, reputation x5.
   Log "`n== 10. Clans =="
   $feature = [ordered]@{
@@ -385,7 +400,7 @@ try {
   Log ""
   Save-L2Keep
   Write-L2KeepSummary
-  Log "`nSETUP 10 FINISHED - start the server; GameServer log must contain 'LiveServer: spawned 48 service NPCs' and 'GiranCrafters: spawned 12 crafters'."
+  Log "`nSETUP 10 FINISHED - start the server."
 } catch {
   $failText = $_.Exception.Message
   if (Get-Command Save-L2Keep -ErrorAction SilentlyContinue) {
